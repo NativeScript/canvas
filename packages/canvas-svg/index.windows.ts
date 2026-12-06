@@ -6,6 +6,7 @@ import './canvas-image';
 import { Screen } from '@nativescript/core';
 import { SVGItem } from './Elements/SVGItem';
 import { Helpers } from './helpers';
+import { Xaml } from './winui';
 
 export * from './Elements';
 
@@ -93,12 +94,12 @@ export class Svg extends SVGBase {
 
 	constructor() {
 		super();
-		const { Controls } = Microsoft.UI.Xaml;
+		const { Controls } = Xaml;
 		this._container = new Controls.Grid();
 		this._image = new Controls.Image();
-		this._image.Stretch = Microsoft.UI.Xaml.Media.Stretch.Fill;
-		this._image.HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Left;
-		this._image.VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Top;
+		this._image.Stretch = Xaml.Media.Stretch.Fill;
+		this._image.HorizontalAlignment = Xaml.HorizontalAlignment.Left;
+		this._image.VerticalAlignment = Xaml.VerticalAlignment.Top;
 		this._container.Children.Append(this._image);
 		this.on('layoutChanged', () => {
 			// A percentage root size is relative to the view, so a new layout can change it.
@@ -144,7 +145,7 @@ export class Svg extends SVGBase {
 			return;
 		}
 		if (!this._bitmap || this._bitmap.PixelWidth !== pixelWidth || this._bitmap.PixelHeight !== pixelHeight) {
-			this._bitmap = new Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap(pixelWidth, pixelHeight);
+			this._bitmap = new Xaml.Media.Imaging.WriteableBitmap(pixelWidth, pixelHeight);
 			// The bitmap's own memory: rendered into with no copy.
 			this._pixels = new Uint8Array(NSWinRT.interop.arrayBufferFromBuffer(this._bitmap.PixelBuffer));
 			this._image.Source = this._bitmap;

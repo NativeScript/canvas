@@ -31,9 +31,10 @@ use windows::Win32::System::Threading::WaitForSingleObjectEx;
 #[cfg(feature = "d3d")]
 use crate::gpu::d3d::D3D12Context;
 
-/// WinUI 3's `ISwapChainPanelNative` (microsoft.ui.xaml.media.dxinterop.h). Not the UWP interface
-/// of the same name, which has a different IID.
-#[windows::core::interface("63aad0b8-7c24-40ff-85a8-640d944cc325")]
+/// `ISwapChainPanelNative`: WinUI 3's (microsoft.ui.xaml.media.dxinterop.h), or with `uwp` system
+/// XAML's (windows.ui.xaml.media.dxinterop.h). Same methods, different IIDs.
+#[cfg_attr(not(feature = "uwp"), windows::core::interface("63aad0b8-7c24-40ff-85a8-640d944cc325"))]
+#[cfg_attr(feature = "uwp", windows::core::interface("f92f19d2-3ade-45a6-a20c-f6f1ea90554b"))]
 pub unsafe trait ISwapChainPanelNative: windows::core::IUnknown {
     fn SetSwapChain(&self, swap_chain: *mut c_void) -> HRESULT;
 }
@@ -50,8 +51,9 @@ pub fn take_present_deferred() -> bool {
     PRESENT_DEFERRED.with(|deferred| deferred.replace(false))
 }
 
-/// WinUI 3's `ISurfaceImageSourceNative` (microsoft.ui.xaml.media.dxinterop.h; not the UWP IID).
-#[windows::core::interface("e4cecd6c-f14b-4f46-83c3-8bbda27c6504")]
+/// `ISurfaceImageSourceNative`: WinUI 3's, or with `uwp` system XAML's.
+#[cfg_attr(not(feature = "uwp"), windows::core::interface("e4cecd6c-f14b-4f46-83c3-8bbda27c6504"))]
+#[cfg_attr(feature = "uwp", windows::core::interface("f2e9edc1-d307-4525-9886-0fafaa44163c"))]
 pub unsafe trait ISurfaceImageSourceNative: windows::core::IUnknown {
     fn SetDevice(&self, device: *mut c_void) -> HRESULT;
     fn BeginDraw(
@@ -63,8 +65,10 @@ pub unsafe trait ISurfaceImageSourceNative: windows::core::IUnknown {
     fn EndDraw(&self) -> HRESULT;
 }
 
-/// WinUI 3's `ISurfaceImageSourceNativeWithD2D`: the one XAML lets other threads draw through.
-#[windows::core::interface("cb833102-d5d1-448b-a31a-52a9509f24e6")]
+/// `ISurfaceImageSourceNativeWithD2D` (WinUI 3's, or with `uwp` system XAML's): the one XAML lets
+/// other threads draw through.
+#[cfg_attr(not(feature = "uwp"), windows::core::interface("cb833102-d5d1-448b-a31a-52a9509f24e6"))]
+#[cfg_attr(feature = "uwp", windows::core::interface("54298223-41e1-4a41-9c08-02e8256864a1"))]
 pub unsafe trait ISurfaceImageSourceNativeWithD2D: windows::core::IUnknown {
     fn SetDevice(&self, device: *mut c_void) -> HRESULT;
     fn BeginDraw(

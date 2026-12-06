@@ -550,7 +550,7 @@ impl web_g_l_2_rendering_context {
     layer: i32,
   ) {
     canvas_c::canvas_native_webgl2_framebuffer_texture_layer(
-      target, attachment, texture.0, level, level, self.state,
+      target, attachment, texture.0, level, layer, self.state,
     )
   }
 

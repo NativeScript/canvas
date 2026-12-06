@@ -6,6 +6,7 @@
  */
 import { FontFaceSet } from '@nativescript/font-manager';
 import { ImageAsset } from '../ImageAsset';
+import { Xaml } from '../winui';
 
 declare const Windows: any, Microsoft: any, NSWinRT: any;
 
@@ -43,7 +44,7 @@ function writeableBitmap(width: number, height: number, fill: (pixels: Uint8Arra
 	if (!width || !height) {
 		return null;
 	}
-	const bitmap = new Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap(width, height);
+	const bitmap = new Xaml.Media.Imaging.WriteableBitmap(width, height);
 	if (!fill(new Uint8Array(NSWinRT.interop.arrayBufferFromBuffer(bitmap.PixelBuffer)))) {
 		return null;
 	}
@@ -104,7 +105,7 @@ export function onFontLoaded(registered: (path: string, family: string) => void)
 }
 
 export function createContainerView(): any {
-	return new Microsoft.UI.Xaml.Controls.Grid();
+	return new Xaml.Controls.Grid();
 }
 
 export function addNativeChild(container: any, child: any): boolean {

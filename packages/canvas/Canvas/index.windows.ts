@@ -6,6 +6,7 @@
 import { isUserInteractionEnabledProperty } from '@nativescript/core';
 import { dispatchWindowKey, ignoreTouchEventsProperty } from './common';
 import { NapiCanvas, cursorKeyword, cursorProperty } from './napi-host';
+import { Xaml, XAML_NS, isXbox } from '../winui';
 
 export * from './common';
 export { createSVGMatrix } from './napi-host';
@@ -84,7 +85,9 @@ function modifierKeys() {
 	const held = (virtualKey: number) => {
 		try {
 			// CoreVirtualKeyStates: 1 Down.
-			return (Number(Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(virtualKey)) & 1) === 1;
+			// Xbox (UWP) has no InputKeyboardSource; its CoreWindow answers the same.
+			const state = isXbox ? Windows.UI.Core.CoreWindow.GetForCurrentThread().GetKeyState(virtualKey) : Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(virtualKey);
+			return (Number(state) & 1) === 1;
 		} catch (e) {
 			return false;
 		}
@@ -213,7 +216,7 @@ export class Canvas extends NapiCanvas {
 			return;
 		}
 		// (A SwapChainPanel rejects Background: its content is the swapchain.)
-		const panel = new Microsoft.UI.Xaml.Controls.SwapChainPanel();
+		const panel = new Xaml.Controls.SwapChainPanel();
 		this._panel = panel;
 		this._panelKey = String(NSWinRT.interop.pointerKey(panel) ?? '');
 		this._attachHost(new global.CanvasModule.NSCCanvas(NSWinRT.interop.pointerKey(panel)));
@@ -235,7 +238,7 @@ export class Canvas extends NapiCanvas {
 			return;
 		}
 		const ref = new WeakRef(this);
-		this._scaleDelegate = NSWinRT.asDelegate('Windows.Foundation.TypedEventHandler`2<Microsoft.UI.Xaml.Controls.SwapChainPanel,Object>', () => ref.deref()?._syncCompositionScale());
+		this._scaleDelegate = NSWinRT.asDelegate(`Windows.Foundation.TypedEventHandler\`2<${XAML_NS}.Controls.SwapChainPanel,Object>`, () => ref.deref()?._syncCompositionScale());
 		panel.CompositionScaleChanged = this._scaleDelegate;
 		this._syncCompositionScale();
 		// Keyboard: the panel takes focus when pressed; keys come through its window's hook.
@@ -244,13 +247,13 @@ export class Canvas extends NapiCanvas {
 		// XAML lays the panel out (NativeScript's measure/layout pass does not run for it). An event
 		// takes one delegate: for % sizes core watches SizeChanged itself and calls _onSizeChanged.
 		if (!(this as any)._sizeWatchWired) {
-			this._sizeDelegate = NSWinRT.asDelegate('Microsoft.UI.Xaml.SizeChangedEventHandler', () => ref.deref()?._syncViewSize());
+			this._sizeDelegate = NSWinRT.asDelegate(`${XAML_NS}.SizeChangedEventHandler`, () => ref.deref()?._syncViewSize());
 			panel.SizeChanged = this._sizeDelegate;
 		}
 
 		this._pointerDelegates = new Map();
 		for (const name of POINTER_EVENTS) {
-			const delegate = NSWinRT.asDelegate('Microsoft.UI.Xaml.Input.PointerEventHandler', (_sender: any, args: any) => ref.deref()?._onPointer(name, args));
+			const delegate = NSWinRT.asDelegate(`${XAML_NS}.Input.PointerEventHandler`, (_sender: any, args: any) => ref.deref()?._onPointer(name, args));
 			this._pointerDelegates.set(name, delegate);
 			// Assigning subscribes. (AddHandler would also see handled events, but it takes the
 			// handler as IInspectable, which runtime delegates are not.)
@@ -295,10 +298,13 @@ export class Canvas extends NapiCanvas {
 		const panel = this._panel;
 		if (panel) {
 			const shape = this._cursor ? CURSOR_SHAPES[this._cursor] : undefined;
-			try {
-				// 'none' keeps the default here; ShowCursor hides it over the panel.
-				panel.ProtectedCursor = shape ? Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape[shape]) : null;
-			} catch (e) {}
+			// Xbox has no mouse cursor (and UWP no ProtectedCursor).
+			if (!isXbox) {
+				try {
+					// 'none' keeps the default here; ShowCursor hides it over the panel.
+					panel.ProtectedCursor = shape ? Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape[shape]) : null;
+				} catch (e) {}
+			}
 		}
 		this._syncCursor();
 	}
@@ -334,7 +340,7 @@ export class Canvas extends NapiCanvas {
 				['PreviewKeyDown', 'down'],
 				['PreviewKeyUp', 'up'],
 			] as const) {
-				const delegate = NSWinRT.asDelegate('Microsoft.UI.Xaml.Input.KeyEventHandler', (_sender: any, args: any) => Canvas._onWindowKey(created, phase, args));
+				const delegate = NSWinRT.asDelegate(`${XAML_NS}.Input.KeyEventHandler`, (_sender: any, args: any) => Canvas._onWindowKey(created, phase, args));
 				created.delegates.push(delegate);
 				content[name] = delegate;
 			}
@@ -381,7 +387,7 @@ export class Canvas extends NapiCanvas {
 				return canvas;
 			}
 			try {
-				node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node);
+				node = Xaml.Media.VisualTreeHelper.GetParent(node);
 			} catch (e) {
 				return null;
 			}
@@ -444,7 +450,7 @@ export class Canvas extends NapiCanvas {
 		api.SetCursorPos((rect[0] + rect[2]) >> 1, (rect[1] + rect[3]) >> 1);
 		this._syncCursor();
 		try {
-			panel.Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+			panel.Focus(Xaml.FocusState.Programmatic);
 		} catch (e) {}
 		const ref = new WeakRef(this);
 		this._lockTimer = setInterval(() => ref.deref()?._checkPointerLock(), 100);
@@ -537,14 +543,20 @@ export class Canvas extends NapiCanvas {
 	 * panel's handlers.
 	 */
 	protected _prepareSurface(transparent: boolean, flipped: boolean) {
+		// Xbox runs UWP's system XAML, where a SwapChainPanel blends its premultiplied swapchain with
+		// what's behind it, so a transparent canvas keeps its swapchain. (Xbox also refuses drawing
+		// a SurfaceImageSource from the render thread: 0x80070078.)
+		if (isXbox) {
+			return;
+		}
 		const panel = this._panel;
 		if (!transparent || !panel || this._image) {
 			return;
 		}
-		const image = new Microsoft.UI.Xaml.Controls.Image();
-		image.Stretch = Microsoft.UI.Xaml.Media.Stretch.Fill;
-		image.HorizontalAlignment = Microsoft.UI.Xaml.HorizontalAlignment.Left;
-		image.VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Top;
+		const image = new Xaml.Controls.Image();
+		image.Stretch = Xaml.Media.Stretch.Fill;
+		image.HorizontalAlignment = Xaml.HorizontalAlignment.Left;
+		image.VerticalAlignment = Xaml.VerticalAlignment.Top;
 		panel.Children.Append(image);
 		this._image = image;
 		this._imageFlipped = flipped;
@@ -562,7 +574,7 @@ export class Canvas extends NapiCanvas {
 		const height = host.surfaceHeight;
 		const size = `${width}x${height}`;
 		if (size !== this._imageSize) {
-			const source = new Microsoft.UI.Xaml.Media.Imaging.SurfaceImageSource(width, height, false);
+			const source = new Xaml.Media.Imaging.SurfaceImageSource(width, height, false);
 			if (host.attachSurfaceImageSource(NSWinRT.interop.pointerKey(source))) {
 				image.Source = source;
 				this._imageSize = size;
@@ -571,7 +583,7 @@ export class Canvas extends NapiCanvas {
 		// The panel clips a swapchain to its bounds, but not its children.
 		const panel = this._panel;
 		if (panel) {
-			const clip = new Microsoft.UI.Xaml.Media.RectangleGeometry();
+			const clip = new Xaml.Media.RectangleGeometry();
 			clip.Rect = { X: 0, Y: 0, Width: panel.ActualWidth || 0, Height: panel.ActualHeight || 0 };
 			panel.Clip = clip;
 		}
@@ -583,7 +595,7 @@ export class Canvas extends NapiCanvas {
 		// A margin, not a translate: an image larger than the panel is clipped to its layout slot
 		// before its render transform moves it.
 		image.Margin = { Left: offsetX, Top: offsetY, Right: 0, Bottom: 0 };
-		const transform = new Microsoft.UI.Xaml.Media.CompositeTransform();
+		const transform = new Xaml.Media.CompositeTransform();
 		if (this._imageFlipped) {
 			transform.ScaleY = -1;
 			transform.CenterY = shownHeight / 2;
@@ -670,7 +682,7 @@ export class Canvas extends NapiCanvas {
 				if (!(this._drawables as any)?.owns?.(args.OriginalSource)) {
 					panel.CapturePointer(pointer);
 					try {
-						panel.Focus(Microsoft.UI.Xaml.FocusState.Pointer);
+						panel.Focus(Xaml.FocusState.Pointer);
 					} catch (e) {}
 				}
 				this._handleEvents({ event: 'down', ptrId, x, y, isPrimary, pointerType, button: Math.max(changedButtonOf(point), 0), buttons: buttonsOf(point) || 1 });

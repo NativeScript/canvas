@@ -698,6 +698,105 @@ function registerCommon(version: 1 | 2) {
 			ok(Math.abs(pixels[0] - 128) <= 2, `expected a half-blended red, got [${Array.from(pixels).join(', ')}]`);
 		});
 	});
+
+	suite(`${label}.sources`, () => {
+		const RED = [255, 0, 0, 255];
+		const BLUE = [0, 0, 255, 255];
+
+		/** 4x2: red left half, blue right half. */
+		function halves() {
+			const image = new ImageData(4, 2);
+			for (let i = 0; i < 8; i++) {
+				image.data.set(i % 4 < 2 ? RED : BLUE, i * 4);
+			}
+			return image;
+		}
+
+		/** The texel at (x, y) of `texture` (layer `layer` of a TEXTURE_2D_ARRAY when given). */
+		function texel(gl: any, texture: any, x: number, y: number, layer?: number) {
+			const framebuffer = gl.createFramebuffer();
+			gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+			if (layer === undefined) {
+				gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+			} else {
+				gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, texture, 0, layer);
+			}
+			const out = new Uint8Array(4);
+			gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
+			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+			gl.deleteFramebuffer(framebuffer);
+			return Array.from(out);
+		}
+
+		function texture2D(gl: any) {
+			const texture = gl.createTexture();
+			gl.bindTexture(gl.TEXTURE_2D, texture);
+			return texture;
+		}
+
+		test('texImage2D uploads an ImageBitmap', async () => {
+			const { gl } = makeGL(version);
+			const bitmap = await createImageBitmap(halves());
+			const texture = texture2D(gl);
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+			equal(gl.getError(), gl.NO_ERROR);
+			arrayEqual(texel(gl, texture, 0, 0), RED, 'left');
+			arrayEqual(texel(gl, texture, 3, 1), BLUE, 'right');
+		});
+
+		test('texSubImage2D uploads an ImageBitmap at an offset', async () => {
+			const { gl } = makeGL(version);
+			const bitmap = await createImageBitmap(halves());
+			const texture = texture2D(gl);
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 8, 8, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+			gl.texSubImage2D(gl.TEXTURE_2D, 0, 4, 4, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+			equal(gl.getError(), gl.NO_ERROR);
+			arrayEqual(texel(gl, texture, 4, 4), RED, 'left');
+			arrayEqual(texel(gl, texture, 7, 5), BLUE, 'right');
+		});
+
+		test('texImage2D uploads an ImageBitmap the same each time', async () => {
+			const { gl } = makeGL(version);
+			const bitmap = await createImageBitmap(halves());
+			const texture = texture2D(gl);
+			for (let i = 0; i < 8; i++) {
+				gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+			}
+			equal(gl.getError(), gl.NO_ERROR);
+			arrayEqual(texel(gl, texture, 0, 1), RED, 'left');
+			arrayEqual(texel(gl, texture, 2, 0), BLUE, 'right');
+		});
+
+		if (version === 2) {
+			test('texImage2D uploads ImageData as it was at the call', () => {
+				const { gl } = makeGL(version);
+				const image = halves();
+				const texture = texture2D(gl);
+				gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 4, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+				image.data.fill(0);
+				equal(gl.getError(), gl.NO_ERROR);
+				arrayEqual(texel(gl, texture, 0, 0), RED, 'left');
+				arrayEqual(texel(gl, texture, 3, 1), BLUE, 'right');
+			});
+
+			test('texImage3D and texSubImage3D upload an ImageBitmap into a layer', async () => {
+				const { gl } = makeGL(version);
+				const bitmap = await createImageBitmap(halves());
+				const texture = gl.createTexture();
+				gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+				gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 4, 2, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+				gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 1, 4, 2, 1, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+				equal(gl.getError(), gl.NO_ERROR, 'texSubImage3D');
+				arrayEqual(texel(gl, texture, 0, 0, 1), RED, 'layer 1 left');
+				arrayEqual(texel(gl, texture, 3, 1, 1), BLUE, 'layer 1 right');
+
+				gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 4, 2, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+				equal(gl.getError(), gl.NO_ERROR, 'texImage3D');
+				arrayEqual(texel(gl, texture, 0, 1, 0), RED, 'texImage3D left');
+				arrayEqual(texel(gl, texture, 2, 0, 0), BLUE, 'texImage3D right');
+			});
+		}
+	});
 }
 
 export function registerWebGLSpec() {

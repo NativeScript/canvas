@@ -1155,7 +1155,7 @@ pub extern "C" fn canvas_native_webgl2_tex_image3d_asset(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.post_with_asset(&asset.0, move |snapshot, state| {
         canvas_webgl::webgl2::canvas_native_webgl2_tex_image3d_asset(
             target,
             level,
@@ -1166,7 +1166,7 @@ pub extern "C" fn canvas_native_webgl2_tex_image3d_asset(
             border,
             format,
             type_,
-            &asset.0,
+            snapshot,
             state,
         )
     })
@@ -1457,10 +1457,10 @@ pub extern "C" fn canvas_native_webgl2_tex_sub_image3d_asset(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.post_with_asset(&asset.0, move |snapshot, state| {
         canvas_webgl::webgl2::canvas_native_webgl2_tex_sub_image3d_asset(
             target, level, xoffset, yoffset, zoffset, width, height, depth, format, type_,
-            &asset.0, state,
+            snapshot, state,
         )
     });
 }
@@ -1975,7 +1975,7 @@ pub extern "C" fn canvas_native_webgl2_tex_image2d_image_asset(
     assert!(!image_asset.is_null());
     let image_asset = unsafe { &*image_asset };
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.post_with_asset(&image_asset.0, move |snapshot, state| {
         canvas_webgl::webgl2::canvas_native_webgl2_tex_image2d_asset(
             target,
             level,
@@ -1985,7 +1985,7 @@ pub extern "C" fn canvas_native_webgl2_tex_image2d_image_asset(
             border,
             format,
             type_,
-            &image_asset.0,
+            snapshot,
             state,
         )
     })
@@ -2367,10 +2367,8 @@ pub extern "C" fn canvas_native_webgl2_tex_image2d_image_data(
 
     let (source_width, source_height) = image_data.0.dimensions();
 
-    state.sync(|state| {
+    let upload = move |state: &mut canvas_webgl::prelude::WebGLState, bytes: &[u8]| {
         state.make_current();
-
-        let bytes = image_data.0.data();
 
         if format as u32 == gl_bindings::RGBA {
             unsafe {
@@ -2566,5 +2564,12 @@ pub extern "C" fn canvas_native_webgl2_tex_image2d_image_data(
                 return;
             }
         }
-    })
+    };
+
+    if state.is_threaded() {
+        let bytes = image_data.0.data().to_vec();
+        state.post(move |state| upload(state, &bytes));
+    } else {
+        state.sync(|state| upload(state, image_data.0.data()));
+    }
 }

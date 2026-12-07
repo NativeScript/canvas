@@ -1142,12 +1142,14 @@ impl web_g_l_2_rendering_context {
     border: i32,
     format: u32,
     type_: u32,
-    offset_or_source_or_src_data: Option<Either5<
+    offset_or_source_or_src_data: Option<Either7<
       i64,
       Buffer,
       &crate::c2d::CanvasRenderingContext2D,
       &web_g_l_rendering_context,
       &web_g_l_2_rendering_context,
+      &crate::image_bitmap::ImageBitmap,
+      &crate::image_asset::ImageAsset,
     >>,
     src_offset: Option<i64>,
   ) {
@@ -1169,7 +1171,7 @@ impl web_g_l_2_rendering_context {
       return;
     };
     match offset_or_source_or_src_data {
-      Either5::A(offset) => canvas_c::canvas_native_webgl2_tex_image3d_none(
+      Either7::A(offset) => canvas_c::canvas_native_webgl2_tex_image3d_none(
         target,
         level,
         internalformat,
@@ -1182,7 +1184,7 @@ impl web_g_l_2_rendering_context {
         offset as usize,
         self.state,
       ),
-      Either5::B(buffer) => canvas_c::canvas_native_webgl2_tex_image3d_offset(
+      Either7::B(buffer) => canvas_c::canvas_native_webgl2_tex_image3d_offset(
         target,
         level,
         internalformat,
@@ -1197,20 +1199,23 @@ impl web_g_l_2_rendering_context {
         src_offset.unwrap_or_default() as usize,
         self.state,
       ),
-      Either5::C(c2d) => canvas_c::canvas_native_webgl2_tex_image3d_canvas2d(
-        target,
-        level,
-        internalformat,
-        width,
-        height,
-        depth,
-        border,
-        format,
-        type_,
-        c2d.context,
-        self.state,
-      ),
-      Either5::D(gl) => canvas_c::canvas_native_webgl2_tex_image3d_webgl(
+      Either7::C(c2d) => {
+        c2d.flush_pending();
+        canvas_c::canvas_native_webgl2_tex_image3d_canvas2d(
+          target,
+          level,
+          internalformat,
+          width,
+          height,
+          depth,
+          border,
+          format,
+          type_,
+          c2d.context,
+          self.state,
+        )
+      }
+      Either7::D(gl) => canvas_c::canvas_native_webgl2_tex_image3d_webgl(
         target,
         level,
         internalformat,
@@ -1223,7 +1228,7 @@ impl web_g_l_2_rendering_context {
         gl.state,
         self.state,
       ),
-      Either5::E(gl2) => canvas_c::canvas_native_webgl2_tex_image3d_webgl(
+      Either7::E(gl2) => canvas_c::canvas_native_webgl2_tex_image3d_webgl(
         target,
         level,
         internalformat,
@@ -1234,6 +1239,14 @@ impl web_g_l_2_rendering_context {
         format,
         type_,
         gl2.state,
+        self.state,
+      ),
+      Either7::F(bitmap) => canvas_c::canvas_native_webgl2_tex_image3d_asset(
+        target, level, internalformat, width, height, depth, border, format, type_, &bitmap.asset,
+        self.state,
+      ),
+      Either7::G(asset) => canvas_c::canvas_native_webgl2_tex_image3d_asset(
+        target, level, internalformat, width, height, depth, border, format, type_, &asset.asset,
         self.state,
       ),
     }
@@ -1292,17 +1305,19 @@ impl web_g_l_2_rendering_context {
     depth: i32,
     format: u32,
     type_: u32,
-    src_data: Either5<
+    src_data: Either7<
       i64,
       Buffer,
       &crate::c2d::CanvasRenderingContext2D,
       &web_g_l_rendering_context,
       &web_g_l_2_rendering_context,
+      &crate::image_bitmap::ImageBitmap,
+      &crate::image_asset::ImageAsset,
     >,
     src_offset: Option<u32>,
   ) {
     match src_data {
-      Either5::A(offset) => canvas_c::canvas_native_webgl2_tex_sub_image3d_none(
+      Either7::A(offset) => canvas_c::canvas_native_webgl2_tex_sub_image3d_none(
         target,
         level,
         xoffset,
@@ -1316,7 +1331,7 @@ impl web_g_l_2_rendering_context {
         offset as usize,
         self.state,
       ),
-      Either5::B(buffer) => canvas_c::canvas_native_webgl2_tex_sub_image3d_offset(
+      Either7::B(buffer) => canvas_c::canvas_native_webgl2_tex_sub_image3d_offset(
         target,
         level,
         xoffset,
@@ -1332,26 +1347,37 @@ impl web_g_l_2_rendering_context {
         src_offset.unwrap_or_default() as usize,
         self.state,
       ),
-      Either5::C(c2d) => canvas_c::canvas_native_webgl2_tex_sub_image3d_canvas2d(
-        target,
-        level,
-        xoffset,
-        yoffset,
-        zoffset,
-        width,
-        height,
-        depth,
-        format,
-        type_,
-        c2d.context,
-        self.state,
-      ),
-      Either5::D(gl) => canvas_c::canvas_native_webgl2_tex_sub_image3d_webgl(
+      Either7::C(c2d) => {
+        c2d.flush_pending();
+        canvas_c::canvas_native_webgl2_tex_sub_image3d_canvas2d(
+          target,
+          level,
+          xoffset,
+          yoffset,
+          zoffset,
+          width,
+          height,
+          depth,
+          format,
+          type_,
+          c2d.context,
+          self.state,
+        )
+      }
+      Either7::D(gl) => canvas_c::canvas_native_webgl2_tex_sub_image3d_webgl(
         target, level, xoffset, yoffset, zoffset, width, height, depth, format, type_, gl.state,
         self.state,
       ),
-      Either5::E(gl2) => canvas_c::canvas_native_webgl2_tex_sub_image3d_webgl(
+      Either7::E(gl2) => canvas_c::canvas_native_webgl2_tex_sub_image3d_webgl(
         target, level, xoffset, yoffset, zoffset, width, height, depth, format, type_, gl2.state,
+        self.state,
+      ),
+      Either7::F(bitmap) => canvas_c::canvas_native_webgl2_tex_sub_image3d_asset(
+        target, level, xoffset, yoffset, zoffset, width, height, depth, format, type_, &bitmap.asset,
+        self.state,
+      ),
+      Either7::G(asset) => canvas_c::canvas_native_webgl2_tex_sub_image3d_asset(
+        target, level, xoffset, yoffset, zoffset, width, height, depth, format, type_, &asset.asset,
         self.state,
       ),
     }

@@ -965,7 +965,7 @@ macro_rules! impl_webgl_context {
             }
             Either::B(param) => {
                 match pname {
-                    UNPACK_COLORSPACE_CONVERSION_WEBGL => {
+                    UNPACK_COLOR_SPACE_CONVERSION_WEBGL => {
                         canvas_c::canvas_native_webgl_pixel_storei(pname, 0x9244, self.state)
                     }
                     _ => {

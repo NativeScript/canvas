@@ -679,6 +679,7 @@ pub fn canvas_native_webgl2_get_active_uniforms(
     ret
 }
 
+/// `dst_offset` and `length` are in bytes; a `length` of 0 reads to the end of `dst_data`.
 pub fn canvas_native_webgl2_get_buffer_sub_data(
     target: u32,
     src_byte_offset: isize,
@@ -690,45 +691,39 @@ pub fn canvas_native_webgl2_get_buffer_sub_data(
     state.make_current();
 
     let len = dst_data.len();
+    let size = if length == 0 {
+        len.checked_sub(dst_offset)
+    } else {
+        Some(length)
+    };
+    let size = match size {
+        Some(size) if src_byte_offset >= 0 && dst_offset.saturating_add(size) <= len => size,
+        _ => {
+            state.set_webgl_error(gl_bindings::INVALID_VALUE);
+            return;
+        }
+    };
 
-    if dst_offset < len {
-        // todo log error
+    if size == 0 {
         return;
-    }
-
-    if length < len {
-        // todo log error
-        return;
-    }
-
-    let mut ptr = dst_data.as_mut_ptr();
-
-    let mut new_size = len;
-
-    if length != 0 {
-        new_size = length;
-    }
-
-    if dst_offset != 0 {
-        new_size = new_size - dst_offset;
-    }
-
-    if dst_offset != 0 {
-        unsafe { ptr = ptr.offset(dst_offset as isize) }
     }
 
     unsafe {
         let data = gl_bindings::MapBufferRange(
             target,
-            src_byte_offset.try_into().unwrap(),
-            new_size.try_into().unwrap(),
+            src_byte_offset as _,
+            size as _,
             gl_bindings::MAP_READ_BIT,
         );
+        // A failed map has already raised the GL error getError reports.
         if !data.is_null() {
-            std::ptr::copy_nonoverlapping(data, ptr as *mut _, new_size);
+            std::ptr::copy_nonoverlapping(
+                data as *const u8,
+                dst_data.as_mut_ptr().add(dst_offset),
+                size,
+            );
+            gl_bindings::UnmapBuffer(target);
         }
-
-        gl_bindings::UnmapBuffer(target);
     }
 }
 

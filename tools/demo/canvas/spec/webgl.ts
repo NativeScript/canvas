@@ -727,6 +727,113 @@ export function registerWebGLSpec() {
 			equal(gl.getError(), gl.NO_ERROR);
 		});
 
+		test('getUniform returns every element of each uniform type', () => {
+			const { gl } = makeGL(2);
+			const vs = `#version 300 es
+in vec2 aPos;
+uniform mat2 uM2;
+uniform mat3 uM3;
+uniform mat4 uM4;
+uniform mat2x3 uM23;
+uniform uint uU;
+uniform uvec3 uUV;
+uniform bvec2 uB;
+void main() {
+	float k = uM2[0][0] + uM3[0][0] + uM4[0][0] + uM23[0][0] + float(uU) + float(uUV.x) + (uB.y ? 1.0 : 0.0);
+	gl_Position = vec4(aPos * k, 0.0, 1.0);
+}`;
+			const fs = `#version 300 es\nprecision mediump float;\nout vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }`;
+			const program = buildProgram(gl, vs, fs);
+			gl.useProgram(program);
+			const seq = (n: number) => Float32Array.from({ length: n }, (_, i) => i + 1);
+			const loc = (name: string) => gl.getUniformLocation(program, name);
+			gl.uniformMatrix2fv(loc('uM2'), false, seq(4));
+			gl.uniformMatrix3fv(loc('uM3'), false, seq(9));
+			gl.uniformMatrix4fv(loc('uM4'), false, seq(16));
+			gl.uniformMatrix2x3fv(loc('uM23'), false, seq(6));
+			gl.uniform1ui(loc('uU'), 7);
+			gl.uniform3ui(loc('uUV'), 1, 2, 3);
+			gl.uniform2i(loc('uB'), 1, 1);
+			arrayEqual(gl.getUniform(program, loc('uM2')), seq(4), 'mat2');
+			arrayEqual(gl.getUniform(program, loc('uM3')), seq(9), 'mat3');
+			arrayEqual(gl.getUniform(program, loc('uM4')), seq(16), 'mat4');
+			arrayEqual(gl.getUniform(program, loc('uM23')), seq(6), 'mat2x3');
+			equal(gl.getUniform(program, loc('uU')), 7, 'uint');
+			const uv = gl.getUniform(program, loc('uUV'));
+			ok(uv instanceof Uint32Array, 'uvec3 is a Uint32Array');
+			arrayEqual(uv, [1, 2, 3], 'uvec3');
+			const b = gl.getUniform(program, loc('uB'));
+			equal(b.length, 2, 'bvec2 length');
+			ok(b[0] === true && b[1] === true, `bvec2 is ${JSON.stringify(b)}`);
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
+		test('getUniform reads a uniform whose location is not its index, and array elements', () => {
+			const { gl } = makeGL(2);
+			const vs = `#version 300 es
+in vec2 aPos;
+uniform float uScale[3];
+uniform vec2 uOffset;
+void main() { gl_Position = vec4(aPos * uScale[0] * uScale[1] * uScale[2] + uOffset, 0.0, 1.0); }`;
+			const fs = `#version 300 es\nprecision mediump float;\nuniform vec4 uColor;\nout vec4 fragColor;\nvoid main() { fragColor = uColor; }`;
+			const program = buildProgram(gl, vs, fs);
+			gl.useProgram(program);
+			gl.uniform1fv(gl.getUniformLocation(program, 'uScale'), [2, 3, 4]);
+			gl.uniform2f(gl.getUniformLocation(program, 'uOffset'), 0.25, 0.5);
+			gl.uniform4f(gl.getUniformLocation(program, 'uColor'), 0.1, 0.2, 0.3, 0.4);
+			equal(gl.getUniform(program, gl.getUniformLocation(program, 'uScale[2]')), 4, 'uScale[2]');
+			equal(gl.getUniform(program, gl.getUniformLocation(program, 'uScale[1]')), 3, 'uScale[1]');
+			arrayEqual(gl.getUniform(program, gl.getUniformLocation(program, 'uOffset')), [0.25, 0.5], 'uOffset');
+			const color = gl.getUniform(program, gl.getUniformLocation(program, 'uColor'));
+			arrayEqual(
+				Array.from(color as Float32Array).map((v) => Math.round(v * 10)),
+				[1, 2, 3, 4],
+				'uColor',
+			);
+		});
+
+		test('getBufferSubData reads back, honouring dstOffset and length', () => {
+			const { gl } = makeGL(2);
+			gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+			gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([1, 2, 3, 4]), gl.STATIC_DRAW);
+			const all = new Float32Array(4);
+			gl.getBufferSubData(gl.ARRAY_BUFFER, 0, all);
+			arrayEqual(all, [1, 2, 3, 4], 'whole buffer');
+			const part = new Float32Array([9, 9, 9, 9]);
+			gl.getBufferSubData(gl.ARRAY_BUFFER, 4, part, 1, 2);
+			arrayEqual(part, [9, 2, 3, 9], 'srcByteOffset 4, dstOffset 1, length 2');
+			const backing = new Float32Array([9, 9, 9, 9, 9, 9]);
+			gl.getBufferSubData(gl.ARRAY_BUFFER, 8, backing.subarray(2, 4));
+			arrayEqual(backing, [9, 9, 3, 4, 9, 9], 'into a view that does not start at byte 0');
+			equal(gl.getError(), gl.NO_ERROR);
+			gl.getBufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(2), 1, 2);
+			equal(gl.getError(), gl.INVALID_VALUE, 'dstOffset + length past the end');
+		});
+
+		test('uniformMatrix*fv honours srcOffset', () => {
+			const { gl } = makeGL(2);
+			const program = buildProgram(gl, `#version 300 es\nin vec2 aPos;\nuniform mat2 uM;\nvoid main() { gl_Position = vec4(uM * aPos, 0.0, 1.0); }`, `#version 300 es\nprecision mediump float;\nout vec4 fragColor;\nvoid main() { fragColor = vec4(1.0); }`);
+			gl.useProgram(program);
+			const m = gl.getUniformLocation(program, 'uM');
+			gl.uniformMatrix2fv(m, false, new Float32Array([9, 1, 2, 3, 4]), 1);
+			arrayEqual(Array.from(gl.getUniform(program, m) as Float32Array), [1, 2, 3, 4]);
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
+		test('bufferSubData honours srcOffset and length', () => {
+			const { gl } = makeGL(2);
+			gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+			gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]), gl.STATIC_DRAW, 2, 4);
+			gl.bufferSubData(gl.ARRAY_BUFFER, 1, new Uint8Array([10, 11, 12, 13]), 2, 2);
+			const out = new Uint8Array(4);
+			gl.getBufferSubData(gl.ARRAY_BUFFER, 0, out);
+			arrayEqual(out, [2, 12, 13, 5]);
+			gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Uint8Array([20]));
+			gl.getBufferSubData(gl.ARRAY_BUFFER, 0, out);
+			arrayEqual(out, [20, 12, 13, 5], 'without an offset');
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
 		test('the read and draw framebuffer bindings are separate', () => {
 			const { gl } = makeGL(2);
 			const read = gl.createFramebuffer();

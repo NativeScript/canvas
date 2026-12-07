@@ -814,6 +814,7 @@ pub fn canvas_native_webgl_delete_framebuffer(frame_buffer: u32, state: &mut Web
 pub fn canvas_native_webgl_delete_program(program: u32, state: &mut WebGLState) {
     state.make_current();
     unsafe { gl_bindings::DeleteProgram(program) }
+    state.forget_uniform_types(program);
 }
 
 pub fn canvas_native_webgl_delete_renderbuffer(render_buffer: u32, state: &mut WebGLState) {
@@ -1855,120 +1856,124 @@ pub fn canvas_native_webgl_get_uniform_location(
     ret
 }
 
+/// Every uniform location in `program` with its type. Locations are not active-uniform indices, and
+/// each element of an array has its own.
+fn uniform_types(program: u32) -> std::collections::HashMap<i32, u32> {
+    let mut types = std::collections::HashMap::new();
+    let mut count = 0;
+    let mut max_length = 0;
+    unsafe {
+        gl_bindings::GetProgramiv(program, gl_bindings::ACTIVE_UNIFORMS, &mut count);
+        gl_bindings::GetProgramiv(program, gl_bindings::ACTIVE_UNIFORM_MAX_LENGTH, &mut max_length);
+    }
+    let mut name = vec![0u8; max_length.max(1) as usize];
+    for index in 0..count.max(0) as u32 {
+        let mut length = 0;
+        let mut size = 0;
+        let mut uniform_type = 0;
+        unsafe {
+            gl_bindings::GetActiveUniform(
+                program,
+                index,
+                name.len() as i32,
+                &mut length,
+                &mut size,
+                &mut uniform_type,
+                name.as_mut_ptr() as *mut c_char,
+            );
+        }
+        let full = &name[..length.max(0) as usize];
+        let base = full.strip_suffix(b"[0]").unwrap_or(full);
+        for element in 0..size.max(1) {
+            let element_name = if element == 0 {
+                CString::new(full)
+            } else {
+                CString::new(format!("{}[{element}]", String::from_utf8_lossy(base)))
+            };
+            let Ok(element_name) = element_name else { break };
+            let location = unsafe { gl_bindings::GetUniformLocation(program, element_name.as_ptr()) };
+            if location >= 0 {
+                types.insert(location, uniform_type);
+            }
+        }
+    }
+    types
+}
+
 pub fn canvas_native_webgl_get_uniform(
     program: u32,
     location: i32,
     state: &mut WebGLState,
 ) -> WebGLResult {
     state.make_current();
-    let mut uniform_type = 0u32;
-    let mut size = 0;
-    let mut length = 0;
-    unsafe {
-        gl_bindings::GetActiveUniform(
-            program,
-            location as u32,
-            0,
-            &mut length,
-            &mut size,
-            &mut uniform_type,
-            std::ptr::null_mut(),
-        )
-    }
-    let ret = match uniform_type {
-        gl_bindings::FLOAT => {
-            let mut single = [0f32; 1];
-            unsafe { gl_bindings::GetUniformfv(program, location, single.as_mut_ptr()) }
-            return WebGLResult::F32(single[0]);
+    let uniform_type = match state.cached_uniform_type(program, location) {
+        Some(uniform_type) => uniform_type,
+        None => {
+            let types = uniform_types(program);
+            let uniform_type = types.get(&location).copied();
+            state.cache_uniform_types(program, types);
+            uniform_type
         }
-        gl_bindings::FLOAT_VEC2 => {
-            let mut vec2: Vec<f32> = vec![0., 0.];
-            unsafe { gl_bindings::GetUniformfv(program, location, vec2.as_mut_ptr()) }
-            return WebGLResult::F32Array(vec2);
-        }
-        gl_bindings::FLOAT_VEC3 => {
-            let mut vec3: Vec<f32> = vec![0., 0., 0.];
-            unsafe { gl_bindings::GetUniformfv(program, location, vec3.as_mut_ptr()) }
-            return WebGLResult::F32Array(vec3);
-        }
-        gl_bindings::FLOAT_VEC4 => {
-            let mut vec4: Vec<f32> = vec![0., 0., 0., 0.];
-            unsafe { gl_bindings::GetUniformfv(program, location, vec4.as_mut_ptr()) }
-            return WebGLResult::F32Array(vec4);
-        }
-        gl_bindings::INT | gl_bindings::SAMPLER_2D | gl_bindings::SAMPLER_CUBE => {
-            let mut single_int = [0i32; 1];
-            unsafe {
-                gl_bindings::GetUniformiv(program, location, single_int.as_mut_ptr());
-            }
-            return WebGLResult::I32(single_int[0]);
-        }
-        gl_bindings::INT_VEC2 => {
-            let mut int_vec2: Vec<i32> = vec![0, 0];
-            unsafe { gl_bindings::GetUniformiv(program, location, int_vec2.as_mut_ptr()) }
-            return WebGLResult::I32Array(int_vec2);
-        }
-        gl_bindings::INT_VEC3 => {
-            let mut int_vec3: Vec<i32> = vec![0, 0, 0];
-            unsafe { gl_bindings::GetUniformiv(program, location, int_vec3.as_mut_ptr()) }
-            return WebGLResult::I32Array(int_vec3);
-        }
-        gl_bindings::INT_VEC4 => {
-            let mut int_vec4: Vec<i32> = vec![0, 0, 0, 0];
-            unsafe { gl_bindings::GetUniformiv(program, location, int_vec4.as_mut_ptr()) }
-            return WebGLResult::I32Array(int_vec4);
-        }
-        gl_bindings::BOOL => {
-            let mut single_bool = [0i32; 1];
-            unsafe { gl_bindings::GetUniformiv(program, location, single_bool.as_mut_ptr()) }
-            return WebGLResult::Boolean(single_bool[0] == 1);
-        }
-        gl_bindings::BOOL_VEC2 => {
-            let mut bool_vec2 = [0i32; 2];
-            unsafe { gl_bindings::GetUniformiv(program, location, bool_vec2.as_mut_ptr()) }
-            return WebGLResult::BooleanArray(unsafe {
-                std::slice::from_raw_parts(bool_vec2.as_ptr() as *const bool, 2).to_vec()
-            });
-        }
-        gl_bindings::BOOL_VEC3 => {
-            let mut bool_vec3 = [0i32; 3];
-            unsafe { gl_bindings::GetUniformiv(program, location, bool_vec3.as_mut_ptr()) }
-            return WebGLResult::BooleanArray(unsafe {
-                std::slice::from_raw_parts(bool_vec3.as_ptr() as *const bool, 3).to_vec()
-            });
-        }
-        gl_bindings::BOOL_VEC4 => {
-            let mut bool_vec4 = [0i32; 4];
-            unsafe { gl_bindings::GetUniformiv(program, location, bool_vec4.as_mut_ptr()) }
-            return WebGLResult::BooleanArray(unsafe {
-                std::slice::from_raw_parts(bool_vec4.as_ptr() as *const bool, 4).to_vec()
-            });
-        }
-        gl_bindings::FLOAT_MAT2 => {
-            let mut mat2: Vec<f32> = vec![0., 0.];
-            unsafe {
-                gl_bindings::GetUniformfv(program, location, mat2.as_mut_ptr());
-            }
-            return WebGLResult::F32Array(mat2);
-        }
-        gl_bindings::FLOAT_MAT3 => {
-            let mut mat3: Vec<f32> = vec![0., 0., 0.];
-            unsafe {
-                gl_bindings::GetUniformfv(program, location, mat3.as_mut_ptr());
-            }
-            return WebGLResult::F32Array(mat3);
-        }
-        gl_bindings::FLOAT_MAT4 => {
-            let mut mat4: Vec<f32> = vec![0., 0., 0., 0.];
-            unsafe {
-                gl_bindings::GetUniformfv(program, location, mat4.as_mut_ptr());
-            }
-            return WebGLResult::F32Array(mat4);
-        }
-        _ => WebGLResult::None,
+    };
+    let Some(uniform_type) = uniform_type else {
+        return WebGLResult::None;
     };
 
-    ret
+    let floats = |count: usize| {
+        let mut value = vec![0f32; count];
+        unsafe { gl_bindings::GetUniformfv(program, location, value.as_mut_ptr()) }
+        value
+    };
+    let ints = |count: usize| {
+        let mut value = vec![0i32; count];
+        unsafe { gl_bindings::GetUniformiv(program, location, value.as_mut_ptr()) }
+        value
+    };
+    let uints = |count: usize| {
+        let mut value = vec![0u32; count];
+        unsafe { gl_bindings::GetUniformuiv(program, location, value.as_mut_ptr()) }
+        value
+    };
+
+    match uniform_type {
+        gl_bindings::FLOAT => WebGLResult::F32(floats(1)[0]),
+        gl_bindings::FLOAT_VEC2 => WebGLResult::F32Array(floats(2)),
+        gl_bindings::FLOAT_VEC3 => WebGLResult::F32Array(floats(3)),
+        gl_bindings::FLOAT_VEC4 | gl_bindings::FLOAT_MAT2 => WebGLResult::F32Array(floats(4)),
+        gl_bindings::FLOAT_MAT2x3 | gl_bindings::FLOAT_MAT3x2 => WebGLResult::F32Array(floats(6)),
+        gl_bindings::FLOAT_MAT2x4 | gl_bindings::FLOAT_MAT4x2 => WebGLResult::F32Array(floats(8)),
+        gl_bindings::FLOAT_MAT3 => WebGLResult::F32Array(floats(9)),
+        gl_bindings::FLOAT_MAT3x4 | gl_bindings::FLOAT_MAT4x3 => WebGLResult::F32Array(floats(12)),
+        gl_bindings::FLOAT_MAT4 => WebGLResult::F32Array(floats(16)),
+        gl_bindings::INT
+        | gl_bindings::SAMPLER_2D
+        | gl_bindings::SAMPLER_CUBE
+        | gl_bindings::SAMPLER_3D
+        | gl_bindings::SAMPLER_2D_SHADOW
+        | gl_bindings::SAMPLER_2D_ARRAY
+        | gl_bindings::SAMPLER_2D_ARRAY_SHADOW
+        | gl_bindings::SAMPLER_CUBE_SHADOW
+        | gl_bindings::INT_SAMPLER_2D
+        | gl_bindings::INT_SAMPLER_3D
+        | gl_bindings::INT_SAMPLER_CUBE
+        | gl_bindings::INT_SAMPLER_2D_ARRAY
+        | gl_bindings::UNSIGNED_INT_SAMPLER_2D
+        | gl_bindings::UNSIGNED_INT_SAMPLER_3D
+        | gl_bindings::UNSIGNED_INT_SAMPLER_CUBE
+        | gl_bindings::UNSIGNED_INT_SAMPLER_2D_ARRAY => WebGLResult::I32(ints(1)[0]),
+        gl_bindings::INT_VEC2 => WebGLResult::I32Array(ints(2)),
+        gl_bindings::INT_VEC3 => WebGLResult::I32Array(ints(3)),
+        gl_bindings::INT_VEC4 => WebGLResult::I32Array(ints(4)),
+        gl_bindings::UNSIGNED_INT => WebGLResult::U32(uints(1)[0]),
+        gl_bindings::UNSIGNED_INT_VEC2 => WebGLResult::U32Array(uints(2)),
+        gl_bindings::UNSIGNED_INT_VEC3 => WebGLResult::U32Array(uints(3)),
+        gl_bindings::UNSIGNED_INT_VEC4 => WebGLResult::U32Array(uints(4)),
+        gl_bindings::BOOL => WebGLResult::Boolean(ints(1)[0] != 0),
+        gl_bindings::BOOL_VEC2 => WebGLResult::BooleanArray(ints(2).iter().map(|v| *v != 0).collect()),
+        gl_bindings::BOOL_VEC3 => WebGLResult::BooleanArray(ints(3).iter().map(|v| *v != 0).collect()),
+        gl_bindings::BOOL_VEC4 => WebGLResult::BooleanArray(ints(4).iter().map(|v| *v != 0).collect()),
+        _ => WebGLResult::None,
+    }
 }
 
 pub fn canvas_native_webgl_get_vertex_attrib_offset(
@@ -2087,6 +2092,7 @@ pub fn canvas_native_webgl_link_program(program: u32, state: &mut WebGLState) {
     unsafe { gl_bindings::LinkProgram(program) }
     // Queried again when needed: querying it now would wait for the link to finish.
     state.forget_program_active_uniform_blocks(program);
+    state.forget_uniform_types(program);
 }
 
 pub fn canvas_native_webgl_pixel_storei(pname: u32, param: i32, state: &mut WebGLState) {

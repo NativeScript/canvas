@@ -1440,7 +1440,7 @@ void WebGL2RenderingContext::GetBufferSubData(const v8::FunctionCallbackInfo<v8:
 
         auto buf = array->Buffer();
         auto offset = array->ByteOffset();
-        auto size = buf->ByteLength();
+        auto size = array->ByteLength();
         auto data = reinterpret_cast<uint8_t *>(buf->GetBackingStore()->Data()) + offset;
 
 

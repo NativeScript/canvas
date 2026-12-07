@@ -676,6 +676,57 @@ export function registerWebGLSpec() {
 			equal(gl.getError(), gl.NO_ERROR);
 		});
 
+		test('uniform*v honours srcOffset and srcLength', () => {
+			const { gl } = makeGL(2);
+			const program = buildProgram(gl);
+			gl.useProgram(program);
+			const color = gl.getUniformLocation(program, 'uColor');
+			gl.uniform4fv(color, new Float32Array([9, 9, 0.1, 0.2, 0.3, 0.4, 9]), 2, 4);
+			arrayEqual(
+				Array.from(gl.getUniform(program, color) as Float32Array).map((v) => Math.round(v * 10)),
+				[1, 2, 3, 4],
+				'with an offset',
+			);
+			gl.uniform4fv(color, new Float32Array([0.5, 0.6, 0.7, 0.8]));
+			arrayEqual(
+				Array.from(gl.getUniform(program, color) as Float32Array).map((v) => Math.round(v * 10)),
+				[5, 6, 7, 8],
+				'without an offset',
+			);
+			gl.uniform4fv(color, new Float32Array([9, 0.1, 0.2, 0.3, 0.4]), 1);
+			arrayEqual(
+				Array.from(gl.getUniform(program, color) as Float32Array).map((v) => Math.round(v * 10)),
+				[1, 2, 3, 4],
+				'offset to the end',
+			);
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
+		test('bufferData honours srcOffset and length', () => {
+			const { gl } = makeGL(2);
+			gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+			gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(8), gl.STATIC_DRAW, 2, 4);
+			equal(gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE), 4, 'with a length');
+			gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(8), gl.STATIC_DRAW, 3);
+			equal(gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE), 20, 'offset to the end, in elements');
+			gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(8), gl.STATIC_DRAW);
+			equal(gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE), 32, 'without an offset');
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
+		test('texImage2D and readPixels honour their offsets', () => {
+			const { gl } = makeGL(2);
+			gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0, 10, 20, 30, 40]), 4);
+			const fb = gl.createFramebuffer();
+			gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+			gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D), 0);
+			const out = new Uint8Array(8);
+			gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out, 4);
+			arrayEqual(out, [0, 0, 0, 0, 10, 20, 30, 40]);
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
 		test('the read and draw framebuffer bindings are separate', () => {
 			const { gl } = makeGL(2);
 			const read = gl.createFramebuffer();

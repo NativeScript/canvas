@@ -37,15 +37,42 @@ export function installSourceOffsets(proto: Record<string, any>): void {
 		const original = proto[name];
 
 		if (typeof original !== 'function') continue;
-		proto[name] = function (this: unknown, ...args: any[]) {
-			const data = args[viewAt];
+		proto[name] = wrap(original, viewAt, offsetAt, hasLength);
+	}
+}
 
-			if (args.length > offsetAt && ArrayBuffer.isView(data)) {
-				args[viewAt] = sourceView(data, args[offsetAt] ?? 0, hasLength ? (args[offsetAt + 1] ?? 0) : 0);
-				args.length = offsetAt;
-			}
+// The uniform and buffer setters run many times a frame, so they test `offset` rather than collect a rest
+// array or read `arguments`; both allocate on every call unless V8 inlines the wrapper.
+function wrap(original: (...args: any[]) => any, viewAt: number, offsetAt: number, hasLength: boolean) {
+	const view = (data: any, offset: any, length: any) => (ArrayBuffer.isView(data) ? sourceView(data, offset ?? 0, hasLength ? (length ?? 0) : 0) : data);
 
-			return original.apply(this, args);
+	if (offsetAt === 2) {
+		return function (this: unknown, a: any, data: any, offset?: number, length?: number) {
+			return original.call(this, a, offset === undefined ? data : view(data, offset, length));
 		};
 	}
+
+	if (offsetAt === 3 && viewAt === 1) {
+		return function (this: unknown, a: any, data: any, c: any, offset?: number, length?: number) {
+			return original.call(this, a, offset === undefined ? data : view(data, offset, length), c);
+		};
+	}
+
+	if (offsetAt === 3 && viewAt === 2) {
+		return function (this: unknown, a: any, b: any, data: any, offset?: number, length?: number) {
+			return original.call(this, a, b, offset === undefined ? data : view(data, offset, length));
+		};
+	}
+
+	// The texture and readPixels wrappers dispatch on arguments.length, so the count is passed through as is.
+	return function (this: unknown) {
+		if (arguments.length <= offsetAt || !ArrayBuffer.isView(arguments[viewAt])) {
+			return original.apply(this, arguments as any);
+		}
+
+		const args = Array.prototype.slice.call(arguments, 0, offsetAt);
+		args[viewAt] = view(arguments[viewAt], arguments[offsetAt], arguments[offsetAt + 1]);
+
+		return original.apply(this, args);
+	};
 }

@@ -45,6 +45,69 @@ function buildProgram(gl: any, vertexSource = VERTEX, fragmentSource = FRAGMENT)
 	return program;
 }
 
+/** Draws a white triangle on black and counts edge pixels that are neither: only multisampling makes them. */
+export function antialiasedEdgePixels(gl: any): number {
+	const w = gl.drawingBufferWidth;
+	const h = gl.drawingBufferHeight;
+	gl.viewport(0, 0, w, h);
+	gl.clearColor(0, 0, 0, 1);
+	gl.clear(gl.COLOR_BUFFER_BIT);
+	const program = buildProgram(gl);
+	gl.useProgram(program);
+	const buffer = gl.createBuffer();
+	gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-0.9, -0.8, 0.9, -0.3, -0.2, 0.9]), gl.STATIC_DRAW);
+	const pos = gl.getAttribLocation(program, 'aPos');
+	gl.enableVertexAttribArray(pos);
+	gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
+	gl.uniform4f(gl.getUniformLocation(program, 'uColor'), 1, 1, 1, 1);
+	gl.drawArrays(gl.TRIANGLES, 0, 3);
+	const pixels = new Uint8Array(w * h * 4);
+	gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+	let partial = 0;
+	for (let i = 0; i < pixels.length; i += 4) {
+		if (pixels[i] > 8 && pixels[i] < 247) partial++;
+	}
+	gl.deleteBuffer(buffer);
+	gl.deleteProgram(program);
+	return partial;
+}
+
+/** antialias: as requested and as granted: SAMPLES, getContextAttributes, edge pixels, and reads. */
+export function checkAntialias(gl: any, requested: boolean) {
+	const samples = gl.getParameter(gl.SAMPLES);
+	const granted = gl.getContextAttributes().antialias;
+	equal(granted, samples > 0, `getContextAttributes().antialias is ${granted} with SAMPLES ${samples}`);
+	if (requested) {
+		ok(samples === 0 || samples === 4 || samples === 2, `SAMPLES is ${samples}, expected 4 (2 where the device has no 4x)`);
+	} else {
+		equal(samples, 0, 'SAMPLES');
+	}
+	const partial = antialiasedEdgePixels(gl);
+	if (granted) {
+		ok(partial > 0, 'an antialiased edge has no partially covered pixels');
+	} else {
+		equal(partial, 0, 'partially covered pixels without antialias');
+	}
+	equal(gl.getError(), gl.NO_ERROR, 'drawing and readPixels');
+
+	gl.clearColor(0, 1, 0, 1);
+	gl.clear(gl.COLOR_BUFFER_BIT);
+	const texture = gl.createTexture();
+	gl.bindTexture(gl.TEXTURE_2D, texture);
+	gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 0, 0, 4, 4, 0);
+	equal(gl.getError(), gl.NO_ERROR, 'copyTexImage2D from the drawing buffer');
+	const fb = gl.createFramebuffer();
+	gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+	gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+	const pixel = new Uint8Array(4);
+	gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+	arrayEqual(pixel, [0, 255, 0, 255], 'copied pixel');
+	gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+	gl.deleteFramebuffer(fb);
+	gl.deleteTexture(texture);
+}
+
 function registerCommon(version: 1 | 2) {
 	const label = version === 1 ? 'webgl' : 'webgl2';
 
@@ -199,6 +262,22 @@ function registerCommon(version: 1 | 2) {
 		test('getExtension returns null for an unknown extension', () => {
 			const { gl } = makeGL(version);
 			equal(gl.getExtension('NOT_A_REAL_EXTENSION'), null);
+		});
+	});
+
+	suite(`${label}.antialias`, () => {
+		for (const requested of [false, true]) {
+			test(`antialias: ${requested}`, () => {
+				const { gl } = makeGL(version, { antialias: requested });
+				checkAntialias(gl, requested);
+			});
+		}
+
+		test('antialias defaults to true', () => {
+			const { gl } = makeGL(version);
+			const samples = gl.getParameter(gl.SAMPLES);
+			equal(gl.getContextAttributes().antialias, samples > 0, `SAMPLES ${samples}`);
+			ok(samples === 0 || samples === 4 || samples === 2, `SAMPLES is ${samples}`);
 		});
 	});
 

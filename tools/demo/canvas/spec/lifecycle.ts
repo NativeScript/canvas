@@ -1,6 +1,7 @@
 import { Canvas } from '@nativescript/canvas';
 import { GridLayout, Utils } from '@nativescript/core';
 import { suite, test, skip, ok, equal, getPageCanvas, pixelEqual } from './harness';
+import { checkAntialias } from './webgl';
 
 declare const __WINDOWS__: boolean, __LINUX__: boolean;
 
@@ -226,6 +227,19 @@ export function registerLifecycleSpec() {
 			ctx.fillRect(0, 0, 16, 16);
 			pixelEqual(ctx, 4, 4, [0, 0, 255, 255]);
 		});
+
+		for (const type of ['webgl', 'webgl2'] as const) {
+			for (const requested of [false, true]) {
+				test(`an on-screen ${type} canvas honours antialias: ${requested}`, async () => {
+					const canvas = await mount();
+					const gl = canvas.getContext(type, { antialias: requested }) as any;
+					ok(gl, `no ${type} context`);
+					await frames(2);
+					checkAntialias(gl, requested);
+					unmount(canvas);
+				});
+			}
+		}
 
 		test('a webgl context keeps drawing after its canvas leaves the page', () => webglKeepsDrawing('webgl'));
 

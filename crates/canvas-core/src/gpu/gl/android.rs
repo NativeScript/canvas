@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 
 use crate::context_attributes::ContextAttributes;
 use glutin::api::egl::{
+    config::Config,
     context::{NotCurrentContext, PossiblyCurrentContext},
     display::Display,
     surface::Surface,
@@ -216,7 +217,7 @@ impl Into<ConfigTemplate> for ContextAttributes {
             .with_transparency(self.get_alpha());
 
         if !self.get_is_canvas() && self.get_antialias() {
-            builder = builder.with_multisampling(4)
+            builder = builder.with_multisampling(2)
         }
 
         builder.build()
@@ -243,7 +244,7 @@ impl From<&mut ContextAttributes> for ConfigTemplate {
             .with_transparency(value.get_alpha());
 
         if !value.get_is_canvas() && value.get_antialias() {
-            builder = builder.with_multisampling(4)
+            builder = builder.with_multisampling(2)
         }
 
         builder.build()
@@ -270,7 +271,7 @@ impl Into<ConfigTemplateBuilder> for ContextAttributes {
             .with_transparency(self.get_alpha());
 
         if !self.get_is_canvas() && self.get_antialias() {
-            builder = builder.with_multisampling(4)
+            builder = builder.with_multisampling(2)
         }
 
         builder
@@ -297,10 +298,42 @@ impl From<&mut ContextAttributes> for ConfigTemplateBuilder {
             .with_transparency(value.get_alpha());
 
         if !value.get_is_canvas() && value.get_antialias() {
-            builder = builder.with_multisampling(4)
+            builder = builder.with_multisampling(2)
         }
 
         builder
+    }
+}
+
+/// The config to use from `configs`. A 2D canvas prefers transparency, then the fewest samples.
+/// Antialiased WebGL takes the sample count closest to 4, as Chrome does (the template asks for at
+/// least 2, so devices without 4x still antialias); otherwise the fewest, which is none.
+fn pick_config(
+    configs: impl Iterator<Item = Config>,
+    is_2d: bool,
+    antialias: bool,
+) -> Option<Config> {
+    if is_2d {
+        return configs.reduce(|accum, config| {
+            let transparency_check = config.supports_transparency().unwrap_or(false)
+                & !accum.supports_transparency().unwrap_or(false);
+            if transparency_check || config.num_samples() < accum.num_samples() {
+                config
+            } else {
+                accum
+            }
+        });
+    }
+    if antialias {
+        configs.min_by_key(|config| {
+            (
+                config.num_samples() == 0,
+                config.num_samples().abs_diff(4),
+                config.num_samples(),
+            )
+        })
+    } else {
+        configs.min_by_key(|config| config.num_samples())
     }
 }
 
@@ -353,28 +386,7 @@ impl GLContext {
             if let Some(display) = self.0.display.as_ref() {
                 let mut config = display
                     .find_configs(cfg)
-                    .map(|c| {
-                        c.reduce(|accum, cconfig| {
-                            if is_2d {
-                                let transparency_check =
-                                    cconfig.supports_transparency().unwrap_or(false)
-                                        & !accum.supports_transparency().unwrap_or(false);
-                                return if transparency_check
-                                    || cconfig.num_samples() < accum.num_samples()
-                                {
-                                    cconfig
-                                } else {
-                                    accum
-                                };
-                            }
-
-                            return if cconfig.num_samples() > accum.num_samples() {
-                                cconfig
-                            } else {
-                                accum
-                            };
-                        })
-                    })
+                    .map(|c| pick_config(c, is_2d, context_attrs.get_antialias()))
                     .ok()
                     .flatten();
 
@@ -387,28 +399,7 @@ impl GLContext {
 
                     config = display
                         .find_configs(cfg)
-                        .map(|c| {
-                            c.reduce(|accum, cconfig| {
-                                if is_2d {
-                                    let transparency_check =
-                                        cconfig.supports_transparency().unwrap_or(false)
-                                            & !accum.supports_transparency().unwrap_or(false);
-                                    return if transparency_check
-                                        || cconfig.num_samples() < accum.num_samples()
-                                    {
-                                        cconfig
-                                    } else {
-                                        accum
-                                    };
-                                }
-
-                                return if cconfig.num_samples() > accum.num_samples() {
-                                    cconfig
-                                } else {
-                                    accum
-                                };
-                            })
-                        })
+                        .map(|c| pick_config(c, is_2d, context_attrs.get_antialias()))
                         .ok()
                         .flatten();
                 }
@@ -418,28 +409,7 @@ impl GLContext {
                     let cfg = context_attrs.into();
                     config = display
                         .find_configs(cfg)
-                        .map(|c| {
-                            c.reduce(|accum, cconfig| {
-                                if is_2d {
-                                    let transparency_check =
-                                        cconfig.supports_transparency().unwrap_or(false)
-                                            & !accum.supports_transparency().unwrap_or(false);
-                                    return if transparency_check
-                                        || cconfig.num_samples() < accum.num_samples()
-                                    {
-                                        cconfig
-                                    } else {
-                                        accum
-                                    };
-                                }
-
-                                return if cconfig.num_samples() > accum.num_samples() {
-                                    cconfig
-                                } else {
-                                    accum
-                                };
-                            })
-                        })
+                        .map(|c| pick_config(c, is_2d, context_attrs.get_antialias()))
                         .ok()
                         .flatten();
                 }
@@ -530,28 +500,7 @@ impl GLContext {
 
                 let mut config = display
                     .find_configs(cfg)
-                    .map(|c| {
-                        c.reduce(|accum, cconfig| {
-                            if is_2d {
-                                let transparency_check =
-                                    cconfig.supports_transparency().unwrap_or(false)
-                                        & !accum.supports_transparency().unwrap_or(false);
-                                return if transparency_check
-                                    || cconfig.num_samples() < accum.num_samples()
-                                {
-                                    cconfig
-                                } else {
-                                    accum
-                                };
-                            }
-
-                            return if cconfig.num_samples() > accum.num_samples() {
-                                cconfig
-                            } else {
-                                accum
-                            };
-                        })
-                    })
+                    .map(|c| pick_config(c, is_2d, context_attrs.get_antialias()))
                     .ok()
                     .flatten();
 
@@ -564,28 +513,7 @@ impl GLContext {
 
                     config = display
                         .find_configs(cfg)
-                        .map(|c| {
-                            c.reduce(|accum, cconfig| {
-                                if is_2d {
-                                    let transparency_check =
-                                        cconfig.supports_transparency().unwrap_or(false)
-                                            & !accum.supports_transparency().unwrap_or(false);
-                                    return if transparency_check
-                                        || cconfig.num_samples() < accum.num_samples()
-                                    {
-                                        cconfig
-                                    } else {
-                                        accum
-                                    };
-                                }
-
-                                return if cconfig.num_samples() > accum.num_samples() {
-                                    cconfig
-                                } else {
-                                    accum
-                                };
-                            })
-                        })
+                        .map(|c| pick_config(c, is_2d, context_attrs.get_antialias()))
                         .ok()
                         .flatten();
                 }
@@ -595,28 +523,7 @@ impl GLContext {
                     let cfg = context_attrs.into();
                     config = display
                         .find_configs(cfg)
-                        .map(|c| {
-                            c.reduce(|accum, cconfig| {
-                                if is_2d {
-                                    let transparency_check =
-                                        cconfig.supports_transparency().unwrap_or(false)
-                                            & !accum.supports_transparency().unwrap_or(false);
-                                    return if transparency_check
-                                        || cconfig.num_samples() < accum.num_samples()
-                                    {
-                                        cconfig
-                                    } else {
-                                        accum
-                                    };
-                                }
-
-                                return if cconfig.num_samples() > accum.num_samples() {
-                                    cconfig
-                                } else {
-                                    accum
-                                };
-                            })
-                        })
+                        .map(|c| pick_config(c, is_2d, context_attrs.get_antialias()))
                         .ok()
                         .flatten();
                 }
@@ -718,28 +625,7 @@ impl GLContext {
                         let cfg = context_attrs.clone().into();
                         let mut config = display
                             .find_configs(cfg)
-                            .map(|c| {
-                                c.reduce(|accum, cconfig| {
-                                    if is_2d {
-                                        let transparency_check =
-                                            cconfig.supports_transparency().unwrap_or(false)
-                                                & !accum.supports_transparency().unwrap_or(false);
-                                        return if transparency_check
-                                            || cconfig.num_samples() < accum.num_samples()
-                                        {
-                                            cconfig
-                                        } else {
-                                            accum
-                                        };
-                                    }
-
-                                    return if cconfig.num_samples() > accum.num_samples() {
-                                        cconfig
-                                    } else {
-                                        accum
-                                    };
-                                })
-                            })
+                            .map(|c| pick_config(c, is_2d, context_attrs.get_antialias()))
                             .ok()
                             .flatten();
 
@@ -753,29 +639,7 @@ impl GLContext {
 
                             config = display
                                 .find_configs(cfg)
-                                .map(|c| {
-                                    c.reduce(|accum, cconfig| {
-                                        if is_2d {
-                                            let transparency_check = cconfig
-                                                .supports_transparency()
-                                                .unwrap_or(false)
-                                                & !accum.supports_transparency().unwrap_or(false);
-                                            return if transparency_check
-                                                || cconfig.num_samples() < accum.num_samples()
-                                            {
-                                                cconfig
-                                            } else {
-                                                accum
-                                            };
-                                        }
-
-                                        return if cconfig.num_samples() > accum.num_samples() {
-                                            cconfig
-                                        } else {
-                                            accum
-                                        };
-                                    })
-                                })
+                                .map(|c| pick_config(c, is_2d, context_attrs.get_antialias()))
                                 .ok()
                                 .flatten();
                         }
@@ -785,29 +649,7 @@ impl GLContext {
                             let cfg = context_attrs.into();
                             config = display
                                 .find_configs(cfg)
-                                .map(|c| {
-                                    c.reduce(|accum, cconfig| {
-                                        if is_2d {
-                                            let transparency_check = cconfig
-                                                .supports_transparency()
-                                                .unwrap_or(false)
-                                                & !accum.supports_transparency().unwrap_or(false);
-                                            return if transparency_check
-                                                || cconfig.num_samples() < accum.num_samples()
-                                            {
-                                                cconfig
-                                            } else {
-                                                accum
-                                            };
-                                        }
-
-                                        return if cconfig.num_samples() > accum.num_samples() {
-                                            cconfig
-                                        } else {
-                                            accum
-                                        };
-                                    })
-                                })
+                                .map(|c| pick_config(c, is_2d, context_attrs.get_antialias()))
                                 .ok()
                                 .flatten();
                         }
@@ -889,28 +731,7 @@ impl GLContext {
 
                 let config = display
                     .find_configs(cfg)
-                    .map(|c| {
-                        c.reduce(|accum, cconfig| {
-                            if is_2d {
-                                let transparency_check =
-                                    cconfig.supports_transparency().unwrap_or(false)
-                                        & !accum.supports_transparency().unwrap_or(false);
-                                return if transparency_check
-                                    || cconfig.num_samples() < accum.num_samples()
-                                {
-                                    cconfig
-                                } else {
-                                    accum
-                                };
-                            }
-
-                            return if cconfig.num_samples() > accum.num_samples() {
-                                cconfig
-                            } else {
-                                accum
-                            };
-                        })
-                    })
+                    .map(|c| pick_config(c, is_2d, context_attrs.get_antialias()))
                     .ok()
                     .flatten();
 
@@ -971,28 +792,7 @@ impl GLContext {
 
                 let mut config = display
                     .find_configs(cfg)
-                    .map(|c| {
-                        c.reduce(|accum, cconfig| {
-                            if is_2d {
-                                let transparency_check =
-                                    cconfig.supports_transparency().unwrap_or(false)
-                                        & !accum.supports_transparency().unwrap_or(false);
-                                return if transparency_check
-                                    || cconfig.num_samples() < accum.num_samples()
-                                {
-                                    cconfig
-                                } else {
-                                    accum
-                                };
-                            }
-
-                            return if cconfig.num_samples() > accum.num_samples() {
-                                cconfig
-                            } else {
-                                accum
-                            };
-                        })
-                    })
+                    .map(|c| pick_config(c, is_2d, context_attrs.get_antialias()))
                     .ok()
                     .flatten();
 
@@ -1005,28 +805,7 @@ impl GLContext {
 
                     config = display
                         .find_configs(cfg)
-                        .map(|c| {
-                            c.reduce(|accum, cconfig| {
-                                if is_2d {
-                                    let transparency_check =
-                                        cconfig.supports_transparency().unwrap_or(false)
-                                            & !accum.supports_transparency().unwrap_or(false);
-                                    return if transparency_check
-                                        || cconfig.num_samples() < accum.num_samples()
-                                    {
-                                        cconfig
-                                    } else {
-                                        accum
-                                    };
-                                }
-
-                                return if cconfig.num_samples() > accum.num_samples() {
-                                    cconfig
-                                } else {
-                                    accum
-                                };
-                            })
-                        })
+                        .map(|c| pick_config(c, is_2d, context_attrs.get_antialias()))
                         .ok()
                         .flatten();
                 }
@@ -1046,28 +825,7 @@ impl GLContext {
 
                     config = display
                         .find_configs(cfg)
-                        .map(|c| {
-                            c.reduce(|accum, cconfig| {
-                                if is_2d {
-                                    let transparency_check =
-                                        cconfig.supports_transparency().unwrap_or(false)
-                                            & !accum.supports_transparency().unwrap_or(false);
-                                    return if transparency_check
-                                        || cconfig.num_samples() < accum.num_samples()
-                                    {
-                                        cconfig
-                                    } else {
-                                        accum
-                                    };
-                                }
-
-                                return if cconfig.num_samples() > accum.num_samples() {
-                                    cconfig
-                                } else {
-                                    accum
-                                };
-                            })
-                        })
+                        .map(|c| pick_config(c, is_2d, context_attrs.get_antialias()))
                         .ok()
                         .flatten();
                 }

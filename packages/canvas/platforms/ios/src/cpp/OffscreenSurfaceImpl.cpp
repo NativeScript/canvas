@@ -175,7 +175,8 @@ void OffscreenSurfaceImpl::Create2D(const v8::FunctionCallbackInfo<v8::Value> &a
     auto alpha = args[0]->BooleanValue(isolate);
     auto fontColor = args[1]->Int32Value(context).FromMaybe(-16777216);
     auto threaded = args[2]->BooleanValue(isolate);
-    auto ctx = canvas_native_offscreen_surface_create_2d(SurfaceOf(args.This()), alpha, fontColor, threaded);
+    auto software = args[3]->BooleanValue(isolate);
+    auto ctx = canvas_native_offscreen_surface_create_2d(SurfaceOf(args.This()), alpha, fontColor, threaded, software);
     if (ctx == nullptr) {
         args.GetReturnValue().SetNull();
         return;

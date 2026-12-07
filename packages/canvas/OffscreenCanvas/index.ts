@@ -544,8 +544,10 @@ export class OffscreenCanvas {
 
 	private _surface2D(surface: any, type: '2d' | 'bitmaprenderer', options: any, shown: boolean): CanvasRenderingContext2D | null {
 		const opts = handleContextOptions(type, options);
-		const threaded = shown || !!(options?.threaded ?? OffscreenCanvas.threaded2D);
-		const native = surface.create2D(opts.alpha, -16777216, threaded);
+		// No size rule here: only willReadFrequently moves an OffscreenCanvas to the CPU.
+		const software = !shown && opts.willReadFrequently === true;
+		const threaded = shown || (!software && !!(options?.threaded ?? OffscreenCanvas.threaded2D));
+		const native = surface.create2D(opts.alpha, -16777216, threaded, software);
 		if (!native) {
 			return null;
 		}

@@ -538,7 +538,7 @@ export class Canvas extends CanvasBase {
 		if ('threaded2D' in this._canvas) {
 			this._canvas.threaded2D = threaded;
 		}
-		const ctx = this._canvas.create2DContext(opts.alpha, opts.antialias, opts.depth, opts.failIfMajorPerformanceCaveat, opts.powerPreference, opts.premultipliedAlpha, opts.preserveDrawingBuffer, opts.stencil, opts.desynchronized, opts.xrCompatible, opts.fontColor, opts.willReadFrequently ?? false, opts.colorSpace ?? 0);
+		const ctx = this._canvas.create2DContext(opts.alpha, opts.antialias, opts.depth, opts.failIfMajorPerformanceCaveat, opts.powerPreference, opts.premultipliedAlpha, opts.preserveDrawingBuffer, opts.stencil, opts.desynchronized, opts.xrCompatible, opts.fontColor, this._software2D(!!opts.willReadFrequently), opts.colorSpace ?? 0);
 
 		const context = new (CanvasRenderingContext2D as any)(ctx, opts);
 		// @ts-ignore

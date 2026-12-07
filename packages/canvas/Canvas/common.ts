@@ -626,10 +626,15 @@ function domError(name: string, message: string) {
 	return error;
 }
 
+const MIN_ACCELERATED_2D_AREA = 128 * 129;
+
 @CSSType('Canvas')
 export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 	/** @deprecated The canvas is usable as soon as it exists; call getContext() directly. */
 	public static readyEvent = 'ready';
+	/** When false, a 2D canvas under 128x129 pixels rasterizes on the CPU. */
+	static accelerateSmallCanvases = false;
+
 	ignoreTouchEvents: boolean;
 	_isCustom: boolean = false;
 	_classList: Set<any>;
@@ -1992,6 +1997,18 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 			return [clampToSpec(Math.round((height * bitmapWidth) / bitmapHeight), widthSpec), height];
 		}
 		return [width, height];
+	}
+
+	/** CPU raster: willReadFrequently, or a bitmap under 128x129 pixels. */
+	protected _software2D(willReadFrequently: boolean): boolean {
+		if (willReadFrequently) {
+			return true;
+		}
+		if ((this.constructor as typeof CanvasBase).accelerateSmallCanvases) {
+			return false;
+		}
+		const area = (this.width as number) * (this.height as number);
+		return area > 0 && area < MIN_ACCELERATED_2D_AREA;
 	}
 
 	/** A transferred canvas's size belongs to its OffscreenCanvas. */

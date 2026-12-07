@@ -286,6 +286,9 @@ pub struct WebGLState {
     /// What each linked program exposes, as the calling thread last fetched it: answers the program
     /// queries without waiting for a threaded context. Dropped when the program is linked or deleted.
     programs: parking_lot::Mutex<rustc_hash::FxHashMap<u32, canvas_webgl::webgl::ProgramInfo>>,
+    /// Only touched on the context's thread.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    pub(crate) canvas_sources: parking_lot::Mutex<crate::webgl::canvas_source::Sources>,
     /// The XAML surface a threaded context presents into, as the UI thread holds it: that thread
     /// ends the last draw once the context moves on from it.
     #[cfg(target_os = "windows")]
@@ -346,6 +349,18 @@ impl WebGLState {
         crate::webgl::thread::post(move || {
             let state = state;
             f(unsafe { &*state.0 }.inner_mut())
+        });
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    pub(crate) fn post_with_canvas_sources(
+        &self,
+        f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState, &mut crate::webgl::canvas_source::Sources) + Send + 'static,
+    ) {
+        let outer = StatePtr(self);
+        self.post(move |state| {
+            let outer = outer;
+            f(state, &mut unsafe { &*outer.0 }.canvas_sources.lock())
         });
     }
 
@@ -481,6 +496,8 @@ impl WebGLState {
         Self {
             unpack: std::sync::atomic::AtomicU8::new(if webgl2 { Self::WEBGL2 } else { 0 }),
             programs: Default::default(),
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            canvas_sources: Default::default(),
             inner: UnsafeCell::new(state),
             refs: AtomicUsize::new(1),
             threaded: false,

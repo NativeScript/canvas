@@ -50,6 +50,8 @@ pub mod matrix;
 pub mod non_standard;
 pub mod surface;
 pub mod surface_gl;
+#[cfg(all(feature = "gl", any(target_os = "linux", target_os = "android")))]
+pub mod gl_share;
 #[cfg(all(feature = "gl", target_os = "linux"))]
 pub mod vulkan_interop;
 #[cfg(all(feature = "gl", target_os = "android"))]
@@ -255,6 +257,8 @@ pub struct Context {
     pub(crate) snapshot: Option<(u32, Image)>,
     #[cfg(all(feature = "gl", any(target_os = "linux", target_os = "android")))]
     pub(crate) vulkan_interop: vulkan_interop::VulkanInterop,
+    #[cfg(all(feature = "gl", any(target_os = "linux", target_os = "android")))]
+    pub(crate) gl_shares: gl_share::GlShares,
 }
 
 impl Drop for Context {
@@ -268,6 +272,10 @@ impl Drop for Context {
             #[cfg(target_os = "android")]
             if _current {
                 self.vulkan_interop.release();
+            }
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            if _current {
+                self.gl_shares.release();
             }
         }
     }

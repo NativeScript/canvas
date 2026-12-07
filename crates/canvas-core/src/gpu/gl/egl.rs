@@ -426,23 +426,32 @@ fn d3d11_device(egl: &Egl) -> Option<windows::Win32::Graphics::Direct3D11::ID3D1
     unsafe { windows::Win32::Graphics::Direct3D11::ID3D11Device::from_raw_borrowed(&raw) }.cloned()
 }
 
-/// A texture of one context made readable by the other contexts on this display: an EGLImage,
-/// plus a fence the reader waits on (on the GPU) before sampling it.
+/// A texture of one context as an EGLImage, which the other contexts on this display can alias.
 #[cfg(target_os = "linux")]
-pub struct SharedTexture {
+pub struct SharedImage {
     image: egl::Image,
+}
+
+#[cfg(target_os = "linux")]
+unsafe impl Send for SharedImage {}
+#[cfg(target_os = "linux")]
+unsafe impl Sync for SharedImage {}
+
+/// A point in one context's commands that another context on this display can wait for.
+#[cfg(target_os = "linux")]
+pub struct GlFence {
     sync: Option<egl::Sync>,
 }
 
 #[cfg(target_os = "linux")]
-unsafe impl Send for SharedTexture {}
+unsafe impl Send for GlFence {}
 
 #[cfg(target_os = "linux")]
 type ImageTargetTexture2D = unsafe extern "system" fn(u32, *mut c_void);
 
 #[cfg(target_os = "linux")]
-impl SharedTexture {
-    /// From a `TEXTURE_2D` of the current context, whose drawing so far it waits for.
+impl SharedImage {
+    /// From a `TEXTURE_2D` of the current context.
     pub fn new(texture: u32) -> Option<Self> {
         let egl = shared()?;
         if !egl.has_extension("EGL_KHR_gl_texture_2D_image") {
@@ -461,27 +470,19 @@ impl SharedTexture {
                 &[egl::IMAGE_PRESERVED as egl::Attrib, egl::TRUE as egl::Attrib, egl::ATTRIB_NONE],
             )
             .ok()?;
-        let sync = unsafe { egl.instance.create_sync(egl.display, egl::SYNC_FENCE as egl::Enum, &[egl::ATTRIB_NONE]) }.ok();
-        unsafe { gl_bindings::Flush() };
-        Some(Self { image, sync })
+        Some(Self { image })
     }
 
-    /// Makes `texture` of the current context an alias of the image, once the writer finished.
-    /// The active unit's `TEXTURE_2D` binding is kept.
+    /// Makes `texture` of the current context an alias of the image. The active unit's
+    /// `TEXTURE_2D` binding is kept.
     pub fn attach(&self, texture: u32) -> bool {
         static TARGET: OnceLock<Option<ImageTargetTexture2D>> = OnceLock::new();
-        let Some(egl) = shared() else {
-            return false;
-        };
         let Some(target) = *TARGET.get_or_init(|| {
             let f = get_proc_address("glEGLImageTargetTexture2DOES");
             (!f.is_null()).then(|| unsafe { std::mem::transmute::<*const c_void, ImageTargetTexture2D>(f) })
         }) else {
             return false;
         };
-        if let Some(sync) = self.sync {
-            let _ = egl.instance.wait_sync(egl.display, sync, 0);
-        }
         unsafe {
             let mut bound = 0;
             gl_bindings::GetIntegerv(gl_bindings::TEXTURE_BINDING_2D, &mut bound);
@@ -494,13 +495,44 @@ impl SharedTexture {
 }
 
 #[cfg(target_os = "linux")]
-impl Drop for SharedTexture {
+impl Drop for SharedImage {
     fn drop(&mut self) {
         if let Some(egl) = shared() {
-            if let Some(sync) = self.sync.take() {
-                let _ = unsafe { egl.instance.destroy_sync(egl.display, sync) };
-            }
             let _ = egl.instance.destroy_image(egl.display, self.image);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl GlFence {
+    /// Flushes; without fence support, finishes instead.
+    pub fn insert() -> Self {
+        let sync = shared().and_then(|egl| {
+            unsafe { egl.instance.create_sync(egl.display, egl::SYNC_FENCE as egl::Enum, &[egl::ATTRIB_NONE]) }.ok()
+        });
+        unsafe {
+            if sync.is_some() {
+                gl_bindings::Flush();
+            } else {
+                gl_bindings::Finish();
+            }
+        }
+        Self { sync }
+    }
+
+    /// Makes the current context wait for the fence.
+    pub fn wait(&self) {
+        if let (Some(egl), Some(sync)) = (shared(), self.sync) {
+            let _ = egl.instance.wait_sync(egl.display, sync, 0);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for GlFence {
+    fn drop(&mut self) {
+        if let (Some(egl), Some(sync)) = (shared(), self.sync.take()) {
+            let _ = unsafe { egl.instance.destroy_sync(egl.display, sync) };
         }
     }
 }

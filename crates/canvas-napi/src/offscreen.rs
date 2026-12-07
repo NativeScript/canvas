@@ -103,8 +103,10 @@ impl OffscreenSurface {
   }
 
   #[napi(js_name = "create2D")]
-  pub fn create_2d(&self, alpha: bool, font_color: i32, threaded: bool) -> Option<CanvasRenderingContext2D> {
-    let context = unsafe { canvas_native_offscreen_surface_create_2d(self.ptr(), alpha, font_color, threaded) };
+  pub fn create_2d(&self, alpha: bool, font_color: i32, threaded: bool, software: Option<bool>) -> Option<CanvasRenderingContext2D> {
+    let context = unsafe {
+      canvas_native_offscreen_surface_create_2d(self.ptr(), alpha, font_color, threaded, software.unwrap_or(false))
+    };
     (!context.is_null()).then(|| CanvasRenderingContext2D::from_raw(context))
   }
 

@@ -290,18 +290,23 @@ export abstract class NapiCanvas extends CanvasBase {
 	[widthProperty.setNative](value: any) {
 		(Object.getPrototypeOf(NapiCanvas.prototype) as any)[widthProperty.setNative]?.call(this, isPercentLength(value) ? 'auto' : value);
 		setParentPercentSize(this, true, value);
-		this.__setSurfaceWidth(fromCssLength(value));
+		if (!this._bitmapWidthSet) {
+			this.__setSurfaceWidth(fromCssLength(value));
+		}
 	}
 
 	[heightProperty.setNative](value: any) {
 		(Object.getPrototypeOf(NapiCanvas.prototype) as any)[heightProperty.setNative]?.call(this, isPercentLength(value) ? 'auto' : value);
 		setParentPercentSize(this, false, value);
-		this.__setSurfaceHeight(fromCssLength(value));
+		if (!this._bitmapHeightSet) {
+			this.__setSurfaceHeight(fromCssLength(value));
+		}
 	}
 
 	// @ts-ignore
 	set width(value: any) {
 		this.__assertCanResize('width');
+		this.__bitmapSized('width', value);
 		this.__setSurfaceWidth(value);
 		this.__resetAfterResize();
 	}
@@ -317,6 +322,7 @@ export abstract class NapiCanvas extends CanvasBase {
 	// @ts-ignore
 	set height(value: any) {
 		this.__assertCanResize('height');
+		this.__bitmapSized('height', value);
 		this.__setSurfaceHeight(value);
 		this.__resetAfterResize();
 	}
@@ -459,8 +465,8 @@ export abstract class NapiCanvas extends CanvasBase {
 
 	public onMeasure(widthMeasureSpec: number, heightMeasureSpec: number) {
 		if (this._canvas) {
-			const width = Utils.layout.getMeasureSpecSize(widthMeasureSpec);
-			this.setMeasuredDimension(width, Utils.layout.getMeasureSpecSize(heightMeasureSpec));
+			const [width, height] = this._aspectSize(Utils.layout.getMeasureSpecSize(widthMeasureSpec), Utils.layout.getMeasureSpecSize(heightMeasureSpec), widthMeasureSpec, heightMeasureSpec);
+			this.setMeasuredDimension(width, height);
 			// Children never size the canvas.
 			const childWidth = Utils.layout.makeMeasureSpec(width, Utils.layout.EXACTLY);
 			const childHeight = Utils.layout.makeMeasureSpec(0, Utils.layout.UNSPECIFIED);
@@ -602,6 +608,7 @@ export abstract class NapiCanvas extends CanvasBase {
 	}
 
 	_resizeBitmap(width: number, height: number) {
+		this._bitmapWidthSet = this._bitmapHeightSet = true;
 		this.__setSurfaceWidth(width);
 		this.__setSurfaceHeight(height);
 	}

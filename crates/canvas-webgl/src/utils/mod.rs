@@ -19,6 +19,12 @@ impl ShaderSource {
     }
 }
 
+/// Ids for objects made here, above any a context hands out.
+fn object_id() -> u32 {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1 << 31);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn create_program_from_scripts(
     state: &mut WebGLState,
     shader_sources: &[ShaderSource],
@@ -30,8 +36,12 @@ pub fn create_program_from_scripts(
     for source in shader_sources {
         if source.source_type == ShaderSourceType::Vertex {
             // Create the shader object
-            let vertex_shader =
-                crate::webgl::canvas_native_webgl_create_shader(gl_bindings::VERTEX_SHADER, state);
+            let vertex_shader = object_id();
+            crate::webgl::canvas_native_webgl_create_shader(
+                vertex_shader,
+                gl_bindings::VERTEX_SHADER,
+                state,
+            );
             // Load the shader source
             crate::webgl::canvas_native_webgl_shader_source(vertex_shader, source.src, state);
 
@@ -67,7 +77,9 @@ pub fn create_program_from_scripts(
 
         if source.source_type == ShaderSourceType::Fragment {
             // Create the shader object
-            let fragment_shader = crate::webgl::canvas_native_webgl_create_shader(
+            let fragment_shader = object_id();
+            crate::webgl::canvas_native_webgl_create_shader(
+                fragment_shader,
                 gl_bindings::FRAGMENT_SHADER,
                 state,
             );
@@ -107,7 +119,8 @@ pub fn create_program_from_scripts(
         }
     }
 
-    let program = crate::webgl::canvas_native_webgl_create_program(state);
+    let program = object_id();
+    crate::webgl::canvas_native_webgl_create_program(program, state);
 
     for shader in shaders {
         crate::webgl::canvas_native_webgl_attach_shader(program, shader, state);

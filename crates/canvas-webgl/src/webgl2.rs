@@ -14,6 +14,9 @@ use crate::webgl::canvas_native_webgl_get_parameter;
 pub struct GLSync(gl_bindings::types::GLsync);
 
 pub fn canvas_native_webgl2_begin_query(target: u32, id: u32, state: &mut WebGLState) {
+    let Some(id) = state.object(ObjectKind::Query, id) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::BeginQuery(target, id);
@@ -33,6 +36,9 @@ pub fn canvas_native_webgl2_bind_buffer_base(
     buffer: u32,
     state: &mut WebGLState,
 ) {
+    let Some(buffer) = state.object(ObjectKind::Buffer, buffer) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::BindBufferBase(target, index, buffer);
@@ -47,6 +53,9 @@ pub fn canvas_native_webgl2_bind_buffer_range(
     size: isize,
     state: &mut WebGLState,
 ) {
+    let Some(buffer) = state.object(ObjectKind::Buffer, buffer) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::BindBufferRange(
@@ -60,6 +69,9 @@ pub fn canvas_native_webgl2_bind_buffer_range(
 }
 
 pub fn canvas_native_webgl2_bind_sampler(unit: u32, sampler: u32, state: &mut WebGLState) {
+    let Some(sampler) = state.object(ObjectKind::Sampler, sampler) else {
+        return;
+    };
     state.make_current();
     // Use cached limit when available (probed at context init)
     let max_units = state.get_max_combined_texture_image_units();
@@ -77,6 +89,9 @@ pub fn canvas_native_webgl2_bind_transform_feedback(
     transform_feedback: u32,
     state: &mut WebGLState,
 ) {
+    let Some(transform_feedback) = state.object(ObjectKind::TransformFeedback, transform_feedback) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::BindTransformFeedback(target, transform_feedback);
@@ -84,6 +99,9 @@ pub fn canvas_native_webgl2_bind_transform_feedback(
 }
 
 pub fn canvas_native_webgl2_bind_vertex_array(vertex_array: u32, state: &mut WebGLState) {
+    let Some(vertex_array) = state.object(ObjectKind::VertexArray, vertex_array) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::BindVertexArray(vertex_array);
@@ -368,39 +386,38 @@ pub fn canvas_native_webgl2_copy_tex_sub_image3d(
     }
 }
 
-pub fn canvas_native_webgl2_create_query(state: &mut WebGLState) -> u32 {
+pub fn canvas_native_webgl2_create_query(id: u32, state: &mut WebGLState) {
     state.make_current();
-    let mut queries = [0u32; 1];
-    unsafe { gl_bindings::GenQueries(1, queries.as_mut_ptr()) }
-
-    queries[0]
+    let mut name = 0;
+    unsafe { gl_bindings::GenQueries(1, &mut name) };
+    state.add_object(ObjectKind::Query, id, name);
 }
 
-pub fn canvas_native_webgl2_create_sampler(state: &mut WebGLState) -> u32 {
+pub fn canvas_native_webgl2_create_sampler(id: u32, state: &mut WebGLState) {
     state.make_current();
-    let mut samplers = [0u32; 1];
-    unsafe { gl_bindings::GenSamplers(1, samplers.as_mut_ptr()) }
-
-    samplers[0]
+    let mut name = 0;
+    unsafe { gl_bindings::GenSamplers(1, &mut name) };
+    state.add_object(ObjectKind::Sampler, id, name);
 }
 
-pub fn canvas_native_webgl2_create_transform_feedback(state: &mut WebGLState) -> u32 {
+pub fn canvas_native_webgl2_create_transform_feedback(id: u32, state: &mut WebGLState) {
     state.make_current();
-    let mut feedbacks = [0u32; 1];
-    unsafe { gl_bindings::GenTransformFeedbacks(1, feedbacks.as_mut_ptr()) }
-
-    feedbacks[0]
+    let mut name = 0;
+    unsafe { gl_bindings::GenTransformFeedbacks(1, &mut name) };
+    state.add_object(ObjectKind::TransformFeedback, id, name);
 }
 
-pub fn canvas_native_webgl2_create_vertex_array(state: &mut WebGLState) -> u32 {
+pub fn canvas_native_webgl2_create_vertex_array(id: u32, state: &mut WebGLState) {
     state.make_current();
-    let mut arrays = [0u32; 1];
-    unsafe { gl_bindings::GenVertexArrays(1, arrays.as_mut_ptr()) }
-
-    arrays[0]
+    let mut name = 0;
+    unsafe { gl_bindings::GenVertexArrays(1, &mut name) };
+    state.add_object(ObjectKind::VertexArray, id, name);
 }
 
 pub fn canvas_native_webgl2_delete_query_with_query(id: u32, state: &mut WebGLState) {
+    let Some(id) = state.remove_object(ObjectKind::Query, id) else {
+        return;
+    };
     state.make_current();
     let queries = [id];
     unsafe {
@@ -409,6 +426,9 @@ pub fn canvas_native_webgl2_delete_query_with_query(id: u32, state: &mut WebGLSt
 }
 
 pub fn canvas_native_webgl2_delete_sampler_with_sampler(sampler: u32, state: &mut WebGLState) {
+    let Some(sampler) = state.remove_object(ObjectKind::Sampler, sampler) else {
+        return;
+    };
     state.make_current();
     let samplers = [sampler];
     unsafe {
@@ -427,6 +447,9 @@ pub fn canvas_native_webgl2_delete_transform_feedback(
     transform_feedback: u32,
     state: &mut WebGLState,
 ) {
+    let Some(transform_feedback) = state.remove_object(ObjectKind::TransformFeedback, transform_feedback) else {
+        return;
+    };
     state.make_current();
     let feebacks = [transform_feedback];
     unsafe {
@@ -438,6 +461,9 @@ pub fn canvas_native_webgl2_delete_vertex_array_with_vertex_array(
     vertex_array: u32,
     state: &mut WebGLState,
 ) {
+    let Some(vertex_array) = state.remove_object(ObjectKind::VertexArray, vertex_array) else {
+        return;
+    };
     state.make_current();
     let arrays = [vertex_array];
     unsafe {
@@ -533,6 +559,9 @@ pub fn canvas_native_webgl2_framebuffer_texture_layer(
     layer: i32,
     state: &mut WebGLState,
 ) {
+    let Some(texture) = state.object(ObjectKind::Texture, texture) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::FramebufferTextureLayer(target, attachment, texture, level, layer);
@@ -544,6 +573,9 @@ pub fn canvas_native_webgl2_get_active_uniform_block_name(
     uniform_block_index: u32,
     state: &mut WebGLState,
 ) -> String {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return String::new();
+    };
     state.make_current();
     let mut max_name_length = 0i32;
     unsafe {
@@ -586,6 +618,9 @@ pub fn canvas_native_webgl2_get_active_uniform_block_parameter(
     pname: u32,
     state: &mut WebGLState,
 ) -> WebGLResult {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return WebGLResult::None;
+    };
     state.make_current();
     let ret = match pname {
         gl_bindings::UNIFORM_BLOCK_BINDING
@@ -649,6 +684,9 @@ pub fn canvas_native_webgl2_get_active_uniforms(
     pname: u32,
     state: &mut WebGLState,
 ) -> WebGLResult {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return WebGLResult::None;
+    };
     state.make_current();
     let mut params: Vec<i32> = vec![0i32; uniform_indices.len()];
 
@@ -732,6 +770,9 @@ pub fn canvas_native_webgl2_get_frag_data_location(
     name: &str,
     state: &mut WebGLState,
 ) -> i32 {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return -1;
+    };
     state.make_current();
     let name = CString::new(name).unwrap();
     let ret = unsafe { gl_bindings::GetFragDataLocation(program, name.as_ptr()) };
@@ -763,7 +804,7 @@ pub fn canvas_native_webgl2_get_indexed_parameter(
                     buffer.as_mut_ptr(),
                 )
             }
-            binding.buffer_value = buffer[0] as isize;
+            binding.buffer_value = state.object_id(ObjectKind::Buffer, buffer[0] as u32) as isize;
             binding.is_buffer = true;
             return binding;
         }
@@ -885,6 +926,9 @@ pub fn canvas_native_webgl2_get_parameter(pname: u32, state: &mut WebGLState) ->
         | gl_bindings::DRAW_FRAMEBUFFER_BINDING => {
             let mut params = [0i32];
             unsafe { gl_bindings::GetIntegerv(pname, params.as_mut_ptr()) }
+            if let Some(kind) = crate::webgl::binding_kind(pname) {
+                params[0] = state.object_id(kind, params[0] as u32) as i32;
+            }
             if params[0] == 0 {
                 return WebGLResult::None;
             }
@@ -952,6 +996,9 @@ pub fn canvas_native_webgl2_get_parameter(pname: u32, state: &mut WebGLState) ->
         | UNIFORM_BUFFER_BINDING => {
             let mut params = [0i32];
             unsafe { gl_bindings::GetIntegerv(pname, params.as_mut_ptr()) }
+            if let Some(kind) = crate::webgl::binding_kind(pname) {
+                params[0] = state.object_id(kind, params[0] as u32) as i32;
+            }
             if params[0] == 0 {
                 return WebGLResult::None;
             }
@@ -966,14 +1013,17 @@ pub fn canvas_native_webgl2_get_query_parameter(
     pname: u32,
     state: &mut WebGLState,
 ) -> WebGLResult {
+    let Some(query) = state.object(ObjectKind::Query, query) else {
+        return WebGLResult::None;
+    };
     state.make_current();
     let mut params = [0u32];
 
     unsafe { gl_bindings::GetQueryObjectuiv(query, pname, params.as_mut_ptr()) }
 
     match pname {
-        gl_bindings::QUERY_RESULT => WebGLResult::Boolean(params[0] == 1),
-        gl_bindings::QUERY_RESULT_AVAILABLE => WebGLResult::U32(params[0]),
+        gl_bindings::QUERY_RESULT => WebGLResult::U32(params[0]),
+        gl_bindings::QUERY_RESULT_AVAILABLE => WebGLResult::Boolean(params[0] == 1),
         _ => WebGLResult::None,
     }
 }
@@ -987,7 +1037,7 @@ pub fn canvas_native_webgl2_get_query(
     let ret = if pname == gl_bindings::CURRENT_QUERY {
         let mut params = [0i32];
         unsafe { gl_bindings::GetQueryiv(target, pname, params.as_mut_ptr()) }
-        WebGLResult::I32(params[0])
+        WebGLResult::I32(state.object_id(ObjectKind::Query, params[0] as u32) as i32)
     } else {
         WebGLResult::None
     };
@@ -1000,6 +1050,9 @@ pub fn canvas_native_webgl2_get_sampler_parameter(
     pname: u32,
     state: &mut WebGLState,
 ) -> WebGLResult {
+    let Some(sampler) = state.object(ObjectKind::Sampler, sampler) else {
+        return WebGLResult::None;
+    };
     state.make_current();
     let ret = match pname {
         gl_bindings::TEXTURE_MAX_LOD | gl_bindings::TEXTURE_MIN_LOD => {
@@ -1053,6 +1106,9 @@ pub fn canvas_native_webgl2_get_transform_feedback_varying(
     index: u32,
     state: &mut WebGLState,
 ) -> WebGLActiveInfo {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return WebGLActiveInfo::empty();
+    };
     state.make_current();
     let mut max_index = [0i32];
     unsafe {
@@ -1107,6 +1163,9 @@ pub fn canvas_native_webgl2_get_uniform_block_index(
     uniform_block_name: &str,
     state: &mut WebGLState,
 ) -> u32 {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return gl_bindings::INVALID_INDEX;
+    };
     state.make_current();
     let name = CString::new(uniform_block_name).unwrap();
     let ret = unsafe { gl_bindings::GetUniformBlockIndex(program, name.as_ptr()) };
@@ -1119,6 +1178,9 @@ pub fn canvas_native_webgl2_get_uniform_indices<T: AsRef<str>>(
     uniform_names: &[T],
     state: &mut WebGLState,
 ) -> Vec<u32> {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return Vec::new();
+    };
     state.make_current();
     // TODO improve performance
     let mut count: Vec<u32> = vec![0; uniform_names.len()];
@@ -1147,6 +1209,9 @@ pub fn canvas_native_webgl2_get_uniform_indices_raw(
     count: usize,
     state: &mut WebGLState,
 ) -> Vec<u32> {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return Vec::new();
+    };
     state.make_current();
     // TODO improve performance
     let mut ret: Vec<u32> = vec![0; count];
@@ -1202,6 +1267,9 @@ pub fn canvas_native_webgl2_invalidate_sub_framebuffer(
 }
 
 pub fn canvas_native_webgl2_is_query(query: u32, state: &mut WebGLState) -> bool {
+    let Some(query) = state.object_name(ObjectKind::Query, query) else {
+        return false;
+    };
     state.make_current();
     let ret = unsafe { gl_bindings::IsQuery(query) == 1 };
 
@@ -1209,6 +1277,9 @@ pub fn canvas_native_webgl2_is_query(query: u32, state: &mut WebGLState) -> bool
 }
 
 pub fn canvas_native_webgl2_is_sampler(sampler: u32, state: &mut WebGLState) -> bool {
+    let Some(sampler) = state.object_name(ObjectKind::Sampler, sampler) else {
+        return false;
+    };
     state.make_current();
     let ret = unsafe { gl_bindings::IsSampler(sampler) == 1 };
 
@@ -1226,6 +1297,9 @@ pub fn canvas_native_webgl2_is_transform_feedback(
     transform_feedback: u32,
     state: &mut WebGLState,
 ) -> bool {
+    let Some(transform_feedback) = state.object_name(ObjectKind::TransformFeedback, transform_feedback) else {
+        return false;
+    };
     state.make_current();
     let ret = unsafe { gl_bindings::IsTransformFeedback(transform_feedback) == 1 };
 
@@ -1233,6 +1307,9 @@ pub fn canvas_native_webgl2_is_transform_feedback(
 }
 
 pub fn canvas_native_webgl2_is_vertex_array(vertex_array: u32, state: &mut WebGLState) -> bool {
+    let Some(vertex_array) = state.object_name(ObjectKind::VertexArray, vertex_array) else {
+        return false;
+    };
     state.make_current();
     let ret = unsafe { gl_bindings::IsVertexArray(vertex_array) == 1 };
 
@@ -1286,6 +1363,9 @@ pub fn canvas_native_webgl2_sampler_parameterf(
     param: f32,
     state: &mut WebGLState,
 ) {
+    let Some(sampler) = state.object(ObjectKind::Sampler, sampler) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::SamplerParameterf(sampler, pname, param);
@@ -1298,6 +1378,9 @@ pub fn canvas_native_webgl2_sampler_parameteri(
     param: i32,
     state: &mut WebGLState,
 ) {
+    let Some(sampler) = state.object(ObjectKind::Sampler, sampler) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::SamplerParameteri(sampler, pname, param);
@@ -1977,6 +2060,9 @@ pub fn canvas_native_webgl2_transform_feedback_varyings<T: AsRef<str>>(
     buffer_mode: u32,
     state: &mut WebGLState,
 ) {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return;
+    };
     state.make_current();
 
     // todo improve performance ... no allocation :D
@@ -2004,6 +2090,9 @@ pub fn canvas_native_webgl2_transform_feedback_varyings_raw(
     buffer_mode: u32,
     state: &mut WebGLState,
 ) {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::TransformFeedbackVaryings(
@@ -2093,6 +2182,9 @@ pub fn canvas_native_webgl2_uniform_block_binding(
     uniform_block_binding: u32,
     state: &mut WebGLState,
 ) {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return;
+    };
     state.make_current();
     // 1) Check active uniform blocks for the program (cached or queried once)
     if let Some(active_blocks) = state.get_program_active_uniform_blocks(program) {

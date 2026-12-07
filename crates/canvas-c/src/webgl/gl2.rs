@@ -430,28 +430,28 @@ pub extern "C" fn canvas_native_webgl2_copy_tex_sub_image3d(
 pub extern "C" fn canvas_native_webgl2_create_query(state: *mut WebGLState) -> u32 {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_create_query(state))
+    state.create_object(canvas_webgl::webgl2::canvas_native_webgl2_create_query)
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl2_create_sampler(state: *mut WebGLState) -> u32 {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_create_sampler(state))
+    state.create_object(canvas_webgl::webgl2::canvas_native_webgl2_create_sampler)
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl2_create_transform_feedback(state: *mut WebGLState) -> u32 {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_create_transform_feedback(state))
+    state.create_object(canvas_webgl::webgl2::canvas_native_webgl2_create_transform_feedback)
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl2_create_vertex_array(state: *mut WebGLState) -> u32 {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_create_vertex_array(state))
+    state.create_object(canvas_webgl::webgl2::canvas_native_webgl2_create_vertex_array)
 }
 
 #[no_mangle]

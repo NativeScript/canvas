@@ -1,5 +1,5 @@
 import { Observable, EventData, Page } from '@nativescript/core';
-import { DemoSharedCanvasPixi, runPixiTextBench, runTextUploadBench } from '@demo/shared';
+import { DemoSharedCanvasPixi, runCreateBench, runPixiTextBench, runTextUploadBench } from '@demo/shared';
 import { launchArgs } from '../launch-args';
 
 export function navigatingTo(args: EventData) {
@@ -11,13 +11,14 @@ export function navigatingTo(args: EventData) {
  * Text upload benchmarks, picked by launch argument:
  *   --demo=canvas-pixi --suite=txup:webgl|webgl2|webgpu        (TXUP| lines)
  *   --demo=canvas-pixi --suite=pxtext:webgl|webgpu:gpu|cpu|static[:count]   (PXTEXT| lines)
+ *   --demo=canvas-pixi --suite=create:threaded|direct                           (CREATE| lines)
  */
 export class DemoModel extends DemoSharedCanvasPixi {
 	private benchRan = false;
 
 	canvasLoaded(args) {
 		const suite = launchArgs.suite;
-		if (!suite || !(suite.startsWith('txup:') || suite.startsWith('pxtext:'))) {
+		if (!suite || !(suite.startsWith('txup:') || suite.startsWith('pxtext:') || suite.startsWith('create:'))) {
 			super.canvasLoaded(args);
 			return;
 		}
@@ -35,7 +36,7 @@ export class DemoModel extends DemoSharedCanvasPixi {
 			canvas.width = canvas.clientWidth * window.devicePixelRatio;
 			canvas.height = canvas.clientHeight * window.devicePixelRatio;
 			console.log(`BENCH|canvas ${canvas.width}x${canvas.height}`);
-			const run = kind === 'txup' ? runTextUploadBench(canvas, a as any) : runPixiTextBench(canvas, a as any, b as any, c ? parseInt(c, 10) : undefined);
+			const run = kind === 'create' ? runCreateBench(canvas, a === 'threaded') : kind === 'txup' ? runTextUploadBench(canvas, a as any) : runPixiTextBench(canvas, a as any, b as any, c ? parseInt(c, 10) : undefined);
 			run.catch((e) => console.log(`BENCH|error|${e?.message ?? e}|${e?.stack ?? ''}`));
 		};
 		setTimeout(start, 1000);

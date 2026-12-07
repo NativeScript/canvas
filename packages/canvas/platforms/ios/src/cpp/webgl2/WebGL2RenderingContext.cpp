@@ -1770,14 +1770,14 @@ void WebGL2RenderingContext::GetQueryParameter(const v8::FunctionCallbackInfo<v8
                                                                 pname,
                                                                 ptr->GetState());
             if (pname == GL_QUERY_RESULT) {
-                args.GetReturnValue().Set(canvas_native_webgl_result_get_bool(
-                                                                              ret));
+                args.GetReturnValue().Set(canvas_native_webgl_result_get_u32(
+                                                                             ret));
                 canvas_native_webgl_WebGLResult_destroy(ret);
                 return;
             } else if (pname ==
                        GL_QUERY_RESULT_AVAILABLE) {
-                args.GetReturnValue().Set(canvas_native_webgl_result_get_u32(
-                                                                             ret));
+                args.GetReturnValue().Set(canvas_native_webgl_result_get_bool(
+                                                                              ret));
                 canvas_native_webgl_WebGLResult_destroy(ret);
                 return;
             }
@@ -4069,11 +4069,11 @@ void WebGL2RenderingContext::SetConstants(v8::Isolate *isolate,
     tmpl->Set(isolate, "RG", v8::Integer::NewFromUnsigned(isolate, 0x8227));
     tmpl->Set(isolate, "RG_INTEGER", v8::Integer::NewFromUnsigned(isolate, 0x8228));
     tmpl->Set(isolate, "INT_2_10_10_10_REV", v8::Integer::NewFromUnsigned(isolate, 0x8D9F));
-    tmpl->Set(isolate, "QUERY_RESULT_AVAILABLE", v8::Integer::NewFromUnsigned(isolate, 0x8865));
+    tmpl->Set(isolate, "QUERY_RESULT_AVAILABLE", v8::Integer::NewFromUnsigned(isolate, 0x8867));
     tmpl->Set(isolate, "QUERY_RESULT", v8::Integer::NewFromUnsigned(isolate, 0x8866));
 
 
-    tmpl->Set(isolate, "CURRENT_QUERY", v8::Integer::NewFromUnsigned(isolate, 0x8867));
+    tmpl->Set(isolate, "CURRENT_QUERY", v8::Integer::NewFromUnsigned(isolate, 0x8865));
     tmpl->Set(isolate, "ANY_SAMPLES_PASSED", v8::Integer::NewFromUnsigned(isolate, 0x8C2F));
     tmpl->Set(isolate, "ANY_SAMPLES_PASSED_CONSERVATIVE",
               v8::Integer::NewFromUnsigned(isolate, 0x8D6A));

@@ -1,6 +1,6 @@
-import { CSSType, View, Property, booleanConverter, Screen, ContainerView } from '@nativescript/core';
+import { CSSType, View, Property, booleanConverter, Screen, ContainerView, Utils } from '@nativescript/core';
 import type { CanvasRenderingContext } from '../common';
-import { CANVAS_VIEW, removeItemFromArray } from './utils';
+import { CANVAS_VIEW, isPercentLength, removeItemFromArray } from './utils';
 import { OffscreenCanvas } from '../OffscreenCanvas';
 import { createDrawableController, DrawableController, ElementImage, ElementSource, elementImageSource, isDrawable, mat4 } from './drawable';
 
@@ -491,6 +491,10 @@ export const doc = {
 		},
 	},
 };
+
+function clampToSpec(size: number, spec: number) {
+	return Utils.layout.getMeasureSpecMode(spec) === Utils.layout.AT_MOST ? Math.min(size, Utils.layout.getMeasureSpecSize(spec)) : size;
+}
 
 /** Core hands a CSS length to setNative as a bare number in dip; `canvas.width`/`height` take pixels. */
 export function fromCssLength(value: any) {
@@ -1944,6 +1948,50 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 		const offscreen = OffscreenCanvas._fromPlaceholder(this as any);
 		this._transferredToOffscreen = true;
 		return offscreen;
+	}
+
+	// Once the app sizes the bitmap, CSS only sizes the view.
+	protected _bitmapWidthSet = false;
+	protected _bitmapHeightSet = false;
+
+	protected __bitmapSized(name: 'width' | 'height', value: any) {
+		if (isPercentLength(value)) {
+			return;
+		}
+		if (name === 'width') {
+			this._bitmapWidthSet = true;
+		} else {
+			this._bitmapHeightSet = true;
+		}
+	}
+
+	/** The axis sized from the other by the bitmap's aspect ratio: 1 height, 2 width. */
+	protected _aspectAxis(): 0 | 1 | 2 {
+		const autoWidth = this.style.width === 'auto';
+		const autoHeight = this.style.height === 'auto';
+		if (autoHeight && !autoWidth) {
+			return 1;
+		}
+		if (autoWidth && !autoHeight) {
+			return 2;
+		}
+		return 0;
+	}
+
+	protected _aspectSize(width: number, height: number, widthSpec: number, heightSpec: number): [number, number] {
+		const bitmapWidth = this.width as number;
+		const bitmapHeight = this.height as number;
+		if (!(bitmapWidth > 0 && bitmapHeight > 0)) {
+			return [width, height];
+		}
+		const axis = this._aspectAxis();
+		if (axis === 1 && width > 0 && Utils.layout.getMeasureSpecMode(heightSpec) !== Utils.layout.EXACTLY) {
+			return [width, clampToSpec(Math.round((width * bitmapHeight) / bitmapWidth), heightSpec)];
+		}
+		if (axis === 2 && height > 0 && Utils.layout.getMeasureSpecMode(widthSpec) !== Utils.layout.EXACTLY) {
+			return [clampToSpec(Math.round((height * bitmapWidth) / bitmapHeight), widthSpec), height];
+		}
+		return [width, height];
 	}
 
 	/** A transferred canvas's size belongs to its OffscreenCanvas. */

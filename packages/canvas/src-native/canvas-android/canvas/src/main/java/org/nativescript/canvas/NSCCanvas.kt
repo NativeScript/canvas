@@ -49,6 +49,28 @@ class NSCCanvas : FrameLayout {
 		resize()
 	}
 
+	/** The CSS `auto` axis, sized from the other by the bitmap's aspect ratio: 1 height, 2 width. */
+	var aspectAxis = 0
+		set(value) {
+			if (field == value) return
+			field = value
+			requestLayout()
+		}
+
+	override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+		super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+		if (surfaceWidth <= 0 || surfaceHeight <= 0) {
+			return
+		}
+		if (aspectAxis == 1 && measuredWidth > 0 && MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY) {
+			val height = Math.round(measuredWidth.toFloat() * surfaceHeight / surfaceWidth)
+			setMeasuredDimension(measuredWidth, resolveSize(height, heightMeasureSpec))
+		} else if (aspectAxis == 2 && measuredHeight > 0 && MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.EXACTLY) {
+			val width = Math.round(measuredHeight.toFloat() * surfaceWidth / surfaceHeight)
+			setMeasuredDimension(resolveSize(width, widthMeasureSpec), measuredHeight)
+		}
+	}
+
 	var engine = Engine.None
 		private set
 	private var batchingSizeChange = false
@@ -59,6 +81,7 @@ class NSCCanvas : FrameLayout {
 			field = value
 			if (!batchingSizeChange) {
 				layoutSurface(surfaceWidth, surfaceHeight, this)
+				if (aspectAxis != 0) requestLayout()
 			}
 		}
 
@@ -68,6 +91,7 @@ class NSCCanvas : FrameLayout {
 			field = value
 			if (!batchingSizeChange) {
 				layoutSurface(surfaceWidth, surfaceHeight, this)
+				if (aspectAxis != 0) requestLayout()
 			}
 		}
 
@@ -80,6 +104,7 @@ class NSCCanvas : FrameLayout {
 		surfaceHeight = height
 		batchingSizeChange = false
 		layoutSurface(width, height, this)
+		if (aspectAxis != 0) requestLayout()
 		resize()
 	}
 

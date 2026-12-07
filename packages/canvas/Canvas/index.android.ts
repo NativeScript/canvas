@@ -314,12 +314,14 @@ export class Canvas extends CanvasBase {
 
 	set width(value: any) {
 		this.__assertCanResize('width');
+		this.__bitmapSized('width', value);
 		this.__setSurfaceWidth(value);
 		this.__resetAfterResize();
 	}
 
 	set height(value: any) {
 		this.__assertCanResize('height');
+		this.__bitmapSized('height', value);
 		this.__setSurfaceHeight(value);
 		this.__resetAfterResize();
 	}
@@ -333,14 +335,20 @@ export class Canvas extends CanvasBase {
 
 	[widthProperty.setNative](value) {
 		this.__setLayoutLength(widthProperty.setNative, value);
+		this._canvas?.setAspectAxis?.(this._aspectAxis());
 		setParentPercentSize(this, true, value);
-		this.__setSurfaceWidth(fromCssLength(value));
+		if (!this._bitmapWidthSet) {
+			this.__setSurfaceWidth(fromCssLength(value));
+		}
 	}
 
 	[heightProperty.setNative](value) {
 		this.__setLayoutLength(heightProperty.setNative, value);
+		this._canvas?.setAspectAxis?.(this._aspectAxis());
 		setParentPercentSize(this, false, value);
-		this.__setSurfaceHeight(fromCssLength(value));
+		if (!this._bitmapHeightSet) {
+			this.__setSurfaceHeight(fromCssLength(value));
+		}
 	}
 
 	/**
@@ -366,6 +374,7 @@ export class Canvas extends CanvasBase {
 
 	initNativeView(): void {
 		super.initNativeView();
+		this._canvas.setAspectAxis?.(this._aspectAxis());
 		const ref = new WeakRef(this);
 		this.on(View.layoutChangedEvent, (args) => {
 			const parent = this.parent as any;
@@ -548,6 +557,7 @@ export class Canvas extends CanvasBase {
 	}
 
 	_resizeBitmap(width: number, height: number) {
+		this._bitmapWidthSet = this._bitmapHeightSet = true;
 		this.__setSurfaceWidth(width);
 		this.__setSurfaceHeight(height);
 	}

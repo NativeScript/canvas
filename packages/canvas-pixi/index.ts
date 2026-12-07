@@ -6,8 +6,12 @@ import { Adapter, Assets, CanvasSource, CanvasTextMetrics, DOMAdapter, EventSyst
 const NSCAdapter: Adapter = {
 	createCanvas(width?: number, height?: number) {
 		const canvas = new Canvas();
-		canvas.width = width;
-		canvas.height = height;
+		if (width != null) {
+			canvas.width = width;
+		}
+		if (height != null) {
+			canvas.height = height;
+		}
 		return canvas as never;
 	},
 

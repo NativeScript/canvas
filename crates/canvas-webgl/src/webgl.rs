@@ -814,7 +814,6 @@ pub fn canvas_native_webgl_delete_framebuffer(frame_buffer: u32, state: &mut Web
 pub fn canvas_native_webgl_delete_program(program: u32, state: &mut WebGLState) {
     state.make_current();
     unsafe { gl_bindings::DeleteProgram(program) }
-    state.forget_uniform_types(program);
 }
 
 pub fn canvas_native_webgl_delete_renderbuffer(render_buffer: u32, state: &mut WebGLState) {
@@ -1856,48 +1855,137 @@ pub fn canvas_native_webgl_get_uniform_location(
     ret
 }
 
-/// Every uniform location in `program` with its type. Locations are not active-uniform indices, and
-/// each element of an array has its own.
-fn uniform_types(program: u32) -> std::collections::HashMap<i32, u32> {
-    let mut types = std::collections::HashMap::new();
+/// What a linked program exposes, fetched in one go so the caller can answer `getUniformLocation`,
+/// `getActiveUniform`, `getAttribLocation` and the like without a round trip.
+#[derive(Clone, Debug, Default)]
+pub struct ProgramInfo {
+    pub link_status: bool,
+    pub uniforms: Vec<WebGLActiveInfo>,
+    pub attributes: Vec<WebGLActiveInfo>,
+    /// Name -> (location, type). An array is under both `u` and `u[0]`; its other elements are
+    /// added by `insert_uniform` as they are asked for.
+    pub uniform_locations: rustc_hash::FxHashMap<String, (i32, u32)>,
+    pub location_types: rustc_hash::FxHashMap<i32, u32>,
+    pub attribute_locations: rustc_hash::FxHashMap<String, i32>,
+}
+
+impl ProgramInfo {
+    /// The type of `name` when it is an element past the first of an active uniform array.
+    pub fn array_element_type(&self, name: &str) -> Option<u32> {
+        let (base, index) = name.strip_suffix(']')?.rsplit_once('[')?;
+        let index: i32 = index.parse().ok()?;
+        self.uniforms.iter().find_map(|info| {
+            let array = info.get_name().strip_suffix("[0]")?;
+            (array == base && index < info.get_size()).then(|| info.get_type())
+        })
+    }
+
+    pub fn insert_uniform(&mut self, name: &str, location: i32, uniform_type: u32) {
+        self.uniform_locations
+            .insert(name.to_string(), (location, uniform_type));
+        self.location_types.insert(location, uniform_type);
+    }
+}
+
+type GetActive = unsafe fn(u32, u32, i32, *mut i32, *mut i32, *mut u32, *mut c_char);
+
+fn active_info(program: u32, index: u32, name: &mut [u8], get: GetActive) -> WebGLActiveInfo {
+    let mut length = 0;
+    let mut size = 0;
+    let mut info_type = 0;
+    unsafe {
+        get(
+            program,
+            index,
+            name.len() as i32,
+            &mut length,
+            &mut size,
+            &mut info_type,
+            name.as_mut_ptr() as *mut c_char,
+        )
+    }
+    WebGLActiveInfo::new(gl_written_string(name, length), size, info_type)
+}
+
+pub fn canvas_native_webgl_program_info(program: u32, state: &mut WebGLState) -> ProgramInfo {
+    state.make_current();
+    let mut info = ProgramInfo::default();
+    let mut status = 0;
+    unsafe { gl_bindings::GetProgramiv(program, gl_bindings::LINK_STATUS, &mut status) }
+    info.link_status = status == gl_bindings::TRUE as i32;
+    if !info.link_status {
+        return info;
+    }
+
     let mut count = 0;
     let mut max_length = 0;
     unsafe {
         gl_bindings::GetProgramiv(program, gl_bindings::ACTIVE_UNIFORMS, &mut count);
-        gl_bindings::GetProgramiv(program, gl_bindings::ACTIVE_UNIFORM_MAX_LENGTH, &mut max_length);
+        gl_bindings::GetProgramiv(
+            program,
+            gl_bindings::ACTIVE_UNIFORM_MAX_LENGTH,
+            &mut max_length,
+        );
     }
-    let mut name = vec![0u8; max_length.max(1) as usize];
+    let mut name = gl_name_buffer(max_length);
     for index in 0..count.max(0) as u32 {
-        let mut length = 0;
-        let mut size = 0;
-        let mut uniform_type = 0;
-        unsafe {
-            gl_bindings::GetActiveUniform(
-                program,
-                index,
-                name.len() as i32,
-                &mut length,
-                &mut size,
-                &mut uniform_type,
-                name.as_mut_ptr() as *mut c_char,
-            );
-        }
-        let full = &name[..length.max(0) as usize];
-        let base = full.strip_suffix(b"[0]").unwrap_or(full);
-        for element in 0..size.max(1) {
-            let element_name = if element == 0 {
-                CString::new(full)
-            } else {
-                CString::new(format!("{}[{element}]", String::from_utf8_lossy(base)))
-            };
-            let Ok(element_name) = element_name else { break };
-            let location = unsafe { gl_bindings::GetUniformLocation(program, element_name.as_ptr()) };
+        let uniform = active_info(program, index, &mut name, gl_bindings::GetActiveUniform);
+        let name = uniform.get_name().to_string();
+        if let Ok(c_name) = CString::new(name.as_str()) {
+            let location = unsafe { gl_bindings::GetUniformLocation(program, c_name.as_ptr()) };
             if location >= 0 {
-                types.insert(location, uniform_type);
+                info.insert_uniform(&name, location, uniform.get_type());
+                if let Some(base) = name.strip_suffix("[0]") {
+                    info.uniform_locations
+                        .insert(base.to_string(), (location, uniform.get_type()));
+                }
+            }
+        }
+        info.uniforms.push(uniform);
+    }
+
+    unsafe {
+        gl_bindings::GetProgramiv(program, gl_bindings::ACTIVE_ATTRIBUTES, &mut count);
+        gl_bindings::GetProgramiv(
+            program,
+            gl_bindings::ACTIVE_ATTRIBUTE_MAX_LENGTH,
+            &mut max_length,
+        );
+    }
+    let mut name = gl_name_buffer(max_length);
+    for index in 0..count.max(0) as u32 {
+        let attribute = active_info(program, index, &mut name, gl_bindings::GetActiveAttrib);
+        if let Ok(c_name) = CString::new(attribute.get_name()) {
+            let location = unsafe { gl_bindings::GetAttribLocation(program, c_name.as_ptr()) };
+            info.attribute_locations
+                .insert(attribute.get_name().to_string(), location);
+        }
+        info.attributes.push(attribute);
+    }
+    info
+}
+
+/// The type of the uniform at `location`, found without a cached `ProgramInfo`: array elements past
+/// the first have locations of their own, so each is looked up.
+fn uniform_type_at(program: u32, location: i32, state: &mut WebGLState) -> Option<u32> {
+    let info = canvas_native_webgl_program_info(program, state);
+    if let Some(uniform_type) = info.location_types.get(&location) {
+        return Some(*uniform_type);
+    }
+    for uniform in &info.uniforms {
+        let Some(base) = uniform.get_name().strip_suffix("[0]") else {
+            continue;
+        };
+        for element in 1..uniform.get_size() {
+            let Ok(name) = CString::new(format!("{base}[{element}]")) else {
+                break;
+            };
+            if unsafe { gl_bindings::GetUniformLocation(program, name.as_ptr()) } == location {
+                return Some(uniform.get_type());
             }
         }
     }
-    types
+    None
 }
 
 pub fn canvas_native_webgl_get_uniform(
@@ -1906,19 +1994,22 @@ pub fn canvas_native_webgl_get_uniform(
     state: &mut WebGLState,
 ) -> WebGLResult {
     state.make_current();
-    let uniform_type = match state.cached_uniform_type(program, location) {
-        Some(uniform_type) => uniform_type,
-        None => {
-            let types = uniform_types(program);
-            let uniform_type = types.get(&location).copied();
-            state.cache_uniform_types(program, types);
-            uniform_type
+    match uniform_type_at(program, location, state) {
+        Some(uniform_type) => {
+            canvas_native_webgl_get_uniform_value(program, location, uniform_type, state)
         }
-    };
-    let Some(uniform_type) = uniform_type else {
-        return WebGLResult::None;
-    };
+        None => WebGLResult::None,
+    }
+}
 
+/// The value of the uniform at `location`, read as `uniform_type`.
+pub fn canvas_native_webgl_get_uniform_value(
+    program: u32,
+    location: i32,
+    uniform_type: u32,
+    state: &mut WebGLState,
+) -> WebGLResult {
+    state.make_current();
     let floats = |count: usize| {
         let mut value = vec![0f32; count];
         unsafe { gl_bindings::GetUniformfv(program, location, value.as_mut_ptr()) }
@@ -2092,7 +2183,6 @@ pub fn canvas_native_webgl_link_program(program: u32, state: &mut WebGLState) {
     unsafe { gl_bindings::LinkProgram(program) }
     // Queried again when needed: querying it now would wait for the link to finish.
     state.forget_program_active_uniform_blocks(program);
-    state.forget_uniform_types(program);
 }
 
 pub fn canvas_native_webgl_pixel_storei(pname: u32, param: i32, state: &mut WebGLState) {

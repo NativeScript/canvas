@@ -90,6 +90,7 @@ rev = "9a72aa2a7"
 [workspace.dependencies]
 env_logger = "0.11.5"
 log = "0.4.29"
+rustc-hash = "2.1.1"
 parking_lot = { version = "0.12.3" }
 raw-window-handle = "0.6.2"
 windows = "0.62.2"

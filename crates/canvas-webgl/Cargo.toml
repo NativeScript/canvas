@@ -9,3 +9,4 @@ canvas-core.workspace = true
 gl-bindings.workspace = true
 raw-window-handle.workspace = true
 log.workspace = true
+rustc-hash.workspace = true

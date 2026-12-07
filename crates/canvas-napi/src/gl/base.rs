@@ -466,7 +466,7 @@ macro_rules! impl_webgl_context {
         let name = name.into_utf8()?;
         let name = name.as_str()?;
         let state = unsafe { &mut *self.state };
-        Ok(state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_attrib_location(program.0, name, state)))
+        Ok(state.attrib_location(program.0, name))
     }
 
     #[napi]
@@ -761,7 +761,7 @@ macro_rules! impl_webgl_context {
     #[napi]
     pub fn get_uniform_location<'env>(&self, env: &'env Env, program: ClassInstance<WebGLProgram>, name: String) -> Result<Unknown<'env>> {
         let state = unsafe { &mut *self.state };
-        let location = state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_uniform_location(program.0, name.as_str(), state));
+        let location = state.uniform_location(program.0, name.as_str());
 
         if location == -1 {
             return Null.to_js(env);

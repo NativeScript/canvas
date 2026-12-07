@@ -824,14 +824,14 @@ impl web_g_l_2_rendering_context {
 
     match pname {
       gl_bindings::QUERY_RESULT => {
-        let ret = canvas_c::canvas_native_webgl_result_get_bool(result);
+        let ret = canvas_c::canvas_native_webgl_result_get_u32(result);
 
         canvas_c::canvas_native_webgl_WebGLResult_destroy(result);
 
         (ret).to_js(env)
       }
       gl_bindings::QUERY_RESULT_AVAILABLE => {
-        let ret = canvas_c::canvas_native_webgl_result_get_u32(result);
+        let ret = canvas_c::canvas_native_webgl_result_get_bool(result);
 
         canvas_c::canvas_native_webgl_WebGLResult_destroy(result);
 

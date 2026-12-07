@@ -282,11 +282,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 
 	getQueryParameter(query: WebGLQuery, pname: number): any {
 		const value = query.native;
-		const result = this.native.getQueryParameter(value, pname);
-		if (result === 0) {
-			return null;
-		}
-		return result;
+		return this.native.getQueryParameter(value, pname);
 	}
 
 	//@ts-ignore

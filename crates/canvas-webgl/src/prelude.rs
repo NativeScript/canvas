@@ -3,6 +3,7 @@
 #![allow(non_camel_case_types)]
 #![allow(clippy::too_many_arguments)]
 
+pub use crate::names::ObjectKind;
 use std::cell::{Ref, RefCell, RefMut};
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -135,6 +136,7 @@ pub(crate) struct WebGLStateInner {
     gpu_safe: bool,
     // Per-program cached active uniform block counts
     program_active_uniform_blocks: HashMap<u32, i32>,
+    names: crate::names::ObjectNames,
 }
 
 #[cfg(target_os = "android")]
@@ -372,6 +374,7 @@ impl WebGLState {
                 max_fragment_uniform_blocks: 0,
                 gpu_safe: false,
                 program_active_uniform_blocks: HashMap::new(),
+                names: Default::default(),
             })),
         };
 
@@ -439,6 +442,7 @@ impl WebGLState {
                 max_fragment_uniform_blocks: 0,
                 gpu_safe: false,
                 program_active_uniform_blocks: HashMap::new(),
+                names: Default::default(),
             })),
         };
 
@@ -537,6 +541,39 @@ impl WebGLState {
 
     pub fn get_unpack_premultiply_alpha(&self) -> bool {
         self.get_state().unpack_premultiply_alpha
+    }
+
+    /// Records that object `id` is GL object `name` (0: making it failed).
+    pub fn add_object(&self, kind: ObjectKind, id: u32, name: u32) {
+        self.get_state_mut().names.insert(kind, id, name);
+    }
+
+    /// The GL name of object `id` (0 for none), or `None` when `id` has no live object (it was
+    /// deleted, or never made), with the error GL raises for a name that is no object.
+    pub fn object(&self, kind: ObjectKind, id: u32) -> Option<u32> {
+        let name = self.get_state().names.name(kind, id);
+        if name.is_none() {
+            self.set_webgl_error(match kind {
+                ObjectKind::Program | ObjectKind::Shader => gl_bindings::INVALID_VALUE,
+                _ => gl_bindings::INVALID_OPERATION,
+            });
+        }
+        name
+    }
+
+    /// `object` without raising an error.
+    pub fn object_name(&self, kind: ObjectKind, id: u32) -> Option<u32> {
+        self.get_state().names.name(kind, id)
+    }
+
+    /// The id of GL object `name`, 0 when it is none of this context's objects.
+    pub fn object_id(&self, kind: ObjectKind, name: u32) -> u32 {
+        self.get_state().names.id(kind, name)
+    }
+
+    /// Forgets object `id`, returning its GL name.
+    pub fn remove_object(&self, kind: ObjectKind, id: u32) -> Option<u32> {
+        self.get_state_mut().names.remove(kind, id)
     }
 
     /// Records `error` for getError unless one is already pending, as GL keeps the first.
@@ -1067,26 +1104,34 @@ impl EXT_disjoint_timer_query {
         }
     }
 
-    pub fn create_query_ext(&self) -> u32 {
-        self.context.make_current();
-        let mut query = [0u32; 1];
-        unsafe { gl_bindings::GenQueries(1, query.as_mut_ptr()) }
-        query[0]
+    pub fn create_query_ext(id: u32, state: &WebGLState) {
+        state.make_current();
+        let mut query = 0;
+        unsafe { gl_bindings::GenQueries(1, &mut query) }
+        state.add_object(ObjectKind::Query, id, query);
     }
 
-    pub fn delete_query_ext(&self, query: u32) {
-        self.context.make_current();
-        let query = [query];
-        unsafe { gl_bindings::DeleteQueries(1, query.as_ptr()) }
+    pub fn delete_query_ext(query: u32, state: &WebGLState) {
+        let Some(query) = state.remove_object(ObjectKind::Query, query) else {
+            return;
+        };
+        state.make_current();
+        unsafe { gl_bindings::DeleteQueries(1, &query) }
     }
 
-    pub fn is_query_ext(&self, query: u32) -> bool {
-        self.context.make_current();
+    pub fn is_query_ext(query: u32, state: &WebGLState) -> bool {
+        let Some(query) = state.object_name(ObjectKind::Query, query) else {
+            return false;
+        };
+        state.make_current();
         unsafe { gl_bindings::IsQuery(query) == 1 }
     }
 
-    pub fn begin_query_ext(&self, target: u32, query: u32) {
-        self.context.make_current();
+    pub fn begin_query_ext(target: u32, query: u32, state: &WebGLState) {
+        let Some(query) = state.object(ObjectKind::Query, query) else {
+            return;
+        };
+        state.make_current();
         unsafe { gl_bindings::BeginQuery(target, query) }
     }
 
@@ -1099,21 +1144,27 @@ impl EXT_disjoint_timer_query {
         // noop
     }
 
-    pub fn get_query_ext(&self, target: u32, pname: u32) -> i32 {
-        self.context.make_current();
+    pub fn get_query_ext(target: u32, pname: u32, state: &WebGLState) -> i32 {
+        state.make_current();
         let mut query = [0i32; 1];
         unsafe { gl_bindings::GetQueryiv(target, pname, query.as_mut_ptr()) }
+        if pname == gl_bindings::CURRENT_QUERY {
+            return state.object_id(ObjectKind::Query, query[0] as u32) as i32;
+        }
         query[0]
     }
 
-    pub fn get_query_object_ext(&self, target: u32, pname: u32) -> WebGLResult {
-        self.context.make_current();
-        let mut query = [0i32; 1];
-        unsafe { gl_bindings::GetQueryiv(target, pname, query.as_mut_ptr()) }
+    pub fn get_query_object_ext(query: u32, pname: u32, state: &WebGLState) -> WebGLResult {
+        let Some(query) = state.object(ObjectKind::Query, query) else {
+            return WebGLResult::None;
+        };
+        state.make_current();
+        let mut value = 0u32;
+        unsafe { gl_bindings::GetQueryObjectuiv(query, pname, &mut value) }
         if pname == gl_bindings::QUERY_RESULT_AVAILABLE {
-            return WebGLResult::Boolean(query[0] == 1);
+            return WebGLResult::Boolean(value == 1);
         }
-        WebGLResult::I32(query[0])
+        WebGLResult::I32(value as i32)
     }
 
     pub fn get_query_counter_bits_ext(&self) -> u32 {
@@ -1375,27 +1426,35 @@ impl OES_vertex_array_object {
         }
     }
 
-    pub fn create_vertex_array_oes(&self) -> u32 {
-        self.context.make_current();
-        let mut array = [0u32; 1];
-        unsafe { ext_gl::GenVertexArrays(1, array.as_mut_ptr()) };
-        array[0]
+    pub fn create_vertex_array_oes(id: u32, state: &WebGLState) {
+        state.make_current();
+        let mut array = 0;
+        unsafe { ext_gl::GenVertexArrays(1, &mut array) };
+        state.add_object(ObjectKind::VertexArray, id, array);
     }
 
-    pub fn delete_vertex_array_oes(&self, array_object: u32) {
-        self.context.make_current();
-        let array = [array_object];
-        unsafe { ext_gl::DeleteVertexArrays(1, array.as_ptr()) };
+    pub fn delete_vertex_array_oes(array_object: u32, state: &WebGLState) {
+        let Some(array) = state.remove_object(ObjectKind::VertexArray, array_object) else {
+            return;
+        };
+        state.make_current();
+        unsafe { ext_gl::DeleteVertexArrays(1, &array) };
     }
 
-    pub fn is_vertex_array_oes(&self, array_object: u32) -> bool {
-        self.context.make_current();
-        unsafe { ext_gl::IsVertexArray(array_object) != 0 }
+    pub fn is_vertex_array_oes(array_object: u32, state: &WebGLState) -> bool {
+        let Some(array) = state.object_name(ObjectKind::VertexArray, array_object) else {
+            return false;
+        };
+        state.make_current();
+        unsafe { ext_gl::IsVertexArray(array) != 0 }
     }
 
-    pub fn bind_vertex_array_oes(&self, array_object: u32) {
-        self.context.make_current();
-        unsafe { ext_gl::BindVertexArray(array_object) }
+    pub fn bind_vertex_array_oes(array_object: u32, state: &WebGLState) {
+        let Some(array) = state.object(ObjectKind::VertexArray, array_object) else {
+            return;
+        };
+        state.make_current();
+        unsafe { ext_gl::BindVertexArray(array) }
     }
 }
 

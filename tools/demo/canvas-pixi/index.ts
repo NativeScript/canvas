@@ -10,6 +10,7 @@ import { initDevtools } from '@pixi/devtools';
 import { Canvas, importFontsFromCSS, loadFontsFromCSS } from '@nativescript/canvas';
 import { runOnCanvas } from './perf-test';
 export { runTextUploadBench, runPixiTextBench } from './text-bench';
+export { runCreateBench } from './create-bench';
 
 // import { Viewport } from 'pixi-viewport';
 

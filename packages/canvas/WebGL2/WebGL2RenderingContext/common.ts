@@ -406,7 +406,7 @@ export class WebGL2RenderingContextBase extends WebGLRenderingContextBase {
 	}
 
 	public get QUERY_RESULT_AVAILABLE(): number {
-		return 0x8865;
+		return 0x8867;
 	}
 
 	public get QUERY_RESULT(): number {
@@ -414,7 +414,7 @@ export class WebGL2RenderingContextBase extends WebGLRenderingContextBase {
 	}
 
 	public get CURRENT_QUERY(): number {
-		return 0x8867;
+		return 0x8865;
 	}
 
 	public get ANY_SAMPLES_PASSED(): number {

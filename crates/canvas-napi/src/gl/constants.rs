@@ -2060,7 +2060,7 @@ macro_rules! impl_webgl2_context_constants {
 
       #[napi(getter, js_name = "QUERY_RESULT_AVAILABLE")]
       pub fn QUERY_RESULT_AVAILABLE(&self) -> u32 {
-        return 0x8865;
+        return 0x8867;
       }
 
       #[napi(getter, js_name = "QUERY_RESULT")]
@@ -2070,7 +2070,7 @@ macro_rules! impl_webgl2_context_constants {
 
       #[napi(getter, js_name = "CURRENT_QUERY")]
       pub fn CURRENT_QUERY(&self) -> u32 {
-        return 0x8867;
+        return 0x8865;
       }
 
       #[napi(getter, js_name = "ANY_SAMPLES_PASSED")]

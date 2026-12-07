@@ -174,6 +174,9 @@ function registerCommon(version: 1 | 2) {
 				['SRC_ALPHA', 0x0302],
 				['ONE_MINUS_SRC_ALPHA', 0x0303],
 			];
+			if (version === 2) {
+				expected.push(['CURRENT_QUERY', 0x8865], ['QUERY_RESULT', 0x8866], ['QUERY_RESULT_AVAILABLE', 0x8867]);
+			}
 			const wrong: string[] = [];
 			for (const [name, value] of expected) {
 				if (gl[name] !== value) {
@@ -520,6 +523,92 @@ function registerCommon(version: 1 | 2) {
 			equal(gl.isTexture(texture), true, 'after bind');
 			gl.deleteTexture(texture);
 			equal(gl.isTexture(texture), false, 'after delete');
+		});
+
+		test('objects made back to back are distinct and usable at once', () => {
+			const { gl } = makeGL(version);
+			const textures = Array.from({ length: 64 }, () => gl.createTexture());
+			const pixel = new Uint8Array([10, 20, 30, 255]);
+			for (const texture of textures) {
+				gl.bindTexture(gl.TEXTURE_2D, texture);
+				gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+				pixel[0]++;
+			}
+			const framebuffer = gl.createFramebuffer();
+			gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+			const read = new Uint8Array(4);
+			textures.forEach((texture, i) => {
+				gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+				gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, read);
+				equal(read[0], 10 + i, `texture ${i}`);
+			});
+			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+			textures.forEach((texture) => gl.deleteTexture(texture));
+			gl.deleteFramebuffer(framebuffer);
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
+		test('a deleted object is an error to use, and deleting it again is not', () => {
+			const { gl } = makeGL(version);
+			const texture = gl.createTexture();
+			gl.deleteTexture(texture);
+			gl.deleteTexture(texture);
+			equal(gl.getError(), gl.NO_ERROR, 'deleting twice');
+			gl.bindTexture(gl.TEXTURE_2D, texture);
+			equal(gl.getError(), gl.INVALID_OPERATION, 'bindTexture');
+
+			const buffer = gl.createBuffer();
+			gl.deleteBuffer(buffer);
+			gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+			equal(gl.getError(), gl.INVALID_OPERATION, 'bindBuffer');
+
+			const program = buildProgram(gl);
+			gl.deleteProgram(program);
+			gl.useProgram(program);
+			equal(gl.getError(), gl.INVALID_VALUE, 'useProgram');
+			gl.getProgramParameter(program, gl.LINK_STATUS);
+			equal(gl.getError(), gl.INVALID_VALUE, 'getProgramParameter');
+		});
+
+		test('getAttachedShaders returns shaders the context takes back', () => {
+			const { gl } = makeGL(version);
+			const program = buildProgram(gl);
+			const sources = gl
+				.getAttachedShaders(program)
+				.map((shader) => gl.getShaderSource(shader))
+				.sort();
+			arrayEqual(sources, [FRAGMENT, VERTEX].sort());
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
+		test('getFramebufferAttachmentParameter returns the attached texture', () => {
+			const { gl } = makeGL(version);
+			const texture = gl.createTexture();
+			gl.bindTexture(gl.TEXTURE_2D, texture);
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 4, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+			const framebuffer = gl.createFramebuffer();
+			gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+			gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+			const attached = gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
+			ok(attached && typeof attached === 'object', `not an object: ${attached}`);
+			equal(gl.isTexture(attached), true, 'isTexture');
+			gl.deleteTexture(texture);
+			equal(gl.isTexture(attached), false, 'after deleting the original');
+
+			const renderbuffer = gl.createRenderbuffer();
+			gl.bindRenderbuffer(gl.RENDERBUFFER, renderbuffer);
+			gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, 4, 4);
+			gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, renderbuffer);
+			const depth = gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME);
+			equal(gl.isRenderbuffer(depth), true, 'isRenderbuffer');
+			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
+		test('createShader with an unknown type is INVALID_ENUM', () => {
+			const { gl } = makeGL(version);
+			gl.createShader(gl.TEXTURE_2D);
+			equal(gl.getError(), gl.INVALID_ENUM);
 		});
 
 		test('getShaderPrecisionFormat describes the precision', () => {
@@ -1157,6 +1246,25 @@ void main() { gl_Position = vec4(aPos * uScale[0] * uScale[1] * uScale[2] + uOff
 			const { gl } = makeGL(2);
 			const version = gl.getParameter(gl.VERSION) as string;
 			ok(version.indexOf('WebGL 2') === 0, `expected a WebGL 2 version string, got ${version}`);
+		});
+
+		test('getQueryParameter: availability is a boolean, the result a number', async () => {
+			const { gl } = makeGL(2);
+			const query = gl.createQuery();
+			gl.beginQuery(gl.ANY_SAMPLES_PASSED, query);
+			gl.endQuery(gl.ANY_SAMPLES_PASSED);
+			gl.finish();
+			let available = gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE);
+			equal(typeof available, 'boolean', `QUERY_RESULT_AVAILABLE is ${available}`);
+			for (let i = 0; !available && i < 60; i++) {
+				await new Promise((resolve) => setTimeout(resolve, 16));
+				available = gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE);
+			}
+			equal(available, true, 'available');
+			// Nothing was drawn: 0, not null.
+			equal(gl.getQueryParameter(query, gl.QUERY_RESULT), 0, 'QUERY_RESULT');
+			gl.deleteQuery(query);
+			equal(gl.getError(), gl.NO_ERROR);
 		});
 
 		test('vertex array objects', () => {

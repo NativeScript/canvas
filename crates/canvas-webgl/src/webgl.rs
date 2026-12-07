@@ -22,6 +22,12 @@ pub fn canvas_native_webgl_active_texture(texture: u32, state: &mut WebGLState) 
 }
 
 pub fn canvas_native_webgl_attach_shader(program: u32, shader: u32, state: &mut WebGLState) {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return;
+    };
+    let Some(shader) = state.object(ObjectKind::Shader, shader) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::AttachShader(program, shader);
@@ -34,6 +40,9 @@ pub fn canvas_native_webgl_bind_attrib_location(
     name: &str,
     state: &mut WebGLState,
 ) {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return;
+    };
     state.make_current();
     let name = CString::new(name).unwrap();
     unsafe {
@@ -42,6 +51,9 @@ pub fn canvas_native_webgl_bind_attrib_location(
 }
 
 pub fn canvas_native_webgl_bind_buffer(target: u32, buffer: u32, state: &mut WebGLState) {
+    let Some(buffer) = state.object(ObjectKind::Buffer, buffer) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::BindBuffer(target, buffer);
@@ -54,6 +66,9 @@ pub fn canvas_native_webgl_bind_frame_buffer(
     framebuffer: u32,
     state: &mut WebGLState,
 ) {
+    let Some(framebuffer) = state.object(ObjectKind::Framebuffer, framebuffer) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::BindFramebuffer(target, framebuffer);
@@ -66,6 +81,9 @@ pub fn canvas_native_webgl_bind_frame_buffer(
     framebuffer: u32,
     state: &mut WebGLState,
 ) {
+    let Some(framebuffer) = state.object(ObjectKind::Framebuffer, framebuffer) else {
+        return;
+    };
     state.make_current();
     // will bind to default buffer
     if framebuffer == 0 {
@@ -82,6 +100,9 @@ pub fn canvas_native_webgl_bind_render_buffer(
     renderbuffer: u32,
     state: &mut WebGLState,
 ) {
+    let Some(renderbuffer) = state.object(ObjectKind::Renderbuffer, renderbuffer) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::BindRenderbuffer(target, renderbuffer);
@@ -89,6 +110,9 @@ pub fn canvas_native_webgl_bind_render_buffer(
 }
 
 pub fn canvas_native_webgl_bind_texture(target: u32, texture: u32, state: &mut WebGLState) {
+    let Some(texture) = state.object(ObjectKind::Texture, texture) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::BindTexture(target, texture);
@@ -631,6 +655,9 @@ pub fn canvas_native_webgl_commit(_: &mut WebGLState) {
 }
 
 pub fn canvas_native_webgl_compile_shader(shader: u32, state: &mut WebGLState) {
+    let Some(shader) = state.object(ObjectKind::Shader, shader) else {
+        return;
+    };
     state.make_current();
     unsafe { gl_bindings::CompileShader(shader) }
 }
@@ -746,52 +773,44 @@ pub fn canvas_native_webgl_copy_tex_sub_image2d(
     unsafe { gl_bindings::CopyTexSubImage2D(target, level, xoffset, yoffset, x, y, width, height) }
 }
 
-pub fn canvas_native_webgl_create_buffer(state: &mut WebGLState) -> u32 {
+pub fn canvas_native_webgl_create_buffer(id: u32, state: &mut WebGLState) {
     state.make_current();
-    let mut buffers = [0u32; 1];
-    unsafe {
-        gl_bindings::GenBuffers(1, buffers.as_mut_ptr());
-    }
-
-    buffers[0]
+    let mut name = 0;
+    unsafe { gl_bindings::GenBuffers(1, &mut name) };
+    state.add_object(ObjectKind::Buffer, id, name);
 }
 
-pub fn canvas_native_webgl_create_framebuffer(state: &mut WebGLState) -> u32 {
+pub fn canvas_native_webgl_create_framebuffer(id: u32, state: &mut WebGLState) {
     state.make_current();
-    let mut frame_buffers = [0u32; 1];
-    unsafe { gl_bindings::GenFramebuffers(1, frame_buffers.as_mut_ptr()) }
-
-    frame_buffers[0]
+    let mut name = 0;
+    unsafe { gl_bindings::GenFramebuffers(1, &mut name) };
+    state.add_object(ObjectKind::Framebuffer, id, name);
 }
 
-pub fn canvas_native_webgl_create_program(state: &mut WebGLState) -> u32 {
+pub fn canvas_native_webgl_create_program(id: u32, state: &mut WebGLState) {
     state.make_current();
-    let ret = unsafe { gl_bindings::CreateProgram() };
-
-    ret
+    let name = unsafe { gl_bindings::CreateProgram() };
+    state.add_object(ObjectKind::Program, id, name);
 }
 
-pub fn canvas_native_webgl_create_renderbuffer(state: &mut WebGLState) -> u32 {
+pub fn canvas_native_webgl_create_renderbuffer(id: u32, state: &mut WebGLState) {
     state.make_current();
-    let mut render_buffers = [0u32; 1];
-    unsafe { gl_bindings::GenRenderbuffers(1, render_buffers.as_mut_ptr()) }
-
-    render_buffers[0]
+    let mut name = 0;
+    unsafe { gl_bindings::GenRenderbuffers(1, &mut name) };
+    state.add_object(ObjectKind::Renderbuffer, id, name);
 }
 
-pub fn canvas_native_webgl_create_shader(shader_type: u32, state: &mut WebGLState) -> u32 {
+pub fn canvas_native_webgl_create_shader(id: u32, shader_type: u32, state: &mut WebGLState) {
     state.make_current();
-    let ret = unsafe { gl_bindings::CreateShader(shader_type) };
-
-    ret
+    let name = unsafe { gl_bindings::CreateShader(shader_type) };
+    state.add_object(ObjectKind::Shader, id, name);
 }
 
-pub fn canvas_native_webgl_create_texture(state: &mut WebGLState) -> u32 {
+pub fn canvas_native_webgl_create_texture(id: u32, state: &mut WebGLState) {
     state.make_current();
-    let mut textures = [0u32; 1];
-    unsafe { gl_bindings::GenTextures(1, textures.as_mut_ptr()) }
-
-    textures[0]
+    let mut name = 0;
+    unsafe { gl_bindings::GenTextures(1, &mut name) };
+    state.add_object(ObjectKind::Texture, id, name);
 }
 
 pub fn canvas_native_webgl_cull_face(mode: u32, state: &mut WebGLState) {
@@ -800,34 +819,52 @@ pub fn canvas_native_webgl_cull_face(mode: u32, state: &mut WebGLState) {
 }
 
 pub fn canvas_native_webgl_delete_buffer(buffer: u32, state: &mut WebGLState) {
+    let Some(buffer) = state.remove_object(ObjectKind::Buffer, buffer) else {
+        return;
+    };
     state.make_current();
     let buf = [buffer];
     unsafe { gl_bindings::DeleteBuffers(1, buf.as_ptr()) }
 }
 
 pub fn canvas_native_webgl_delete_framebuffer(frame_buffer: u32, state: &mut WebGLState) {
+    let Some(frame_buffer) = state.remove_object(ObjectKind::Framebuffer, frame_buffer) else {
+        return;
+    };
     state.make_current();
     let buf = [frame_buffer];
     unsafe { gl_bindings::DeleteFramebuffers(1, buf.as_ptr()) }
 }
 
 pub fn canvas_native_webgl_delete_program(program: u32, state: &mut WebGLState) {
+    let Some(program) = state.remove_object(ObjectKind::Program, program) else {
+        return;
+    };
     state.make_current();
     unsafe { gl_bindings::DeleteProgram(program) }
 }
 
 pub fn canvas_native_webgl_delete_renderbuffer(render_buffer: u32, state: &mut WebGLState) {
+    let Some(render_buffer) = state.remove_object(ObjectKind::Renderbuffer, render_buffer) else {
+        return;
+    };
     state.make_current();
     let buf = [render_buffer];
     unsafe { gl_bindings::DeleteRenderbuffers(1, buf.as_ptr()) }
 }
 
 pub fn canvas_native_webgl_delete_shader(shader: u32, state: &mut WebGLState) {
+    let Some(shader) = state.remove_object(ObjectKind::Shader, shader) else {
+        return;
+    };
     state.make_current();
     unsafe { gl_bindings::DeleteShader(shader) }
 }
 
 pub fn canvas_native_webgl_delete_texture(texture: u32, state: &mut WebGLState) {
+    let Some(texture) = state.remove_object(ObjectKind::Texture, texture) else {
+        return;
+    };
     state.make_current();
     let buf = [texture];
     unsafe { gl_bindings::DeleteTextures(1, buf.as_ptr()) }
@@ -849,6 +886,12 @@ pub fn canvas_native_webgl_depth_range(z_near: f32, z_far: f32, state: &mut WebG
 }
 
 pub fn canvas_native_webgl_detach_shader(program: u32, shader: u32, state: &mut WebGLState) {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return;
+    };
+    let Some(shader) = state.object(ObjectKind::Shader, shader) else {
+        return;
+    };
     state.make_current();
     unsafe { gl_bindings::DetachShader(program, shader) }
 }
@@ -913,6 +956,9 @@ pub fn canvas_native_webgl_framebuffer_renderbuffer(
     renderbuffer: u32,
     state: &mut WebGLState,
 ) {
+    let Some(renderbuffer) = state.object(ObjectKind::Renderbuffer, renderbuffer) else {
+        return;
+    };
     state.make_current();
     unsafe {
         gl_bindings::FramebufferRenderbuffer(target, attachment, renderbuffertarget, renderbuffer)
@@ -927,6 +973,9 @@ pub fn canvas_native_webgl_framebuffer_texture2d(
     level: i32,
     state: &mut WebGLState,
 ) {
+    let Some(texture) = state.object(ObjectKind::Texture, texture) else {
+        return;
+    };
     state.make_current();
     unsafe { gl_bindings::FramebufferTexture2D(target, attachment, textarget, texture, level) }
 }
@@ -968,6 +1017,9 @@ pub fn canvas_native_webgl_get_active_attrib(
     index: u32,
     state: &mut WebGLState,
 ) -> WebGLActiveInfo {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return WebGLActiveInfo::empty();
+    };
     state.make_current();
     let mut length = 0i32;
     let mut size = 0i32;
@@ -1006,6 +1058,9 @@ pub fn canvas_native_webgl_get_active_uniform(
     index: u32,
     state: &mut WebGLState,
 ) -> WebGLActiveInfo {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return WebGLActiveInfo::empty();
+    };
     state.make_current();
     let mut length = 0i32;
     let mut size = 0i32;
@@ -1036,14 +1091,20 @@ pub fn canvas_native_webgl_get_active_uniform(
 }
 
 pub fn canvas_native_webgl_get_attached_shaders(program: u32, state: &mut WebGLState) -> Vec<u32> {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return Vec::new();
+    };
     state.make_current();
     let mut count = 0i32;
     unsafe { gl_bindings::GetProgramiv(program, gl_bindings::ATTACHED_SHADERS, &mut count) }
     let mut shaders = vec![0u32; count as usize];
     let mut len = 0;
     unsafe { gl_bindings::GetAttachedShaders(program, count, &mut len, shaders.as_mut_ptr()) }
-
+    shaders.truncate(len.max(0) as usize);
     shaders
+        .into_iter()
+        .map(|shader| state.object_id(ObjectKind::Shader, shader))
+        .collect()
 }
 
 pub fn canvas_native_webgl_get_attrib_location(
@@ -1051,6 +1112,9 @@ pub fn canvas_native_webgl_get_attrib_location(
     name: &str,
     state: &mut WebGLState,
 ) -> i32 {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return -1;
+    };
     state.make_current();
     let name = CString::new(name).unwrap();
     let ret = unsafe { gl_bindings::GetAttribLocation(program, name.as_ptr()) };
@@ -1410,7 +1474,7 @@ pub fn canvas_native_webgl_get_framebuffer_attachment_parameter(
     state.make_current();
     let mut params = 0i32;
     let mut result = WebGLFramebufferAttachmentParameter::default();
-    if attachment == gl_bindings::FRAMEBUFFER_ATTACHMENT_OBJECT_NAME {
+    if pname == gl_bindings::FRAMEBUFFER_ATTACHMENT_OBJECT_NAME {
         unsafe {
             gl_bindings::GetFramebufferAttachmentParameteriv(target, attachment, pname, &mut params)
         };
@@ -1426,11 +1490,11 @@ pub fn canvas_native_webgl_get_framebuffer_attachment_parameter(
         match name as u32 {
             gl_bindings::RENDERBUFFER => {
                 result.is_renderbuffer = true;
-                result.value = params
+                result.value = state.object_id(ObjectKind::Renderbuffer, params as u32) as i32
             }
             gl_bindings::TEXTURE => {
                 result.is_texture = true;
-                result.value = params
+                result.value = state.object_id(ObjectKind::Texture, params as u32) as i32
             }
             _ => result.value = params,
         }
@@ -1442,6 +1506,32 @@ pub fn canvas_native_webgl_get_framebuffer_attachment_parameter(
     }
 
     result
+}
+
+pub(crate) fn binding_kind(pname: u32) -> Option<ObjectKind> {
+    Some(match pname {
+        gl_bindings::ARRAY_BUFFER_BINDING
+        | gl_bindings::ELEMENT_ARRAY_BUFFER_BINDING
+        | gl_bindings::COPY_READ_BUFFER_BINDING
+        | gl_bindings::COPY_WRITE_BUFFER_BINDING
+        | gl_bindings::PIXEL_PACK_BUFFER_BINDING
+        | gl_bindings::PIXEL_UNPACK_BUFFER_BINDING
+        | gl_bindings::TRANSFORM_FEEDBACK_BUFFER_BINDING
+        | gl_bindings::UNIFORM_BUFFER_BINDING => ObjectKind::Buffer,
+        gl_bindings::FRAMEBUFFER_BINDING | gl_bindings::READ_FRAMEBUFFER_BINDING => {
+            ObjectKind::Framebuffer
+        }
+        gl_bindings::RENDERBUFFER_BINDING => ObjectKind::Renderbuffer,
+        gl_bindings::TEXTURE_BINDING_2D
+        | gl_bindings::TEXTURE_BINDING_CUBE_MAP
+        | gl_bindings::TEXTURE_BINDING_3D
+        | gl_bindings::TEXTURE_BINDING_2D_ARRAY => ObjectKind::Texture,
+        gl_bindings::CURRENT_PROGRAM => ObjectKind::Program,
+        gl_bindings::SAMPLER_BINDING => ObjectKind::Sampler,
+        gl_bindings::TRANSFORM_FEEDBACK_BINDING => ObjectKind::TransformFeedback,
+        gl_bindings::VERTEX_ARRAY_BINDING => ObjectKind::VertexArray,
+        _ => return None,
+    })
 }
 
 // BLEND_EQUATION & BLEND_EQUATION_RGB are the same
@@ -1509,6 +1599,9 @@ pub fn canvas_native_webgl_get_parameter(pname: u32, state: &mut WebGLState) -> 
         | gl_bindings::UNPACK_ALIGNMENT => {
             let mut param = 0i32;
             unsafe { gl_bindings::GetIntegerv(pname, &mut param) };
+            if let Some(kind) = binding_kind(pname) {
+                param = state.object_id(kind, param as u32) as i32;
+            }
             if (pname == gl_bindings::TEXTURE_BINDING_2D
                 || pname == gl_bindings::TEXTURE_BINDING_CUBE_MAP
                 || pname == gl_bindings::RENDERBUFFER_BINDING
@@ -1612,6 +1705,9 @@ pub fn canvas_native_webgl_get_parameter(pname: u32, state: &mut WebGLState) -> 
 }
 
 pub fn canvas_native_webgl_get_program_info_log(program: u32, state: &mut WebGLState) -> String {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return String::new();
+    };
     state.make_current();
     let mut length = 0i32;
     unsafe { gl_bindings::GetProgramiv(program, gl_bindings::INFO_LOG_LENGTH, &mut length) }
@@ -1637,6 +1733,9 @@ pub fn canvas_native_webgl_get_program_parameter(
     pname: u32,
     state: &mut WebGLState,
 ) -> WebGLResult {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return WebGLResult::None;
+    };
     state.make_current();
     let mut param = 0i32;
     unsafe { gl_bindings::GetProgramiv(program, pname, &mut param) }
@@ -1681,6 +1780,9 @@ pub fn canvas_native_webgl_get_renderbuffer_parameter(
 }
 
 pub fn canvas_native_webgl_get_shader_info_log(shader: u32, state: &mut WebGLState) -> String {
+    let Some(shader) = state.object(ObjectKind::Shader, shader) else {
+        return String::new();
+    };
     state.make_current();
     let mut length = 0i32;
     unsafe { gl_bindings::GetShaderiv(shader, gl_bindings::INFO_LOG_LENGTH, &mut length) }
@@ -1705,6 +1807,9 @@ pub fn canvas_native_webgl_get_shader_parameter(
     pname: u32,
     state: &mut WebGLState,
 ) -> WebGLResult {
+    let Some(shader) = state.object(ObjectKind::Shader, shader) else {
+        return WebGLResult::None;
+    };
     state.make_current();
     let mut params = 0i32;
     unsafe { gl_bindings::GetShaderiv(shader, pname, &mut params) }
@@ -1742,6 +1847,9 @@ pub fn canvas_native_webgl_get_shader_precision_format(
 }
 
 pub fn canvas_native_webgl_get_shader_source(shader: u32, state: &mut WebGLState) -> String {
+    let Some(shader) = state.object(ObjectKind::Shader, shader) else {
+        return String::new();
+    };
     state.make_current();
     let mut length = 0i32;
     unsafe { gl_bindings::GetShaderiv(shader, gl_bindings::SHADER_SOURCE_LENGTH, &mut length) }
@@ -1848,6 +1956,9 @@ pub fn canvas_native_webgl_get_uniform_location(
     name: &str,
     state: &mut WebGLState,
 ) -> i32 {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return -1;
+    };
     state.make_current();
     let name = CString::new(name).unwrap();
     let ret = unsafe { gl_bindings::GetUniformLocation(program, name.as_ptr()) };
@@ -1908,6 +2019,9 @@ fn active_info(program: u32, index: u32, name: &mut [u8], get: GetActive) -> Web
 }
 
 pub fn canvas_native_webgl_program_info(program: u32, state: &mut WebGLState) -> ProgramInfo {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return ProgramInfo::default();
+    };
     state.make_current();
     let mut info = ProgramInfo::default();
     let mut status = 0;
@@ -1993,10 +2107,13 @@ pub fn canvas_native_webgl_get_uniform(
     location: i32,
     state: &mut WebGLState,
 ) -> WebGLResult {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return WebGLResult::None;
+    };
     state.make_current();
     match uniform_type_at(program, location, state) {
         Some(uniform_type) => {
-            canvas_native_webgl_get_uniform_value(program, location, uniform_type, state)
+            uniform_value(program, location, uniform_type)
         }
         None => WebGLResult::None,
     }
@@ -2009,7 +2126,14 @@ pub fn canvas_native_webgl_get_uniform_value(
     uniform_type: u32,
     state: &mut WebGLState,
 ) -> WebGLResult {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return WebGLResult::None;
+    };
     state.make_current();
+    uniform_value(program, location, uniform_type)
+}
+
+fn uniform_value(program: u32, location: i32, uniform_type: u32) -> WebGLResult {
     let floats = |count: usize| {
         let mut value = vec![0f32; count];
         unsafe { gl_bindings::GetUniformfv(program, location, value.as_mut_ptr()) }
@@ -2099,7 +2223,9 @@ pub fn canvas_native_webgl_get_vertex_attrib(
         gl_bindings::VERTEX_ATTRIB_ARRAY_ENABLED
         | gl_bindings::VERTEX_ATTRIB_ARRAY_NORMALIZED
         | gl_bindings::VERTEX_ATTRIB_ARRAY_INTEGER => WebGLResult::Boolean(params == 1),
-        gl_bindings::VERTEX_ATTRIB_ARRAY_BUFFER_BINDING => WebGLResult::U32(params as u32),
+        gl_bindings::VERTEX_ATTRIB_ARRAY_BUFFER_BINDING => {
+            WebGLResult::U32(state.object_id(ObjectKind::Buffer, params as u32))
+        }
         gl_bindings::VERTEX_ATTRIB_ARRAY_SIZE
         | gl_bindings::VERTEX_ATTRIB_ARRAY_STRIDE
         | gl_bindings::VERTEX_ATTRIB_ARRAY_DIVISOR => WebGLResult::I32(params),
@@ -2125,6 +2251,9 @@ pub fn canvas_native_webgl_hint(target: u32, mode: u32, state: &mut WebGLState) 
 }
 
 pub fn canvas_native_webgl_is_buffer(buffer: u32, state: &mut WebGLState) -> bool {
+    let Some(buffer) = state.object_name(ObjectKind::Buffer, buffer) else {
+        return false;
+    };
     state.make_current();
     let ret = unsafe { gl_bindings::IsBuffer(buffer) == 1 };
 
@@ -2139,6 +2268,9 @@ pub fn canvas_native_webgl_is_enabled(cap: u32, state: &mut WebGLState) -> bool 
 }
 
 pub fn canvas_native_webgl_is_framebuffer(framebuffer: u32, state: &mut WebGLState) -> bool {
+    let Some(framebuffer) = state.object_name(ObjectKind::Framebuffer, framebuffer) else {
+        return false;
+    };
     state.make_current();
     let ret = unsafe { gl_bindings::IsFramebuffer(framebuffer) == 1 };
 
@@ -2146,6 +2278,9 @@ pub fn canvas_native_webgl_is_framebuffer(framebuffer: u32, state: &mut WebGLSta
 }
 
 pub fn canvas_native_webgl_is_program(program: u32, state: &mut WebGLState) -> bool {
+    let Some(program) = state.object_name(ObjectKind::Program, program) else {
+        return false;
+    };
     state.make_current();
     let ret = unsafe { gl_bindings::IsProgram(program) == 1 };
 
@@ -2153,6 +2288,9 @@ pub fn canvas_native_webgl_is_program(program: u32, state: &mut WebGLState) -> b
 }
 
 pub fn canvas_native_webgl_is_renderbuffer(renderbuffer: u32, state: &mut WebGLState) -> bool {
+    let Some(renderbuffer) = state.object_name(ObjectKind::Renderbuffer, renderbuffer) else {
+        return false;
+    };
     state.make_current();
     let ret = unsafe { gl_bindings::IsRenderbuffer(renderbuffer) == 1 };
 
@@ -2160,6 +2298,9 @@ pub fn canvas_native_webgl_is_renderbuffer(renderbuffer: u32, state: &mut WebGLS
 }
 
 pub fn canvas_native_webgl_is_shader(shader: u32, state: &mut WebGLState) -> bool {
+    let Some(shader) = state.object_name(ObjectKind::Shader, shader) else {
+        return false;
+    };
     state.make_current();
     let ret = unsafe { gl_bindings::IsShader(shader) == 1 };
 
@@ -2167,6 +2308,9 @@ pub fn canvas_native_webgl_is_shader(shader: u32, state: &mut WebGLState) -> boo
 }
 
 pub fn canvas_native_webgl_is_texture(texture: u32, state: &mut WebGLState) -> bool {
+    let Some(texture) = state.object_name(ObjectKind::Texture, texture) else {
+        return false;
+    };
     state.make_current();
     let ret = unsafe { gl_bindings::IsTexture(texture) == 1 };
 
@@ -2179,6 +2323,9 @@ pub fn canvas_native_webgl_line_width(width: f32, state: &mut WebGLState) {
 }
 
 pub fn canvas_native_webgl_link_program(program: u32, state: &mut WebGLState) {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return;
+    };
     state.make_current();
     unsafe { gl_bindings::LinkProgram(program) }
     // Queried again when needed: querying it now would wait for the link to finish.
@@ -2313,6 +2460,9 @@ pub fn canvas_native_webgl_scissor(
 }
 
 pub fn canvas_native_webgl_shader_source(shader: u32, source: &str, state: &mut WebGLState) {
+    let Some(shader) = state.object(ObjectKind::Shader, shader) else {
+        return;
+    };
     state.make_current();
     let src = CString::new(source).unwrap();
     unsafe { gl_bindings::ShaderSource(shader, 1, &src.as_ptr(), std::ptr::null()) }
@@ -3238,11 +3388,17 @@ pub fn canvas_native_webgl_uniform_matrix4fv(
 }
 
 pub fn canvas_native_webgl_use_program(program: u32, state: &WebGLState) {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return;
+    };
     state.make_current();
     unsafe { gl_bindings::UseProgram(program) }
 }
 
 pub fn canvas_native_webgl_validate_program(program: u32, state: &WebGLState) {
+    let Some(program) = state.object(ObjectKind::Program, program) else {
+        return;
+    };
     state.make_current();
     unsafe { gl_bindings::ValidateProgram(program) }
 }

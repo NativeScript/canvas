@@ -286,6 +286,8 @@ pub struct WebGLState {
     /// What each linked program exposes, as the calling thread last fetched it: answers the program
     /// queries without waiting for a threaded context. Dropped when the program is linked or deleted.
     programs: parking_lot::Mutex<rustc_hash::FxHashMap<u32, canvas_webgl::webgl::ProgramInfo>>,
+    /// The last object id handed out.
+    objects: AtomicU32,
     /// Only touched on the context's thread.
     #[cfg(any(target_os = "linux", target_os = "android", all(target_os = "windows", feature = "d3d")))]
     pub(crate) canvas_sources: parking_lot::Mutex<crate::webgl::canvas_source::Sources>,
@@ -331,6 +333,16 @@ impl WebGLState {
 
     pub fn is_threaded(&self) -> bool {
         self.threaded
+    }
+
+    /// Queues `create` with a new object id and returns the id.
+    pub fn create_object(
+        &self,
+        create: impl FnOnce(u32, &mut canvas_webgl::prelude::WebGLState) + Send + 'static,
+    ) -> u32 {
+        let id = self.objects.fetch_add(1, Ordering::Relaxed) + 1;
+        self.post(move |state| create(id, state));
+        id
     }
 
     #[allow(clippy::mut_from_ref)]
@@ -511,6 +523,7 @@ impl WebGLState {
         Self {
             unpack: std::sync::atomic::AtomicU8::new(if webgl2 { Self::WEBGL2 } else { 0 }),
             programs: Default::default(),
+            objects: AtomicU32::new(0),
             #[cfg(any(target_os = "linux", target_os = "android", all(target_os = "windows", feature = "d3d")))]
             canvas_sources: Default::default(),
             inner: UnsafeCell::new(state),
@@ -969,21 +982,36 @@ impl WebGLShaderPrecisionFormat {
 }
 
 /// `.1`: its context is threaded, so the typed extension's calls go to the WebGL thread too.
-pub struct WebGLExtension(Option<Box<dyn canvas_webgl::prelude::WebGLExtension>>, bool);
+pub struct WebGLExtension(
+    Option<Box<dyn canvas_webgl::prelude::WebGLExtension>>,
+    bool,
+    *const WebGLState,
+);
 
 impl WebGLExtension {
     /// An extension of `state`: its calls go where the context lives.
     pub fn new(extension: Option<Box<dyn canvas_webgl::prelude::WebGLExtension>>, state: &WebGLState) -> Self {
-        Self(extension, state.is_threaded())
+        Self(extension, state.is_threaded(), state)
     }
 }
 
-/// Runs an extension call where its context lives: see `WebGLState::sync`.
-fn ext_sync<R>(threaded: bool, f: impl FnOnce() -> R) -> R {
-    if threaded {
-        crate::webgl::thread::sync(f)
-    } else {
-        f()
+/// A reference on a context, for an extension that makes objects in it.
+struct StateRef(*const WebGLState);
+
+impl StateRef {
+    fn new(state: *const WebGLState) -> Self {
+        canvas_native_webgl_state_reference(state);
+        Self(state)
+    }
+
+    fn get(&self) -> &WebGLState {
+        unsafe { &*self.0 }
+    }
+}
+
+impl Drop for StateRef {
+    fn drop(&mut self) {
+        canvas_native_webgl_state_destroy(self.0 as *mut WebGLState);
     }
 }
 
@@ -1033,7 +1061,7 @@ impl WebGLExtension {
         let ext = Box::into_raw(self.0.unwrap());
         let ext =
             unsafe { Box::from_raw(ext as *mut canvas_webgl::prelude::EXT_disjoint_timer_query) };
-        Box::new(EXT_disjoint_timer_query(*ext, threaded))
+        Box::new(EXT_disjoint_timer_query(*ext, threaded, StateRef::new(self.2)))
     }
 
     pub fn into_angle_instanced_arrays(self) -> Box<ANGLE_instanced_arrays> {
@@ -1059,11 +1087,7 @@ impl WebGLExtension {
     }
 
     pub fn into_oes_vertex_array_object(self) -> Box<OES_vertex_array_object> {
-        let threaded = self.1;
-        let ext = Box::into_raw(self.0.unwrap());
-        let ext =
-            unsafe { Box::from_raw(ext as *mut canvas_webgl::prelude::OES_vertex_array_object) };
-        Box::new(OES_vertex_array_object(*ext, threaded))
+        Box::new(OES_vertex_array_object(StateRef::new(self.2)))
     }
 }
 
@@ -1092,7 +1116,11 @@ pub extern "C" fn canvas_native_webgl_EXT_color_buffer_half_float_destroy(
 }
 
 #[allow(non_camel_case_types)]
-pub struct EXT_disjoint_timer_query(canvas_webgl::prelude::EXT_disjoint_timer_query, bool);
+pub struct EXT_disjoint_timer_query(
+    canvas_webgl::prelude::EXT_disjoint_timer_query,
+    bool,
+    StateRef,
+);
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_EXT_disjoint_timer_query_destroy(
@@ -1218,7 +1246,7 @@ pub extern "C" fn canvas_native_webgl_OES_texture_half_float_linear_destroy(
 }
 
 #[allow(non_camel_case_types)]
-pub struct OES_vertex_array_object(canvas_webgl::prelude::OES_vertex_array_object, bool);
+pub struct OES_vertex_array_object(StateRef);
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_OES_vertex_array_object_destroy(
@@ -1880,7 +1908,9 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_create_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) -> u32 {
     let query = unsafe { &*query };
-    ext_sync(query.1, || query.0.create_query_ext())
+    query.2.get().create_object(move |id, state| {
+        canvas_webgl::prelude::EXT_disjoint_timer_query::create_query_ext(id, state)
+    })
 }
 
 #[no_mangle]
@@ -1889,7 +1919,9 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_delete_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) {
     let query = unsafe { &*query };
-    ext_post(query.1, query, move |ext| ext.0.delete_query_ext(value));
+    query.2.get().post(move |state| {
+        canvas_webgl::prelude::EXT_disjoint_timer_query::delete_query_ext(value, state)
+    });
 }
 
 #[no_mangle]
@@ -1898,7 +1930,7 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_is_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) -> bool {
     let query = unsafe { &*query };
-    ext_sync(query.1, || query.0.is_query_ext(value))
+    query.2.get().sync(|state| canvas_webgl::prelude::EXT_disjoint_timer_query::is_query_ext(value, state))
 }
 
 #[no_mangle]
@@ -1908,8 +1940,8 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_begin_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) {
     let query = unsafe { &*query };
-    ext_post(query.1, query, move |ext| {
-        ext.0.begin_query_ext(target, value)
+    query.2.get().post(move |state| {
+        canvas_webgl::prelude::EXT_disjoint_timer_query::begin_query_ext(target, value, state)
     });
 }
 
@@ -1941,7 +1973,7 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_get_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) -> i32 {
     let query = unsafe { &*query };
-    ext_sync(query.1, || query.0.get_query_ext(target, pname))
+    query.2.get().sync(|state| canvas_webgl::prelude::EXT_disjoint_timer_query::get_query_ext(target, pname, state))
 }
 
 #[no_mangle]
@@ -1951,9 +1983,11 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_get_query_object_
     query: *const EXT_disjoint_timer_query,
 ) -> *mut WebGLResult {
     let query = unsafe { &*query };
-    ext_sync(query.1, || {
+    query.2.get().sync(|state| {
         Box::into_raw(Box::new(WebGLResult(
-            query.0.get_query_object_ext(target, pname),
+            canvas_webgl::prelude::EXT_disjoint_timer_query::get_query_object_ext(
+                target, pname, state,
+            ),
         )))
     })
 }
@@ -2049,7 +2083,9 @@ pub extern "C" fn canvas_native_webgl_oes_vertex_array_object_create_vertex_arra
     object: *const OES_vertex_array_object,
 ) -> u32 {
     let object = unsafe { &*object };
-    ext_sync(object.1, || object.0.create_vertex_array_oes())
+    object.0.get().create_object(move |id, state| {
+        canvas_webgl::prelude::OES_vertex_array_object::create_vertex_array_oes(id, state)
+    })
 }
 
 #[no_mangle]
@@ -2058,8 +2094,8 @@ pub extern "C" fn canvas_native_webgl_oes_vertex_array_object_delete_vertex_arra
     object: *const OES_vertex_array_object,
 ) {
     let object = unsafe { &*object };
-    ext_post(object.1, object, move |ext| {
-        ext.0.delete_vertex_array_oes(array_object)
+    object.0.get().post(move |state| {
+        canvas_webgl::prelude::OES_vertex_array_object::delete_vertex_array_oes(array_object, state)
     });
 }
 
@@ -2069,7 +2105,7 @@ pub extern "C" fn canvas_native_webgl_oes_vertex_array_object_is_vertex_array_oe
     object: *const OES_vertex_array_object,
 ) -> bool {
     let object = unsafe { &*object };
-    ext_sync(object.1, || object.0.is_vertex_array_oes(array_object))
+    object.0.get().sync(|state| canvas_webgl::prelude::OES_vertex_array_object::is_vertex_array_oes(array_object, state))
 }
 
 #[no_mangle]
@@ -2078,8 +2114,8 @@ pub extern "C" fn canvas_native_webgl_oes_vertex_array_object_bind_vertex_array_
     object: *const OES_vertex_array_object,
 ) {
     let object = unsafe { &*object };
-    ext_post(object.1, object, move |ext| {
-        ext.0.bind_vertex_array_oes(array_object)
+    object.0.get().post(move |state| {
+        canvas_webgl::prelude::OES_vertex_array_object::bind_vertex_array_oes(array_object, state)
     });
 }
 
@@ -3328,25 +3364,25 @@ pub extern "C" fn canvas_native_webgl_copy_tex_sub_image2d(
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_create_buffer(state: *mut WebGLState) -> u32 {
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_create_buffer(state))
+    state.create_object(canvas_webgl::webgl::canvas_native_webgl_create_buffer)
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_create_framebuffer(state: *mut WebGLState) -> u32 {
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_create_framebuffer(state))
+    state.create_object(canvas_webgl::webgl::canvas_native_webgl_create_framebuffer)
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_create_program(state: *mut WebGLState) -> u32 {
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_create_program(state))
+    state.create_object(canvas_webgl::webgl::canvas_native_webgl_create_program)
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_create_renderbuffer(state: *mut WebGLState) -> u32 {
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_create_renderbuffer(state))
+    state.create_object(canvas_webgl::webgl::canvas_native_webgl_create_renderbuffer)
 }
 
 #[no_mangle]
@@ -3355,13 +3391,19 @@ pub extern "C" fn canvas_native_webgl_create_shader(
     state: *mut WebGLState,
 ) -> u32 {
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_create_shader(shader_type, state))
+    if shader_type != gl_bindings::VERTEX_SHADER && shader_type != gl_bindings::FRAGMENT_SHADER {
+        state.post(|state| state.set_webgl_error(gl_bindings::INVALID_ENUM));
+        return 0;
+    }
+    state.create_object(move |id, state| {
+        canvas_webgl::webgl::canvas_native_webgl_create_shader(id, shader_type, state)
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_create_texture(state: *mut WebGLState) -> u32 {
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_create_texture(state))
+    state.create_object(canvas_webgl::webgl::canvas_native_webgl_create_texture)
 }
 
 #[no_mangle]
@@ -3668,7 +3710,7 @@ pub extern "C" fn canvas_native_webgl_get_extension(
     let state = unsafe { &*state };
     let extension = state
         .sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_extension(name.as_ref(), state));
-    Box::into_raw(Box::new(WebGLExtension(extension, state.is_threaded())))
+    Box::into_raw(Box::new(WebGLExtension::new(extension, state)))
 }
 
 #[no_mangle]

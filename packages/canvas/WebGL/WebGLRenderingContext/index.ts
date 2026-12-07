@@ -652,12 +652,11 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	@profile
 	getFramebufferAttachmentParameter(target: number, attachment: number, pname: number): number | WebGLRenderbuffer | WebGLTexture {
 		const param = this.native.getFramebufferAttachmentParameter(target, attachment, pname);
-		if (typeof param === 'object') {
-			if (param.isRenderbuffer) {
+		if (param && typeof param === 'object') {
+			if (param.isRenderbuffer || param.constructor?.name === 'WebGLRenderbuffer') {
 				return new WebGLRenderbuffer(param);
-			} else if (param.isTexture()) {
-				return new WebGLTexture(param);
 			}
+			return new WebGLTexture(param);
 		}
 		return param;
 	}

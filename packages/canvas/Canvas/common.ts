@@ -177,9 +177,9 @@ export class MouseEvent extends UIEvent {
 		this.clientX = options?.clientX ?? 0;
 		this.clientY = options?.clientY ?? 0;
 		this.ctrlKey = options?.ctrlKey ?? false;
-		this.shiftKey = options?.ctrlKey ?? false;
-		this.altKey = options?.ctrlKey ?? false;
-		this.metaKey = options?.ctrlKey ?? false;
+		this.shiftKey = options?.shiftKey ?? false;
+		this.altKey = options?.altKey ?? false;
+		this.metaKey = options?.metaKey ?? false;
 		this.button = options?.button ?? 0;
 		this.buttons = options?.buttons ?? 0;
 		this.relatedTarget = options?.relatedTarget ?? null;
@@ -295,10 +295,6 @@ export class TouchList extends Array {
 
 	item(index: number): Touch {
 		return this[index];
-	}
-
-	get length(): number {
-		return this.length;
 	}
 }
 

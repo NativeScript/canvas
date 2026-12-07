@@ -1,4 +1,5 @@
 import { Canvas } from '@nativescript/canvas';
+import { MouseEvent, TouchList } from '@nativescript/canvas/Canvas/common';
 import { GridLayout, Utils } from '@nativescript/core';
 import { suite, test, skip, ok, equal, getPageCanvas, pixelEqual } from './harness';
 
@@ -83,6 +84,24 @@ function renderFrame(device: any, ctx: any) {
 }
 
 export function registerLifecycleSpec() {
+	suite('lifecycle.events', () => {
+		test('MouseEvent keeps each modifier key separate', () => {
+			const ev = new MouseEvent('mousedown', { shiftKey: true, altKey: false, metaKey: true, ctrlKey: false });
+			equal(ev.ctrlKey, false, 'ctrlKey');
+			equal(ev.shiftKey, true, 'shiftKey');
+			equal(ev.altKey, false, 'altKey');
+			equal(ev.metaKey, true, 'metaKey');
+		});
+
+		test('TouchList length and item', () => {
+			equal(TouchList.empty().length, 0, 'empty');
+			const list = TouchList.fromList([{ identifier: 1 }, { identifier: 2 }] as any);
+			equal(list.length, 2, 'fromList');
+			equal(list.item(1).identifier, 2, 'item(1)');
+			ok(!Object.getOwnPropertyDescriptor(TouchList.prototype, 'length'), 'TouchList.prototype must not shadow Array length');
+		});
+	});
+
 	suite('lifecycle', () => {
 		test('a 2d context draws as soon as its canvas is added, and keeps it once shown', async () => {
 			const canvas = add();

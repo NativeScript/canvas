@@ -86,6 +86,19 @@ fn request(extension: &str) {
     }
 }
 
+/// Enables GL extension `name` on the current context, for the library's own use. `false` if
+/// it is not available.
+pub fn enable_gl_extension(name: &str) -> bool {
+    if listed(&gl_string(gl_bindings::EXTENSIONS), name) {
+        return true;
+    }
+    if !listed(&gl_string(REQUESTABLE_EXTENSIONS_ANGLE), name) {
+        return false;
+    }
+    request(name);
+    listed(&gl_string(gl_bindings::EXTENSIONS), name)
+}
+
 /// The WebGL extensions the current context can enable.
 pub fn get_supported_extensions(state: &mut WebGLState) -> Vec<String> {
     state.make_current();

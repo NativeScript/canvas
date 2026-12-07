@@ -125,6 +125,7 @@ pub struct D3DTarget {
     alpha: bool,
     /// The canvas's registered address (`Context::register_d3d`), or null.
     registered: *mut Context,
+    pub(crate) shares: super::d3d_share::D3DShares,
 }
 
 impl Drop for D3DTarget {
@@ -330,6 +331,7 @@ impl Context {
                 lost_xaml_source: None,
                 alpha,
                 registered: std::ptr::null_mut(),
+                shares: Default::default(),
             }),
             #[cfg(feature = "vulkan")]
             vulkan_context: None,
@@ -560,6 +562,7 @@ impl Context {
             xaml.surface.source()
         });
         target.back_buffers.clear();
+        target.shares = Default::default();
         if let Some(panel) = target.panel.take() {
             unsafe { CompositionSwapChain::unbind_panel(panel.as_raw()) };
         }

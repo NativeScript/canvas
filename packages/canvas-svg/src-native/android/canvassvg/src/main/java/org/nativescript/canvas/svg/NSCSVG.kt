@@ -6,14 +6,14 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Matrix
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.AttributeSet
 import android.util.Log
 import android.view.Surface
 import android.view.View
 import android.widget.FrameLayout
-import java.io.BufferedReader
 import java.io.File
-import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
@@ -664,29 +664,7 @@ class NSCSVG : FrameLayout {
 
 		@JvmStatic
 		fun fromPath(context: Context, path: String, callback: Callback) {
-			val executor = Executors.newSingleThreadExecutor()
-			executor.execute {
-				val ret = NSCSVGData()
-				val file = File(path)
-				if (file.length() == 0L) {
-					callback.onSuccess(null)
-					return@execute
-				}
-				val text = file.readText()
-				val dim = parseSVGDimensions(context, text)
-				ret.resize(dim.width, dim.height)
-				ret.mData?.let { data ->
-					nativeDrawSVGFromPathWithBuffer(
-						data,
-						dim.width,
-						dim.height,
-						context.resources.displayMetrics.density,
-						path
-					)
-					callback.onSuccess(ret)
-				} ?: callback.onSuccess(null)
-
-			}
+			load(callback) { fromPathSync(context, path) }
 		}
 
 		@JvmStatic
@@ -707,49 +685,12 @@ class NSCSVG : FrameLayout {
 
 		@JvmStatic
 		fun fromString(context: Context, width: Int, height: Int, string: String, callback: Callback) {
-			val executor = Executors.newSingleThreadExecutor()
-			executor.execute {
-				val ret = NSCSVGData()
-				ret.resize(width, height)
-				ret.mData?.let { data ->
-					nativeDrawSVGWithBuffer(
-						data,
-						width,
-						height,
-						context.resources.displayMetrics.density,
-						string
-					)
-					callback.onSuccess(ret)
-				} ?: callback.onSuccess(null)
-			}
+			load(callback) { fromStringSync(context, width, height, string).takeIf { it.mData != null } }
 		}
 
 		@JvmStatic
 		fun fromRemote(context: Context, path: String, callback: Callback) {
-			val executor = Executors.newSingleThreadExecutor()
-			executor.execute {
-				try {
-					val url = URL(path)
-					val connection = url.openConnection() as HttpURLConnection
-					val br = BufferedReader(InputStreamReader(connection.inputStream))
-					val svg = br.readText()
-					val ret = NSCSVGData()
-					val dim = parseSVGDimensions(context, svg)
-					ret.resize(dim.width, dim.height)
-					ret.mData?.let { data ->
-						nativeDrawSVGWithBuffer(
-							data,
-							dim.width,
-							dim.height,
-							context.resources.displayMetrics.density,
-							svg
-						)
-						callback.onSuccess(ret)
-					} ?: callback.onSuccess(null)
-				} catch (e: Exception) {
-					callback.onSuccess(null)
-				}
-			}
+			load(callback) { loadRemote(context, path) }
 		}
 
 		@JvmStatic
@@ -757,30 +698,41 @@ class NSCSVG : FrameLayout {
 			context: Context,
 			path: String
 		): NSCSVGData? {
+			// Networking is not allowed on the main thread.
 			var ret: NSCSVGData? = null
 			val thread = Thread {
-				ret = NSCSVGData()
-				val url = URL(path)
-				val connection = url.openConnection() as HttpURLConnection
-				val br = BufferedReader(InputStreamReader(connection.inputStream))
-				val svg = br.readText()
-				val dim = parseSVGDimensions(context, svg)
-				ret?.resize(dim.width, dim.height)
-				ret = ret?.mData?.let { data ->
-					nativeDrawSVGWithBuffer(
-						data,
-						dim.width,
-						dim.height,
-						context.resources.displayMetrics.density,
-						svg
-					)
-					ret
+				ret = try {
+					loadRemote(context, path)
+				} catch (_: Exception) {
+					null
 				}
 			}
 			thread.start()
 			thread.join()
 
 			return ret
+		}
+
+		private fun loadRemote(context: Context, path: String): NSCSVGData? {
+			val connection = URL(path).openConnection() as HttpURLConnection
+			val svg = try {
+				connection.inputStream.bufferedReader().use { it.readText() }
+			} finally {
+				connection.disconnect()
+			}
+			val ret = NSCSVGData()
+			val dim = parseSVGDimensions(context, svg)
+			ret.resize(dim.width, dim.height)
+			return ret.mData?.let { data ->
+				nativeDrawSVGWithBuffer(
+					data,
+					dim.width,
+					dim.height,
+					context.resources.displayMetrics.density,
+					svg
+				)
+				ret
+			}
 		}
 
 
@@ -818,41 +770,22 @@ class NSCSVG : FrameLayout {
 
 		@JvmStatic
 		fun fromBytes(context: Context, bytes: ByteBuffer, callback: Callback) {
-			val executor = Executors.newSingleThreadExecutor()
-			executor.execute {
-				val ret = NSCSVGData()
-				bytes.rewind()
+			load(callback) { fromBytesSync(context, bytes) }
+		}
 
-				var svg: String? = null
-				try {
-					svg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-						StandardCharsets.UTF_8.decode(bytes).toString()
-					} else {
-						Charset.forName("UTF-8").decode(bytes).toString()
-					}
+		private val loader = Executors.newFixedThreadPool(4)
+
+		// Rasterizes on the shared pool and calls back on the caller's thread, which is the JS thread
+		// (main or worker). A failure still calls back, with null, so the caller's promise settles.
+		private fun load(callback: Callback, work: () -> NSCSVGData?) {
+			val handler = Handler(Looper.myLooper() ?: Looper.getMainLooper())
+			loader.execute {
+				val ret = try {
+					work()
 				} catch (_: Exception) {
-				} finally {
-					bytes.rewind()
+					null
 				}
-
-				if (svg == null) {
-					callback.onSuccess(null)
-					return@execute
-				}
-
-				val dim = parseSVGDimensions(context, svg)
-				ret.resize(dim.width, dim.height)
-				ret.mData?.let { data ->
-					nativeDrawSVGWithBuffer(
-						data,
-						dim.width,
-						dim.height,
-						context.resources.displayMetrics.density,
-						svg
-					)
-					callback.onSuccess(ret)
-				} ?: callback.onSuccess(null)
-
+				handler.post { callback.onSuccess(ret) }
 			}
 		}
 

@@ -254,8 +254,11 @@ export class Svg extends SVGBase {
 							value,
 							new org.nativescript.canvas.svg.NSCSVG.Callback({
 								onSuccess(svg) {
-									const ret = SvgData.fromNative(svg);
-									resolve(ret);
+									if (svg) {
+										resolve(SvgData.fromNative(svg));
+									} else {
+										reject(new Error('Failed to parse SVG'));
+									}
 								},
 							}),
 						);

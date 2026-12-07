@@ -2773,6 +2773,26 @@ void WebGL2RenderingContext::TexSubImage3D(const v8::FunctionCallbackInfo<v8::Va
                 }
             }
                 break;
+            case NativeType::ImageBitmap: {
+                auto image_bitmap = ImageBitmapImpl::GetPointer(imageOrPixelsOrOffsetObject.As<v8::Object>());
+                if (image_bitmap != nullptr) {
+                    canvas_native_webgl2_tex_sub_image3d_asset(
+                                                               target,
+                                                               level,
+                                                               xoffset,
+                                                               yoffset,
+                                                               zoffset,
+                                                               width,
+                                                               height,
+                                                               depth,
+                                                               format,
+                                                               type,
+                                                               image_bitmap->GetImageAsset(),
+                                                               ptr->GetState()
+                                                               );
+                }
+            }
+                break;
 
             case NativeType::CanvasRenderingContext2D: {
                 auto canvas2d = CanvasRenderingContext2DImpl::GetPointer(imageOrPixelsOrOffsetObject.As<v8::Object>());

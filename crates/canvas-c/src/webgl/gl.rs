@@ -364,6 +364,21 @@ impl WebGLState {
         });
     }
 
+    /// `post` for an upload from `asset`: a threaded context uploads a copy taken now.
+    pub(crate) fn post_with_asset(
+        &self,
+        asset: &canvas_core::image_asset::ImageAsset,
+        f: impl FnOnce(&canvas_core::image_asset::ImageAsset, &mut canvas_webgl::prelude::WebGLState)
+            + Send
+            + 'static,
+    ) {
+        if !self.threaded {
+            return f(asset, self.inner_mut());
+        }
+        let asset = canvas_core::image_asset::ImageAsset::copy(asset).unwrap_or_default();
+        self.post(move |state| f(&asset, state));
+    }
+
     /// Runs `f` against the context and returns its result; a threaded context runs it after every
     /// queued call while the caller waits.
     pub fn sync<R>(&self, f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState) -> R) -> R {
@@ -4433,14 +4448,14 @@ pub extern "C" fn canvas_native_webgl_tex_image2d_image_asset(
     assert!(!image_asset.is_null());
     let image_asset = unsafe { &*image_asset };
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.post_with_asset(&image_asset.0, move |snapshot, state| {
         canvas_webgl::webgl::canvas_native_webgl_tex_image2d_asset(
             target,
             level,
             internalformat,
             format,
             image_type,
-            &image_asset.0,
+            snapshot,
             state,
         )
     })
@@ -4489,9 +4504,9 @@ pub extern "C" fn canvas_native_webgl_tex_sub_image2d_asset(
     assert!(!asset.is_null());
     let asset = unsafe { &*asset };
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.post_with_asset(&asset.0, move |snapshot, state| {
         canvas_webgl::webgl::canvas_native_webgl_tex_sub_image2d_asset(
-            target, level, xoffset, yoffset, format, image_type, &asset.0, state,
+            target, level, xoffset, yoffset, format, image_type, snapshot, state,
         )
     })
 }

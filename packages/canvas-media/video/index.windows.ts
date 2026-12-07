@@ -2,8 +2,9 @@ import { booleanConverter } from '@nativescript/core';
 import { VideoBase } from './common';
 import { Source } from '../source';
 import { WindowsMediaPlayer, canPlayType } from '../player-windows';
+import { Xaml } from '../winui';
 
-declare const Microsoft: any, NSWinRT: any;
+declare const NSWinRT: any;
 
 const GL_RGBA = 0x1908;
 const GL_UNSIGNED_BYTE = 0x1401;
@@ -76,7 +77,7 @@ export class Video extends VideoBase {
 	}
 
 	createNativeView() {
-		const { Controls, Media } = Microsoft.UI.Xaml;
+		const { Controls, Media } = Xaml;
 		const grid = new Controls.Grid();
 		const image = new Controls.Image();
 		image.Stretch = Media.Stretch.Uniform;
@@ -103,8 +104,8 @@ export class Video extends VideoBase {
 			return;
 		}
 		if (this._controls && !this._element) {
-			const element = new Microsoft.UI.Xaml.Controls.MediaPlayerElement();
-			controlsTemplate ??= Microsoft.UI.Xaml.Markup.XamlReader.Load(CONTROLS_TEMPLATE);
+			const element = new Xaml.Controls.MediaPlayerElement();
+			controlsTemplate ??= Xaml.Markup.XamlReader.Load(CONTROLS_TEMPLATE);
 			element.Template = controlsTemplate;
 			element.SetMediaPlayer(this._player);
 			element.AreTransportControlsEnabled = true;
@@ -143,7 +144,7 @@ export class Video extends VideoBase {
 			return;
 		}
 		if (width !== this._surfaceWidth || height !== this._surfaceHeight) {
-			const surface = new Microsoft.UI.Xaml.Media.Imaging.SurfaceImageSource(width, height, true);
+			const surface = new Xaml.Media.Imaging.SurfaceImageSource(width, height, true);
 			if (!bridge.attachSurfaceImageSource(NSWinRT.interop.pointerKey(surface), width, height)) {
 				return;
 			}

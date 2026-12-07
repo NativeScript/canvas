@@ -33,6 +33,14 @@ windows-media: $(addsuffix _media_napi,$(ARCHS_WINDOWS))
 
 windows-gamepad: $(addsuffix _gamepad_napi,$(ARCHS_WINDOWS))
 
+# Xbox (UWP, x64): every Node-API module into packages/*/platforms/xbox/x64/.
+xbox:
+	./tools/scripts/build-napi.sh xbox release-napi canvas-napi
+	./tools/scripts/build-napi.sh xbox release-napi canvas-svg-napi
+	./tools/scripts/build-napi.sh xbox release-napi audio-context-napi
+	./tools/scripts/build-napi.sh xbox release-napi canvas-media-napi
+	./tools/scripts/build-napi.sh xbox release-napi canvas-gamepad-napi
+
 ios-svg: GENERATE_IOS_SVG
 
 visionos-svg: GENERATE_VISIONOS_SVG
@@ -105,7 +113,7 @@ $(ARCHS_TVOS): %:
 $(ARCHS_ANDROID): %:
 	./tools/scripts/build-android.sh $@
 
-.PHONY: windows $(ARCHS_WINDOWS)
+.PHONY: windows xbox $(ARCHS_WINDOWS)
 $(ARCHS_WINDOWS): %:
 	./tools/scripts/build-napi.sh $@
 

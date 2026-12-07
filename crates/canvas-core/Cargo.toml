@@ -11,6 +11,9 @@ vulkan = ["ash", "ash-window"]
 mtl = ["objc2-metal", "skia-safe/metal"]
 metal = ["mtl"]
 d3d = ["2d", "skia-safe/d3d", "dep:windows", "dep:windows-core"]
+# UWP hosts (Xbox): system XAML (Windows.UI.Xaml) instead of WinUI 3. Its DirectX interop
+# interfaces (ISwapChainPanelNative, ISurfaceImageSourceNative...) have different IIDs.
+uwp = []
 
 [dependencies]
 gl-bindings = { path = "../gl-bindings", optional = true }

@@ -13,6 +13,9 @@ default = ["napi8"]
 napi8 = ["napi/napi8"]
 # Hosts whose Node-API lacks type tags (NativeScript Windows on JavaScriptCore).
 napi7 = ["napi/napi7"]
+# Xbox (UWP, system XAML): build with SKIA_GN_ARGS=skia_enable_winuwp=true so Skia drops its
+# desktop-only imports (opengl32, user32, usp10, fontsub, dbghelp).
+xbox = ["canvas-core/uwp"]
 
 [dependencies]
 napi = { version = "3.13.0", default-features = false, features = ["dyn-symbols"] }

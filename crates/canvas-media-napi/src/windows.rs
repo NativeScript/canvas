@@ -32,8 +32,10 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::Win32::System::WinRT::Direct3D11::CreateDirect3D11SurfaceFromDXGISurface;
 
-/// WinUI 3's `ISurfaceImageSourceNative` (microsoft.ui.xaml.media.dxinterop.h; not the UWP IID).
-#[windows::core::interface("e4cecd6c-f14b-4f46-83c3-8bbda27c6504")]
+/// `ISurfaceImageSourceNative`: WinUI 3's (microsoft.ui.xaml.media.dxinterop.h), or with `xbox`
+/// system XAML's (windows.ui.xaml.media.dxinterop.h). Same methods, different IIDs.
+#[cfg_attr(not(feature = "xbox"), windows::core::interface("e4cecd6c-f14b-4f46-83c3-8bbda27c6504"))]
+#[cfg_attr(feature = "xbox", windows::core::interface("f2e9edc1-d307-4525-9886-0fafaa44163c"))]
 unsafe trait ISurfaceImageSourceNative: windows::core::IUnknown {
   fn SetDevice(&self, device: *mut c_void) -> HRESULT;
   fn BeginDraw(&self, update_rect: RECT, surface: *mut *mut c_void, offset: *mut POINT) -> HRESULT;

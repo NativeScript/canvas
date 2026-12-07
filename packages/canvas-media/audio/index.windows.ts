@@ -2,8 +2,7 @@ import { booleanConverter } from '@nativescript/core';
 import { AudioBase } from './common';
 import { Source } from '../source';
 import { WindowsMediaPlayer, canPlayType } from '../player-windows';
-
-declare const Microsoft: any;
+import { Xaml } from '../winui';
 
 export class Audio extends AudioBase {
 	_media: WindowsMediaPlayer;
@@ -32,7 +31,7 @@ export class Audio extends AudioBase {
 	}
 
 	createNativeView() {
-		this._grid = new Microsoft.UI.Xaml.Controls.Grid();
+		this._grid = new Xaml.Controls.Grid();
 		this._syncControls();
 		return this._grid;
 	}
@@ -51,7 +50,7 @@ export class Audio extends AudioBase {
 			return;
 		}
 		if (this._controls && !this._element) {
-			const element = new Microsoft.UI.Xaml.Controls.MediaPlayerElement();
+			const element = new Xaml.Controls.MediaPlayerElement();
 			element.SetMediaPlayer(this._player);
 			element.AreTransportControlsEnabled = true;
 			try {

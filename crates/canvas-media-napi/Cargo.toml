@@ -9,6 +9,8 @@ description = "Node-API binding for @nativescript/canvas-media: MediaPlayer even
 crate-type = ["cdylib"]
 
 [features]
+# Xbox (UWP): system XAML's DirectX interop IIDs.
+xbox = []
 default = ["napi8"]
 napi8 = ["napi/napi8"]
 # Hosts whose Node-API lacks type tags (NativeScript Windows on JavaScriptCore).

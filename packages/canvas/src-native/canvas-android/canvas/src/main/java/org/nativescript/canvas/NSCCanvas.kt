@@ -95,12 +95,13 @@ class NSCCanvas : FrameLayout {
 	val surface: Surface?
 		get() {
 			return when (surfaceType) {
-				SurfaceType.Texture -> textureView.surface
+				SurfaceType.Texture -> _textureView?.surface
 				SurfaceType.Surface -> {
-					if (!surfaceView.isCreated && !surfaceView.isCreatedWithZeroSized) {
+					val view = _surfaceView ?: return null
+					if (!view.isCreated && !view.isCreatedWithZeroSized) {
 						return null
 					}
-					return surfaceView.holder.surface
+					return view.holder.surface
 				}
 			}
 		}
@@ -130,17 +131,39 @@ class NSCCanvas : FrameLayout {
 	var boundsBuffer: FloatBuffer? = null
 
 	private var surfaceType = SurfaceType.Texture
-	lateinit var textureView: GLView
-	lateinit var surfaceView: GLViewSV
-	lateinit var cpuView: CPUView
+	private var viewAttrs: AttributeSet? = null
+
+	private var _textureView: GLView? = null
+	private var _surfaceView: GLViewSV? = null
+	private var _cpuView: CPUView? = null
+
+	val textureView: GLView
+		get() = _textureView ?: GLView(context, viewAttrs).also {
+			it.canvas = this
+			it.isOpaque = !isAlpha
+			_textureView = it
+		}
+
+	val surfaceView: GLViewSV
+		get() = _surfaceView ?: GLViewSV(context, viewAttrs).also {
+			it.canvas = this
+			it.setZOrderOnTop(surfaceZOrderOnTop)
+			_surfaceView = it
+		}
+
+	val cpuView: CPUView
+		get() = _cpuView ?: CPUView(context, viewAttrs).also {
+			it.canvas = this
+			_cpuView = it
+		}
 
 	var surfaceZOrderOnTop: Boolean = false
 		set(value) {
 			field = value
-			surfaceView.setZOrderOnTop(value)
+			_surfaceView?.setZOrderOnTop(value)
 		}
 
-	private var isAlpha = false
+	private var isAlpha = true
 
 	constructor(context: Context) : super(context, null) {
 		init(context, null, surfaceType)
@@ -156,28 +179,31 @@ class NSCCanvas : FrameLayout {
 
 	private fun init(context: Context, attrs: AttributeSet?, type: SurfaceType) {
 		clipChildren = false
-		textureView = GLView(context, attrs)
-		textureView.canvas = this
-		surfaceView = GLViewSV(context, attrs)
-		surfaceView.canvas = this
+		viewAttrs = attrs
 		surfaceType = type
-		cpuView = CPUView(context, attrs)
-		cpuView.canvas = this
 		setBackgroundColor(Color.TRANSPARENT)
-		val internalWidth = 300
-		val internalHeight = 150
-		when (surfaceType) {
-			SurfaceType.Texture -> {
-				addView(
-					textureView, internalWidth, internalHeight
-				)
-			}
+	}
 
-			SurfaceType.Surface -> {
-				addView(
-					surfaceView, internalWidth, internalHeight
-				)
+	private fun mountSurfaceView() {
+		val view: View = if (engine == Engine.CPU) {
+			if (_cpuView?.parent != null) return
+			val view = cpuView
+			view.bitmap = createBitmap(surfaceWidth.coerceAtLeast(1), surfaceHeight.coerceAtLeast(1))
+			nativeContext2DSetRenderFunc(nativeContext, view)
+			view
+		} else {
+			when (surfaceType) {
+				SurfaceType.Texture -> textureView
+				SurfaceType.Surface -> surfaceView
 			}
+		}
+		if (view.parent != null) {
+			return
+		}
+		addView(view, surfaceWidth.coerceAtLeast(1), surfaceHeight.coerceAtLeast(1))
+		scaleSurface()
+		if (engine == Engine.CPU) {
+			_cpuView?.render()
 		}
 	}
 
@@ -250,7 +276,7 @@ class NSCCanvas : FrameLayout {
 	@Synchronized
 	fun releaseNativeContext() {
 		val ctx = nativeContext
-		val texture = textureView.surfaceTexture
+		val texture = _textureView?.surfaceTexture
 		val offscreen = offscreenSurface
 		if (offscreen != 0L) {
 			offscreenSurface = 0
@@ -325,7 +351,10 @@ class NSCCanvas : FrameLayout {
 				val view = canvas.get() ?: return@Runnable
 				when (event) {
 					1 -> view.setSurfaceSize(a, b)
-					2 -> view.textureView.isOpaque = b == 0
+					2 -> {
+						view.isAlpha = b != 0
+						view._textureView?.isOpaque = b == 0
+					}
 				}
 			}
 			if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -558,42 +587,22 @@ class NSCCanvas : FrameLayout {
 				direction,
 				cs
 			)
-			nativeContext2DSetRenderFunc(nativeContext, cpuView)
 			engine = Engine.CPU
-			cpuView.bitmap = createBitmap(surfaceWidth, surfaceHeight)
-			when (surfaceType) {
-				SurfaceType.Texture -> {
-					textureView.visibility = View.GONE
-					textureView.surface?.release()
-					textureView.surface = null
-				}
-
-				SurfaceType.Surface -> {
-					surfaceView.visibility = View.GONE
-					surface?.release()
-				}
-			}
-
 			this.isAlpha = alpha
 			this.willReadFrequently = true
-
-			scaleSurface()
-
-			addView(cpuView, surfaceWidth, surfaceHeight)
-			layoutSurface(surfaceWidth, surfaceHeight, this)
-
+			if (isAttachedToWindow) {
+				mountSurfaceView()
+			}
 			return
 		}
 
+		this.isAlpha = alpha
+
 		val surface = if (surfaceType == SurfaceType.Surface) {
-			if (!surfaceView.isCreated) {
-				null
-			} else {
-				surfaceView.holder.surface
-			}
+			_surfaceView?.takeIf { it.isCreated }?.holder?.surface
 		} else {
-			textureView.isOpaque = !alpha
-			textureView.surface
+			_textureView?.isOpaque = !alpha
+			_textureView?.surface
 		}
 
 		surface?.let {
@@ -838,42 +847,37 @@ class NSCCanvas : FrameLayout {
 		super.onAttachedToWindow()
 		isPaused = false
 		isAttachedToWindow = true
+		// ViewGroup defers the new child's attach until this returns.
+		mountSurfaceView()
 	}
 
-	private fun activeSurfaceView(): View {
+	private fun activeSurfaceView(): View? {
 		if (is2D && willReadFrequently) {
-			return cpuView
+			return _cpuView
 		}
 
 		return when (surfaceType) {
-			SurfaceType.Texture -> textureView
-			SurfaceType.Surface -> surfaceView
+			SurfaceType.Texture -> _textureView
+			SurfaceType.Surface -> _surfaceView
 		}
 	}
 
+	private fun resetTransform(view: View?) {
+		view ?: return
+		view.pivotX = 0f
+		view.pivotY = 0f
+		view.scaleX = 1f
+		view.scaleY = 1f
+		view.translationX = 0f
+		view.translationY = 0f
+	}
+
 	private fun resetSurfaceTransforms() {
-		cpuView.matrix.reset()
-		cpuView.pivotX = 0f
-		cpuView.pivotY = 0f
-		cpuView.scaleX = 1f
-		cpuView.scaleY = 1f
-		cpuView.translationX = 0f
-		cpuView.translationY = 0f
-
-		surfaceView.pivotX = 0f
-		surfaceView.pivotY = 0f
-		surfaceView.scaleX = 1f
-		surfaceView.scaleY = 1f
-		surfaceView.translationX = 0f
-		surfaceView.translationY = 0f
-
-		textureView.pivotX = 0f
-		textureView.pivotY = 0f
-		textureView.scaleX = 1f
-		textureView.scaleY = 1f
-		textureView.translationX = 0f
-		textureView.translationY = 0f
-		textureView.setTransform(identityTextureTransform)
+		_cpuView?.matrix?.reset()
+		resetTransform(_cpuView)
+		resetTransform(_surfaceView)
+		resetTransform(_textureView)
+		_textureView?.setTransform(identityTextureTransform)
 	}
 
 	private fun applySurfaceTransform(
@@ -951,7 +955,7 @@ class NSCCanvas : FrameLayout {
 		}
 
 		resetSurfaceTransforms()
-		applySurfaceTransform(activeSurfaceView(), scaleX, scaleY, dx, dy)
+		applySurfaceTransform(activeSurfaceView() ?: return, scaleX, scaleY, dx, dy)
 	}
 
 	internal fun resize() {
@@ -1007,7 +1011,7 @@ class NSCCanvas : FrameLayout {
 						isAlpha,
 						resources.displayMetrics.densityDpi,
 					)
-					cpuView.invalidate()
+					_cpuView?.invalidate()
 				}
 
 				else -> {}
@@ -1057,11 +1061,11 @@ class NSCCanvas : FrameLayout {
 		} else {
 			if (surfaceType == SurfaceType.Surface) {
 				try {
-					bitmap = surfaceView.drawToBitmap()
+					bitmap = _surfaceView?.drawToBitmap()
 				} catch (_: Exception) {
 				}
 			} else {
-				bitmap = textureView.getBitmap(width, height)
+				bitmap = _textureView?.getBitmap(width, height)
 			}
 
 			if (bitmap == null) {
@@ -1104,7 +1108,7 @@ class NSCCanvas : FrameLayout {
 		}
 
 		if (surfaceType == SurfaceType.Texture) {
-			bitmap = textureView.bitmap
+			bitmap = _textureView?.bitmap
 		}
 		val bm = bitmap ?: createBitmap(surfaceWidth, surfaceHeight)
 		val byteArrayOutputStream = ByteArrayOutputStream()
@@ -1201,16 +1205,7 @@ class NSCCanvas : FrameLayout {
 
 		@JvmStatic
 		fun layoutSurface(width: Int, height: Int, canvas: NSCCanvas) {
-			val view = if (canvas.is2D && canvas.willReadFrequently) {
-				canvas.cpuView
-			} else {
-				when (canvas.surfaceType) {
-					SurfaceType.Texture -> canvas.textureView
-					SurfaceType.Surface -> {
-						canvas.surfaceView
-					}
-				}
-			}
+			val view = canvas.activeSurfaceView() ?: return
 
 			var rootParams = view.layoutParams
 

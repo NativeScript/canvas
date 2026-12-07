@@ -236,6 +236,11 @@ pub fn resize(context: &mut CanvasRenderingContext2D, width: f32, height: f32) {
 
     let alpha = context.alpha;
     let context = &mut context.context;
+    if width.floor() == context.surface_data().width().floor()
+        && height.floor() == context.surface_data().height().floor()
+    {
+        return;
+    }
     let density = context.surface_data().scale();
     let ppi = context.surface_data().ppi();
     Context::resize(context, width, height, density, alpha, ppi);

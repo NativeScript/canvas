@@ -283,6 +283,9 @@ pub struct WebGLState {
     /// What the calling thread last set with pixelStorei (`UNPACK_*` bits below) and whether it
     /// is WebGL 2, so uploads can be planned without waiting for a threaded context.
     unpack: std::sync::atomic::AtomicU8,
+    /// What each linked program exposes, as the calling thread last fetched it: answers the program
+    /// queries without waiting for a threaded context. Dropped when the program is linked or deleted.
+    programs: parking_lot::Mutex<rustc_hash::FxHashMap<u32, canvas_webgl::webgl::ProgramInfo>>,
     /// The XAML surface a threaded context presents into, as the UI thread holds it: that thread
     /// ends the last draw once the context moves on from it.
     #[cfg(target_os = "windows")]
@@ -477,6 +480,7 @@ impl WebGLState {
         let webgl2 = matches!(state.get_webgl_version(), WebGLVersion::V2);
         Self {
             unpack: std::sync::atomic::AtomicU8::new(if webgl2 { Self::WEBGL2 } else { 0 }),
+            programs: Default::default(),
             inner: UnsafeCell::new(state),
             refs: AtomicUsize::new(1),
             threaded: false,
@@ -491,6 +495,140 @@ impl WebGLState {
 }
 
 impl WebGLState {
+    /// Runs `f` on the program's cached info, fetching it in one round trip the first time.
+    fn with_program<R>(
+        &self,
+        program: u32,
+        f: impl FnOnce(&mut canvas_webgl::webgl::ProgramInfo) -> R,
+    ) -> R {
+        if let Some(info) = self.programs.lock().get_mut(&program) {
+            return f(info);
+        }
+        let info = self
+            .sync(|state| canvas_webgl::webgl::canvas_native_webgl_program_info(program, state));
+        f(self.programs.lock().entry(program).or_insert(info))
+    }
+
+    fn forget_program(&self, program: u32) {
+        self.programs.lock().remove(&program);
+    }
+
+    /// A program that failed to link answers through GL, which raises the errors WebGL expects.
+    fn linked(&self, program: u32) -> bool {
+        self.with_program(program, |info| info.link_status)
+    }
+
+    pub fn uniform_location(&self, program: u32, name: &str) -> i32 {
+        if !self.linked(program) {
+            return self.sync(|state| {
+                canvas_webgl::webgl::canvas_native_webgl_get_uniform_location(program, name, state)
+            });
+        }
+        let found = self.with_program(program, |info| {
+            info.uniform_locations
+                .get(name)
+                .map(|entry| Ok(entry.0))
+                .or_else(|| info.array_element_type(name).map(Err))
+        });
+        match found {
+            Some(Ok(location)) => location,
+            // An array element past the first: its location is the driver's to give.
+            Some(Err(uniform_type)) => {
+                let location = self.sync(|state| {
+                    canvas_webgl::webgl::canvas_native_webgl_get_uniform_location(
+                        program, name, state,
+                    )
+                });
+                if location >= 0 {
+                    self.with_program(program, |info| {
+                        info.insert_uniform(name, location, uniform_type)
+                    });
+                }
+                location
+            }
+            None => -1,
+        }
+    }
+
+    pub fn attrib_location(&self, program: u32, name: &str) -> i32 {
+        if !self.linked(program) {
+            return self.sync(|state| {
+                canvas_webgl::webgl::canvas_native_webgl_get_attrib_location(program, name, state)
+            });
+        }
+        self.with_program(program, |info| {
+            info.attribute_locations.get(name).copied().unwrap_or(-1)
+        })
+    }
+
+    fn active_info(
+        &self,
+        program: u32,
+        index: u32,
+        uniform: bool,
+    ) -> canvas_webgl::prelude::WebGLActiveInfo {
+        let cached = self.with_program(program, |info| {
+            let list = if uniform {
+                &info.uniforms
+            } else {
+                &info.attributes
+            };
+            list.get(index as usize).cloned()
+        });
+        match cached {
+            Some(info) => info,
+            // Out of range: GL raises INVALID_VALUE.
+            None => self.sync(|state| {
+                if uniform {
+                    canvas_webgl::webgl::canvas_native_webgl_get_active_uniform(
+                        program, index, state,
+                    )
+                } else {
+                    canvas_webgl::webgl::canvas_native_webgl_get_active_attrib(
+                        program, index, state,
+                    )
+                }
+            }),
+        }
+    }
+
+    fn program_parameter(&self, program: u32, pname: u32) -> canvas_webgl::prelude::WebGLResult {
+        use canvas_webgl::prelude::WebGLResult;
+        let cached = match pname {
+            gl_bindings::LINK_STATUS => Some(WebGLResult::Boolean(
+                self.with_program(program, |info| info.link_status),
+            )),
+            gl_bindings::ACTIVE_UNIFORMS => Some(WebGLResult::I32(
+                self.with_program(program, |info| info.uniforms.len() as i32),
+            )),
+            gl_bindings::ACTIVE_ATTRIBUTES => Some(WebGLResult::I32(
+                self.with_program(program, |info| info.attributes.len() as i32),
+            )),
+            _ => None,
+        };
+        cached.unwrap_or_else(|| {
+            self.sync(|state| {
+                canvas_webgl::webgl::canvas_native_webgl_get_program_parameter(
+                    program, pname, state,
+                )
+            })
+        })
+    }
+
+    fn uniform(&self, program: u32, location: i32) -> canvas_webgl::prelude::WebGLResult {
+        let uniform_type =
+            self.with_program(program, |info| info.location_types.get(&location).copied());
+        self.sync(|state| match uniform_type {
+            Some(uniform_type) => canvas_webgl::webgl::canvas_native_webgl_get_uniform_value(
+                program,
+                location,
+                uniform_type,
+                state,
+            ),
+            None => canvas_webgl::webgl::canvas_native_webgl_get_uniform(program, location, state),
+        })
+    }
+
     const UNPACK_FLIP_Y: u8 = 1;
     const UNPACK_PREMULTIPLY_ALPHA: u8 = 2;
     const WEBGL2: u8 = 4;
@@ -3220,6 +3358,7 @@ pub extern "C" fn canvas_native_webgl_delete_framebuffer(
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_delete_program(program: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
+    state.forget_program(program);
     state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_delete_program(program, state))
 }
 
@@ -3413,12 +3552,9 @@ pub extern "C" fn canvas_native_webgl_get_active_attrib(
     state: *mut WebGLState,
 ) -> *mut WebGLActiveInfo {
     let state = unsafe { &*state };
-    state.sync(|state| {
-        let info =
-            canvas_webgl::webgl::canvas_native_webgl_get_active_attrib(program, index, state);
-
-        Box::into_raw(Box::new(WebGLActiveInfo(info)))
-    })
+    Box::into_raw(Box::new(WebGLActiveInfo(
+        state.active_info(program, index, false),
+    )))
 }
 
 #[no_mangle]
@@ -3428,12 +3564,9 @@ pub extern "C" fn canvas_native_webgl_get_active_uniform(
     state: *mut WebGLState,
 ) -> *mut WebGLActiveInfo {
     let state = unsafe { &*state };
-    state.sync(|state| {
-        let info =
-            canvas_webgl::webgl::canvas_native_webgl_get_active_uniform(program, index, state);
-
-        Box::into_raw(Box::new(WebGLActiveInfo(info)))
-    })
+    Box::into_raw(Box::new(WebGLActiveInfo(
+        state.active_info(program, index, true),
+    )))
 }
 
 #[no_mangle]
@@ -3459,9 +3592,7 @@ pub extern "C" fn canvas_native_webgl_get_attrib_location(
     let name = unsafe { CStr::from_ptr(name) };
     let name = name.to_string_lossy();
     let state = unsafe { &*state };
-    state.sync(|state| {
-        canvas_webgl::webgl::canvas_native_webgl_get_attrib_location(program, name.as_ref(), state)
-    })
+    state.attrib_location(program, name.as_ref())
 }
 
 #[no_mangle]
@@ -3586,11 +3717,9 @@ pub extern "C" fn canvas_native_webgl_get_program_parameter(
     state: *mut WebGLState,
 ) -> *mut WebGLResult {
     let state = unsafe { &*state };
-    state.sync(|state| {
-        Box::into_raw(Box::new(WebGLResult(
-            canvas_webgl::webgl::canvas_native_webgl_get_program_parameter(program, pname, state),
-        )))
-    })
+    Box::into_raw(Box::new(WebGLResult(
+        state.program_parameter(program, pname),
+    )))
 }
 
 #[no_mangle]
@@ -3712,9 +3841,7 @@ pub extern "C" fn canvas_native_webgl_get_uniform_location(
     let name = unsafe { CStr::from_ptr(name) };
     let name = name.to_string_lossy();
     let state = unsafe { &*state };
-    state.sync(|state| {
-        canvas_webgl::webgl::canvas_native_webgl_get_uniform_location(program, name.as_ref(), state)
-    })
+    state.uniform_location(program, name.as_ref())
 }
 
 #[no_mangle]
@@ -3724,11 +3851,7 @@ pub extern "C" fn canvas_native_webgl_get_uniform(
     state: *mut WebGLState,
 ) -> *mut WebGLResult {
     let state = unsafe { &*state };
-    state.sync(|state| {
-        Box::into_raw(Box::new(WebGLResult(
-            canvas_webgl::webgl::canvas_native_webgl_get_uniform(program, location, state),
-        )))
-    })
+    Box::into_raw(Box::new(WebGLResult(state.uniform(program, location))))
 }
 
 #[no_mangle]
@@ -3835,6 +3958,7 @@ pub extern "C" fn canvas_native_webgl_line_width(width: f32, state: *mut WebGLSt
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_link_program(program: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
+    state.forget_program(program);
     state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_link_program(program, state))
 }
 

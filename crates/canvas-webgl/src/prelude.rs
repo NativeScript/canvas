@@ -135,8 +135,6 @@ pub(crate) struct WebGLStateInner {
     gpu_safe: bool,
     // Per-program cached active uniform block counts
     program_active_uniform_blocks: HashMap<u32, i32>,
-    // Per-program uniform location -> type, for getUniform
-    program_uniform_types: HashMap<u32, HashMap<i32, u32>>,
 }
 
 #[cfg(target_os = "android")]
@@ -374,7 +372,6 @@ impl WebGLState {
                 max_fragment_uniform_blocks: 0,
                 gpu_safe: false,
                 program_active_uniform_blocks: HashMap::new(),
-                program_uniform_types: HashMap::new(),
             })),
         };
 
@@ -442,7 +439,6 @@ impl WebGLState {
                 max_fragment_uniform_blocks: 0,
                 gpu_safe: false,
                 program_active_uniform_blocks: HashMap::new(),
-                program_uniform_types: HashMap::new(),
             })),
         };
 
@@ -843,28 +839,6 @@ impl WebGLState {
             .remove(&program);
     }
 
-    /// The type of the uniform at `location`, from the program's cached table; `None` when the
-    /// program has no table yet.
-    pub fn cached_uniform_type(&self, program: u32, location: i32) -> Option<Option<u32>> {
-        self.state
-            .borrow()
-            .program_uniform_types
-            .get(&program)
-            .map(|types| types.get(&location).copied())
-    }
-
-    pub fn cache_uniform_types(&self, program: u32, types: HashMap<i32, u32>) {
-        self.state
-            .borrow_mut()
-            .program_uniform_types
-            .insert(program, types);
-    }
-
-    /// Drops the program's uniform type table, after it is linked again or deleted.
-    pub fn forget_uniform_types(&self, program: u32) {
-        self.state.borrow_mut().program_uniform_types.remove(&program);
-    }
-
     /// Remove the current context if it's the stored context. Returns true if it was removed.
     pub fn remove_if_current(&mut self) -> bool {
         // Delegate to the GLContext's portable helper which returns a bool consistently
@@ -872,7 +846,7 @@ impl WebGLState {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct WebGLActiveInfo {
     name: String,
     size: i32,

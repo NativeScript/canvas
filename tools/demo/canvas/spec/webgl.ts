@@ -913,6 +913,56 @@ void main() { gl_Position = vec4(aPos * uScale[0] * uScale[1] * uScale[2] + uOff
 			equal(gl.getError(), gl.NO_ERROR);
 		});
 
+		test('program queries follow a relink', () => {
+			const { gl } = makeGL(2);
+			const vs = (extra: string) => `#version 300 es\nin vec2 aPos;\nin vec4 aColor;\n${extra}\nout vec4 vColor;\nvoid main() { vColor = aColor; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+			const fs = `#version 300 es\nprecision mediump float;\nin vec4 vColor;\nuniform vec4 uTint;\nout vec4 fragColor;\nvoid main() { fragColor = vColor * uTint; }`;
+			const program = gl.createProgram();
+			const vertex = gl.createShader(gl.VERTEX_SHADER);
+			gl.shaderSource(vertex, vs(''));
+			gl.compileShader(vertex);
+			const fragment = gl.createShader(gl.FRAGMENT_SHADER);
+			gl.shaderSource(fragment, fs);
+			gl.compileShader(fragment);
+			gl.attachShader(program, vertex);
+			gl.attachShader(program, fragment);
+			gl.linkProgram(program);
+			equal(gl.getProgramParameter(program, gl.ACTIVE_ATTRIBUTES), 2, 'ACTIVE_ATTRIBUTES');
+			gl.bindAttribLocation(program, 5, 'aColor');
+			gl.linkProgram(program);
+			equal(gl.getAttribLocation(program, 'aColor'), 5, 'bindAttribLocation takes effect at the relink');
+
+			gl.shaderSource(vertex, vs('uniform float uScale[4];').replace('vec4(aPos, 0.0, 1.0)', 'vec4(aPos * (uScale[0] + uScale[3]), 0.0, 1.0)'));
+			gl.compileShader(vertex);
+			gl.linkProgram(program);
+			equal(gl.getProgramParameter(program, gl.LINK_STATUS), true, 'LINK_STATUS');
+			const names = Array.from({ length: gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS) }, (_, i) => gl.getActiveUniform(program, i).name).sort();
+			equal(names.join(','), 'uScale[0],uTint', 'active uniforms after the relink');
+			ok(gl.getUniformLocation(program, 'uScale'), 'uScale');
+			ok(gl.getUniformLocation(program, 'uScale[3]'), 'uScale[3]');
+			equal(gl.getUniformLocation(program, 'uScale[4]'), null, 'past the end of the array');
+			equal(gl.getUniformLocation(program, 'nope'), null, 'an unknown name');
+			equal(gl.getAttribLocation(program, 'nope'), -1, 'an unknown attribute');
+			gl.useProgram(program);
+			gl.uniform1fv(gl.getUniformLocation(program, 'uScale'), [1, 2, 3, 4]);
+			equal(gl.getUniform(program, gl.getUniformLocation(program, 'uScale[3]')), 4, 'uScale[3] reads back');
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
+		test('program queries on a program that is not linked', () => {
+			const { gl } = makeGL(2);
+			const program = gl.createProgram();
+			equal(gl.getProgramParameter(program, gl.LINK_STATUS), false, 'LINK_STATUS');
+			equal(gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS), 0, 'ACTIVE_UNIFORMS');
+			gl.getError();
+			equal(gl.getUniformLocation(program, 'uTint'), null, 'getUniformLocation');
+			equal(gl.getError(), gl.INVALID_OPERATION, 'getUniformLocation raises INVALID_OPERATION');
+			const linked = buildProgram(gl);
+			ok(gl.getUniformLocation(linked, 'uColor'), 'a linked program in the same context');
+			gl.deleteProgram(linked);
+			equal(gl.isProgram(linked), false, 'deleted');
+		});
+
 		test('the read and draw framebuffer bindings are separate', () => {
 			const { gl } = makeGL(2);
 			const read = gl.createFramebuffer();

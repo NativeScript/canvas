@@ -254,6 +254,12 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 	}
 
 	getBufferSubData(target: number, srcByteOffset: number, dstData: ArrayBuffer, dstOffset: number = 0, length: number = 0): void {
+		if (NAPI_HOST) {
+			// The Node-API binding takes dstOffset and length in bytes.
+			const size = (dstData as any).BYTES_PER_ELEMENT ?? 1;
+			this.native.getBufferSubData(target, srcByteOffset, dstData, dstOffset * size, length * size);
+			return;
+		}
 		this.native.getBufferSubData(target, srcByteOffset, dstData, dstOffset, length);
 	}
 

@@ -136,6 +136,54 @@ unsafe fn copy_bound(width: i32, height: i32, upload: Upload) {
     gl_bindings::CopyTexSubImage2D(upload.target, upload.level, upload.x, upload.y, 0, 0, width, height);
 }
 
+/// A canvas that could not share a texture: its pixels, unpremultiplied, top row first.
+#[cfg(any(target_os = "linux", target_os = "android", all(target_os = "windows", feature = "d3d")))]
+struct Pixels(Vec<u8>, i32, i32);
+
+#[cfg(any(target_os = "linux", target_os = "android", all(target_os = "windows", feature = "d3d")))]
+impl Pixels {
+    fn read(context: &mut canvas_2d::context::Context) -> Self {
+        let (width, height) = context.dimensions();
+        let (width, height) = (width as i32, height as i32);
+        let mut pixels = vec![0u8; (width.max(0) * height.max(0) * 4) as usize];
+        context.get_pixels_format(&mut pixels, (0, 0), (width, height), canvas_2d::context::ColorType::RGBA8888);
+        Self(pixels, width, height)
+    }
+
+    fn upload(self, state: &mut canvas_webgl::prelude::WebGLState, upload: Upload) {
+        let Self(mut pixels, width, height) = self;
+        if state.get_unpack_premultiply_alpha() {
+            premultiply_in_place(&mut pixels);
+        }
+        match upload.allocate {
+            Some(internal) => canvas_webgl::webgl::canvas_native_webgl_tex_image2d(
+                upload.target as i32,
+                upload.level,
+                internal,
+                width,
+                height,
+                0,
+                upload.format as i32,
+                upload.type_ as i32,
+                &pixels,
+                state,
+            ),
+            None => canvas_webgl::webgl::canvas_native_webgl_tex_sub_image2d(
+                upload.target,
+                upload.level,
+                upload.x,
+                upload.y,
+                width,
+                height,
+                upload.format,
+                upload.type_ as i32,
+                &pixels,
+                state,
+            ),
+        }
+    }
+}
+
 /// Linux/Android: the canvas draws into a texture of its GL context, which this context reads
 /// through an EGLImage; EGL fences order the two.
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -149,8 +197,7 @@ mod platform {
 
     enum Source {
         Shared(GlShare),
-        /// The canvas could not share a texture: its pixels, unpremultiplied, top row first.
-        Pixels(Vec<u8>, i32, i32),
+        Pixels(Pixels),
     }
 
     pub(super) fn copy(canvas: &mut CanvasRenderingContext2D, state: &WebGLState, flip_y: bool, premultiply: bool, upload: Upload) -> bool {
@@ -162,13 +209,7 @@ mod platform {
         canvas.post_to_pixels_source(move |context| {
             let source = match context.share_gl(flip_y, premultiply) {
                 Some(share) => Source::Shared(share),
-                None => {
-                    let (width, height) = context.dimensions();
-                    let (width, height) = (width as i32, height as i32);
-                    let mut pixels = vec![0u8; (width.max(0) * height.max(0) * 4) as usize];
-                    context.get_pixels_format(&mut pixels, (0, 0), (width, height), canvas_2d::context::ColorType::RGBA8888);
-                    Source::Pixels(pixels, width, height)
-                }
+                None => Source::Pixels(Pixels::read(context)),
             };
             let _ = tx.send(source);
         });
@@ -180,37 +221,7 @@ mod platform {
             state.make_current();
             match source {
                 Source::Shared(share) => unsafe { sources.copy(share, upload) },
-                Source::Pixels(mut pixels, width, height) => {
-                    if state.get_unpack_premultiply_alpha() {
-                        premultiply_in_place(&mut pixels);
-                    }
-                    match upload.allocate {
-                        Some(internal) => canvas_webgl::webgl::canvas_native_webgl_tex_image2d(
-                            upload.target as i32,
-                            upload.level,
-                            internal,
-                            width,
-                            height,
-                            0,
-                            upload.format as i32,
-                            upload.type_ as i32,
-                            &pixels,
-                            state,
-                        ),
-                        None => canvas_webgl::webgl::canvas_native_webgl_tex_sub_image2d(
-                            upload.target,
-                            upload.level,
-                            upload.x,
-                            upload.y,
-                            width,
-                            height,
-                            upload.format,
-                            upload.type_ as i32,
-                            &pixels,
-                            state,
-                        ),
-                    }
-                }
+                Source::Pixels(pixels) => pixels.upload(state, upload),
             }
         });
         true
@@ -284,6 +295,224 @@ mod platform {
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
+pub(crate) use platform::Sources;
+
+/// Windows: the canvas (D3D12) draws into a shared texture that ANGLE's D3D11 device opens and
+/// this context reads through an EGLImage; shared fences order the two devices.
+#[cfg(all(target_os = "windows", feature = "d3d"))]
+mod platform {
+    use super::*;
+    use canvas_2d::context::d3d_share::{D3DShare, D3DShareHandles};
+    use canvas_core::gpu::gl::D3D11TextureImage;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, OnceLock};
+    use windows::core::Interface;
+    use windows::Win32::Graphics::Direct3D11::{ID3D11Device1, ID3D11Device5, ID3D11DeviceContext4, ID3D11Fence, ID3D11Texture2D};
+    use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+
+    pub(super) const SUPPORTED: bool = true;
+
+    /// Cleared once ANGLE cannot use a canvas's texture: later uploads read back.
+    static WORKS: AtomicBool = AtomicBool::new(true);
+
+    struct Angle {
+        device1: ID3D11Device1,
+        device5: ID3D11Device5,
+        context: ID3D11DeviceContext4,
+        luid: u64,
+    }
+
+    // D3D11 devices are free-threaded; ANGLE's immediate context is multithread protected.
+    unsafe impl Send for Angle {}
+    unsafe impl Sync for Angle {}
+
+    fn angle() -> Option<&'static Angle> {
+        static ANGLE: OnceLock<Option<Angle>> = OnceLock::new();
+        ANGLE
+            .get_or_init(|| unsafe {
+                let device = canvas_core::gpu::gl::angle_d3d11_device()?;
+                let adapter = device.cast::<IDXGIDevice>().ok()?.GetAdapter().ok()?;
+                let luid = adapter.GetDesc().ok()?.AdapterLuid;
+                Some(Angle {
+                    device1: device.cast().ok()?,
+                    device5: device.cast().ok()?,
+                    context: device.GetImmediateContext().ok()?.cast().ok()?,
+                    luid: luid.LowPart as u64 | ((luid.HighPart as u32 as u64) << 32),
+                })
+            })
+            .as_ref()
+    }
+
+    enum Source {
+        Shared(D3DShare),
+        Pixels(Pixels),
+    }
+
+    pub(super) fn copy(canvas: &mut CanvasRenderingContext2D, state: &WebGLState, flip_y: bool, premultiply: bool, upload: Upload) -> bool {
+        if !WORKS.load(Ordering::Relaxed) {
+            return false;
+        }
+        // A threaded canvas's stand-in reports CPU; its real context answers on its thread.
+        if !canvas.is_threaded() && canvas.engine() != crate::c2d::Engine::D3D {
+            return false;
+        }
+        let Some(luid) = angle().map(|angle| angle.luid) else {
+            return false;
+        };
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        canvas.post_to_pixels_source(move |context| {
+            let source = match context.share_d3d(flip_y, premultiply, luid) {
+                Some(share) => Source::Shared(share),
+                None => Source::Pixels(Pixels::read(context)),
+            };
+            let _ = tx.send(source);
+        });
+        state.post_with_canvas_sources(move |state, sources| {
+            // Disconnected: the canvas went before its thread got to it.
+            let Ok(source) = rx.recv() else {
+                return;
+            };
+            state.make_current();
+            match source {
+                Source::Shared(share) => {
+                    if !unsafe { sources.copy(share, upload) } {
+                        log::warn!("canvas: ANGLE could not read a 2D canvas's texture; uploads read back instead");
+                        WORKS.store(false, Ordering::Relaxed);
+                    }
+                }
+                Source::Pixels(pixels) => pixels.upload(state, upload),
+            }
+        });
+        true
+    }
+
+    struct Alias {
+        id: u64,
+        handles: Arc<D3DShareHandles>,
+        written: ID3D11Fence,
+        read: ID3D11Fence,
+        _texture: ID3D11Texture2D,
+        _image: D3D11TextureImage,
+        texture: u32,
+        framebuffer: u32,
+    }
+
+    // Only touched on the context's thread.
+    unsafe impl Send for Alias {}
+
+    impl Alias {
+        /// The context current.
+        unsafe fn open(angle: &Angle, share: &D3DShare, upload: Upload) -> Option<Self> {
+            let handles = &share.handles;
+            let texture: ID3D11Texture2D = angle.device1.OpenSharedResource1(handles.texture.0).ok()?;
+            let fence = |handle: &canvas_2d::context::d3d_share::SharedHandle| -> Option<ID3D11Fence> {
+                let mut fence = None;
+                angle.device5.OpenSharedFence(handle.0, &mut fence).ok()?;
+                fence
+            };
+            let written = fence(&handles.written)?;
+            let read = fence(&handles.read)?;
+            let image = D3D11TextureImage::new(&texture)?;
+            // WebGL contexts expose no GL extension until it is requested.
+            if !canvas_webgl::angle::enable_gl_extension("GL_OES_EGL_image") {
+                return None;
+            }
+            let mut gl_texture = 0;
+            gl_bindings::GenTextures(1, &mut gl_texture);
+            if !image.attach(gl_texture) {
+                gl_bindings::DeleteTextures(1, &gl_texture);
+                return None;
+            }
+            let mut framebuffer = 0;
+            gl_bindings::GenFramebuffers(1, &mut framebuffer);
+            let mut complete = false;
+            with_read_framebuffer(framebuffer, upload, || {
+                gl_bindings::FramebufferTexture2D(read_target(upload), gl_bindings::COLOR_ATTACHMENT0, gl_bindings::TEXTURE_2D, gl_texture, 0);
+                complete = gl_bindings::CheckFramebufferStatus(read_target(upload)) == gl_bindings::FRAMEBUFFER_COMPLETE;
+            });
+            if !complete {
+                gl_bindings::DeleteFramebuffers(1, &framebuffer);
+                gl_bindings::DeleteTextures(1, &gl_texture);
+                return None;
+            }
+            Some(Self {
+                id: share.id,
+                handles: Arc::clone(handles),
+                written,
+                read,
+                _texture: texture,
+                _image: image,
+                texture: gl_texture,
+                framebuffer,
+            })
+        }
+
+        /// The context current.
+        unsafe fn delete(self) {
+            gl_bindings::DeleteFramebuffers(1, &self.framebuffer);
+            gl_bindings::DeleteTextures(1, &self.texture);
+        }
+    }
+
+    /// Its GL objects go with the context.
+    #[derive(Default)]
+    pub(crate) struct Sources {
+        aliases: Vec<Alias>,
+    }
+
+    impl std::fmt::Debug for Sources {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("Sources").field("aliases", &self.aliases.len()).finish()
+        }
+    }
+
+    impl Sources {
+        /// The context current. `false`: the texture could not be used, nothing was copied.
+        pub(super) unsafe fn copy(&mut self, share: D3DShare, upload: Upload) -> bool {
+            let Some(angle) = angle() else {
+                return false;
+            };
+            // Textures only this context still holds: their canvas let go of them.
+            let mut i = 0;
+            while i < self.aliases.len() {
+                let alias = &self.aliases[i];
+                if alias.id != share.id && Arc::strong_count(&alias.handles) == 1 {
+                    self.aliases.swap_remove(i).delete();
+                } else {
+                    i += 1;
+                }
+            }
+            let index = match self.aliases.iter().position(|alias| alias.id == share.id) {
+                Some(index) => index,
+                None => {
+                    let Some(alias) = Alias::open(angle, &share, upload) else {
+                        return false;
+                    };
+                    self.aliases.push(alias);
+                    self.aliases.len() - 1
+                }
+            };
+            let alias = &self.aliases[index];
+            // A wait flushes the context: skipped once the canvas's GPU work is done.
+            if alias.written.GetCompletedValue() < share.written_value
+                && angle.context.Wait(&alias.written, share.written_value).is_err()
+            {
+                return false;
+            }
+            copy_from_framebuffer(alias.framebuffer, share.width, share.height, upload);
+            // ANGLE has issued the copy to its immediate context, so the signal goes after it.
+            // Flushed now, so the canvas need not wait for this context's next flush to draw
+            // into the texture again.
+            if angle.context.Signal(&alias.read, share.read_value).is_ok() {
+                share.done();
+            }
+            gl_bindings::Flush();
+            true
+        }
+    }
+}
+
+#[cfg(all(target_os = "windows", feature = "d3d"))]
 pub(crate) use platform::Sources;
 
 /// iOS/tvOS: the canvas (Metal) is blitted into an IOSurface-backed pixel buffer on its own
@@ -639,6 +868,7 @@ mod platform {
 #[cfg(not(any(
     target_os = "linux",
     target_os = "android",
+    all(target_os = "windows", feature = "d3d"),
     all(feature = "gl", feature = "metal", any(target_os = "ios", target_os = "tvos"), not(target_abi = "macabi"))
 )))]
 mod platform {

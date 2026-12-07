@@ -447,9 +447,6 @@ pub struct GlFence {
 unsafe impl Send for GlFence {}
 
 #[cfg(target_os = "linux")]
-type ImageTargetTexture2D = unsafe extern "system" fn(u32, *mut c_void);
-
-#[cfg(target_os = "linux")]
 impl SharedImage {
     /// From a `TEXTURE_2D` of the current context.
     pub fn new(texture: u32) -> Option<Self> {
@@ -476,21 +473,73 @@ impl SharedImage {
     /// Makes `texture` of the current context an alias of the image. The active unit's
     /// `TEXTURE_2D` binding is kept.
     pub fn attach(&self, texture: u32) -> bool {
-        static TARGET: OnceLock<Option<ImageTargetTexture2D>> = OnceLock::new();
-        let Some(target) = *TARGET.get_or_init(|| {
-            let f = get_proc_address("glEGLImageTargetTexture2DOES");
-            (!f.is_null()).then(|| unsafe { std::mem::transmute::<*const c_void, ImageTargetTexture2D>(f) })
-        }) else {
-            return false;
-        };
-        unsafe {
-            let mut bound = 0;
-            gl_bindings::GetIntegerv(gl_bindings::TEXTURE_BINDING_2D, &mut bound);
-            gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, texture);
-            target(gl_bindings::TEXTURE_2D, self.image.as_ptr());
-            gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, bound as u32);
+        attach_image(self.image, texture)
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+type ImageTargetTexture2D = unsafe extern "system" fn(u32, *mut c_void);
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn attach_image(image: egl::Image, texture: u32) -> bool {
+    static TARGET: OnceLock<Option<ImageTargetTexture2D>> = OnceLock::new();
+    let Some(target) = *TARGET.get_or_init(|| {
+        let f = get_proc_address("glEGLImageTargetTexture2DOES");
+        (!f.is_null()).then(|| unsafe { std::mem::transmute::<*const c_void, ImageTargetTexture2D>(f) })
+    }) else {
+        return false;
+    };
+    unsafe {
+        let mut bound = 0;
+        gl_bindings::GetIntegerv(gl_bindings::TEXTURE_BINDING_2D, &mut bound);
+        gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, texture);
+        target(gl_bindings::TEXTURE_2D, image.as_ptr());
+        gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, bound as u32);
+    }
+    true
+}
+
+/// A texture on ANGLE's D3D11 device as an EGLImage, which a texture of any context on the
+/// display can alias.
+#[cfg(target_os = "windows")]
+pub struct D3D11TextureImage {
+    image: egl::Image,
+}
+
+#[cfg(target_os = "windows")]
+unsafe impl Send for D3D11TextureImage {}
+
+#[cfg(target_os = "windows")]
+impl D3D11TextureImage {
+    pub fn new(texture: &windows::Win32::Graphics::Direct3D11::ID3D11Texture2D) -> Option<Self> {
+        // EGL_ANGLE_image_d3d11_texture
+        const EGL_D3D11_TEXTURE_ANGLE: egl::Enum = 0x3484;
+        let egl = shared()?;
+        if !egl.has_extension("EGL_ANGLE_image_d3d11_texture") {
+            return None;
         }
-        true
+        let buffer = unsafe { egl::ClientBuffer::from_ptr(windows::core::Interface::as_raw(texture)) };
+        let no_context = unsafe { egl::Context::from_ptr(egl::NO_CONTEXT) };
+        let image = egl
+            .instance
+            .create_image(egl.display, no_context, EGL_D3D11_TEXTURE_ANGLE, buffer, &[egl::ATTRIB_NONE])
+            .ok()?;
+        Some(Self { image })
+    }
+
+    /// Makes `texture` of the current context an alias of the image. The active unit's
+    /// `TEXTURE_2D` binding is kept.
+    pub fn attach(&self, texture: u32) -> bool {
+        attach_image(self.image, texture)
+    }
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for D3D11TextureImage {
+    fn drop(&mut self) {
+        if let Some(egl) = shared() {
+            let _ = egl.instance.destroy_image(egl.display, self.image);
+        }
     }
 }
 

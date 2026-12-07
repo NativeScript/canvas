@@ -68,6 +68,8 @@ pub mod surface_vulkan;
 pub mod surface_metal;
 #[cfg(all(feature = "d3d", target_os = "windows"))]
 pub mod surface_d3d;
+#[cfg(all(feature = "d3d", target_os = "windows"))]
+pub mod d3d_share;
 
 #[derive(Clone)]
 pub struct State {

@@ -87,7 +87,7 @@ const GR_GL_RGB8: u32 = 0x8051;
 
 /// Divides each colour by its alpha. Drawn with `BlendMode::Src` into an 8-bit target, Skia
 /// writes what the filter returns, so the texture holds straight alpha.
-#[cfg(all(feature = "gl", any(target_os = "linux", target_os = "android")))]
+#[cfg(any(all(feature = "gl", any(target_os = "linux", target_os = "android")), all(feature = "d3d", target_os = "windows")))]
 pub(crate) fn unpremultiply() -> Option<skia_safe::ColorFilter> {
     thread_local! {
         static FILTER: Option<skia_safe::ColorFilter> =

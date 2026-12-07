@@ -767,6 +767,44 @@ function registerCommon(version: 1 | 2) {
 			arrayEqual(texel(gl, texture, 2, 0), BLUE, 'right');
 		});
 
+		/** Fills and deletes a few `size` x `size` textures so the next allocation may reuse their memory. */
+		function dirty(gl: any, size: number) {
+			const white = new Uint8Array(size * size * 4).fill(255);
+			for (let i = 0; i < 4; i++) {
+				const texture = texture2D(gl);
+				gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, white);
+				gl.finish();
+				gl.deleteTexture(texture);
+			}
+		}
+
+		test('pixelStorei sets the pack and unpack alignment', () => {
+			const { gl } = makeGL(version);
+			gl.pixelStorei(gl.UNPACK_ALIGNMENT, 8);
+			gl.pixelStorei(gl.PACK_ALIGNMENT, 2);
+			equal(gl.getError(), gl.NO_ERROR);
+			equal(gl.getParameter(gl.UNPACK_ALIGNMENT), 8, 'UNPACK_ALIGNMENT');
+			equal(gl.getParameter(gl.PACK_ALIGNMENT), 2, 'PACK_ALIGNMENT');
+		});
+
+		test('texImage2D with no data starts transparent black', () => {
+			const { gl } = makeGL(version);
+			dirty(gl, 64);
+			const framebuffer = gl.createFramebuffer();
+			gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+			gl.clearColor(1, 0, 0, 1);
+			gl.enable(gl.SCISSOR_TEST);
+			const texture = texture2D(gl);
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 64, 64, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+			equal(gl.getError(), gl.NO_ERROR);
+			arrayEqual(Array.from(gl.getParameter(gl.COLOR_CLEAR_VALUE)), [1, 0, 0, 1], 'clear colour kept');
+			equal(gl.isEnabled(gl.SCISSOR_TEST), true, 'scissor test kept');
+			equal(gl.getParameter(gl.FRAMEBUFFER_BINDING), framebuffer, 'framebuffer binding kept');
+			gl.disable(gl.SCISSOR_TEST);
+			arrayEqual(texel(gl, texture, 0, 0), [0, 0, 0, 0], 'first texel');
+			arrayEqual(texel(gl, texture, 63, 63), [0, 0, 0, 0], 'last texel');
+		});
+
 		if (version === 2) {
 			test('texImage2D uploads ImageData as it was at the call', () => {
 				const { gl } = makeGL(version);
@@ -777,6 +815,29 @@ function registerCommon(version: 1 | 2) {
 				equal(gl.getError(), gl.NO_ERROR);
 				arrayEqual(texel(gl, texture, 0, 0), RED, 'left');
 				arrayEqual(texel(gl, texture, 3, 1), BLUE, 'right');
+			});
+
+			test('texImage2D with no data starts zeroed in a format it uploads zeros for', () => {
+				const { gl } = makeGL(version);
+				dirty(gl, 64);
+				const texture = texture2D(gl);
+				gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, 64, 64, 0, gl.RGB, gl.UNSIGNED_BYTE, null);
+				equal(gl.getError(), gl.NO_ERROR);
+				arrayEqual(texel(gl, texture, 0, 0), [0, 0, 0, 255], 'first texel');
+				arrayEqual(texel(gl, texture, 63, 63), [0, 0, 0, 255], 'last texel');
+			});
+
+			test('texImage3D with no data starts transparent black', () => {
+				const { gl } = makeGL(version);
+				dirty(gl, 64);
+				const texture = gl.createTexture();
+				gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+				gl.pixelStorei(gl.UNPACK_ALIGNMENT, 8);
+				gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 64, 64, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+				equal(gl.getError(), gl.NO_ERROR);
+				equal(gl.getParameter(gl.UNPACK_ALIGNMENT), 8, 'unpack alignment kept');
+				arrayEqual(texel(gl, texture, 0, 0, 0), [0, 0, 0, 0], 'layer 0');
+				arrayEqual(texel(gl, texture, 63, 63, 1), [0, 0, 0, 0], 'layer 1');
 			});
 
 			test('texImage3D and texSubImage3D upload an ImageBitmap into a layer', async () => {

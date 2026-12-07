@@ -1319,6 +1319,21 @@ pub fn canvas_native_webgl2_tex_image3d_none(
 ) {
     state.make_current();
     unsafe {
+        if offset == 0 {
+            crate::webgl::tex_image_zeroed(
+                state,
+                target,
+                level,
+                internalformat,
+                width,
+                height,
+                Some(depth),
+                border,
+                format,
+                type_,
+            );
+            return;
+        }
         gl_bindings::TexImage3D(
             target,
             level,

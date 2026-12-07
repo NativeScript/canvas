@@ -2671,18 +2671,194 @@ pub fn canvas_native_webgl_tex_image2d_none(
     }
     state.make_current();
     unsafe {
-        gl_bindings::TexImage2D(
+        tex_image_zeroed(
+            state,
             target as u32,
             level,
             internalformat,
             width,
             height,
+            None,
             border,
             format as u32,
             image_type as u32,
-            std::ptr::null(),
         );
     }
+}
+
+/// `TexImage2D`, or `TexImage3D` with `depth`, with no data. WebGL textures start zeroed where
+/// GL leaves them undefined.
+pub(crate) unsafe fn tex_image_zeroed(
+    state: &WebGLState,
+    target: u32,
+    level: i32,
+    internalformat: i32,
+    width: i32,
+    height: i32,
+    depth: Option<i32>,
+    border: i32,
+    format: u32,
+    type_: u32,
+) {
+    let allocate = |pixels: *const c_void| match depth {
+        Some(depth) => gl_bindings::TexImage3D(
+            target,
+            level,
+            internalformat,
+            width,
+            height,
+            depth,
+            border,
+            format,
+            type_,
+            pixels,
+        ),
+        None => gl_bindings::TexImage2D(
+            target,
+            level,
+            internalformat,
+            width,
+            height,
+            border,
+            format,
+            type_,
+            pixels,
+        ),
+    };
+    let webgl2 = state.get_webgl_version() == WebGLVersion::V2;
+
+    // ANGLE (Windows) initializes resources itself.
+    if cfg!(target_os = "windows") || width <= 0 || height <= 0 || depth.is_some_and(|d| d <= 0) {
+        return allocate(std::ptr::null());
+    }
+    if webgl2 {
+        let mut unpack = 0;
+        gl_bindings::GetIntegerv(gl_bindings::PIXEL_UNPACK_BUFFER_BINDING, &mut unpack);
+        if unpack != 0 {
+            return allocate(std::ptr::null());
+        }
+    }
+
+    let face = (gl_bindings::TEXTURE_CUBE_MAP_POSITIVE_X..=gl_bindings::TEXTURE_CUBE_MAP_NEGATIVE_Z)
+        .contains(&target);
+    let clearable = depth.is_none()
+        && (target == gl_bindings::TEXTURE_2D || face)
+        && (webgl2 || level == 0)
+        && format == gl_bindings::RGBA
+        && type_ == gl_bindings::UNSIGNED_BYTE
+        && (internalformat == gl_bindings::RGBA as i32 || internalformat == gl_bindings::RGBA8 as i32);
+    if clearable {
+        allocate(std::ptr::null());
+        let error = gl_bindings::GetError();
+        if error != gl_bindings::NO_ERROR {
+            state.set_webgl_error(error);
+            return;
+        }
+        if clear_color_level(target, level, face, webgl2) {
+            return;
+        }
+    }
+
+    let bytes = match type_ {
+        gl_bindings::FLOAT_32_UNSIGNED_INT_24_8_REV => 8,
+        _ => bytes_per_pixel(type_, format) as usize,
+    };
+    let size = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(depth.unwrap_or(1) as usize))
+        .and_then(|n| n.checked_mul(bytes));
+    let Some(size) = size.filter(|size| *size > 0) else {
+        return allocate(std::ptr::null());
+    };
+    let zeros = vec![0u8; size];
+
+    let mut alignment = 0;
+    gl_bindings::GetIntegerv(gl_bindings::UNPACK_ALIGNMENT, &mut alignment);
+    gl_bindings::PixelStorei(gl_bindings::UNPACK_ALIGNMENT, 1);
+    const LAYOUT: [u32; 5] = [
+        gl_bindings::UNPACK_ROW_LENGTH,
+        gl_bindings::UNPACK_IMAGE_HEIGHT,
+        gl_bindings::UNPACK_SKIP_PIXELS,
+        gl_bindings::UNPACK_SKIP_ROWS,
+        gl_bindings::UNPACK_SKIP_IMAGES,
+    ];
+    let mut layout = [0; 5];
+    if webgl2 {
+        for (pname, value) in LAYOUT.iter().zip(layout.iter_mut()) {
+            gl_bindings::GetIntegerv(*pname, value);
+            gl_bindings::PixelStorei(*pname, 0);
+        }
+    }
+
+    allocate(zeros.as_ptr() as *const c_void);
+
+    gl_bindings::PixelStorei(gl_bindings::UNPACK_ALIGNMENT, alignment);
+    if webgl2 {
+        for (pname, value) in LAYOUT.iter().zip(layout.iter()) {
+            gl_bindings::PixelStorei(*pname, *value);
+        }
+    }
+}
+
+/// Clears `level` of the bound texture's `target` to transparent black through a framebuffer.
+/// `false` when the level cannot be a colour attachment.
+unsafe fn clear_color_level(target: u32, level: i32, face: bool, webgl2: bool) -> bool {
+    let (binding, binding_query) = if webgl2 {
+        (gl_bindings::DRAW_FRAMEBUFFER, gl_bindings::DRAW_FRAMEBUFFER_BINDING)
+    } else {
+        (gl_bindings::FRAMEBUFFER, gl_bindings::FRAMEBUFFER_BINDING)
+    };
+    let mut texture = 0;
+    gl_bindings::GetIntegerv(
+        if face {
+            gl_bindings::TEXTURE_BINDING_CUBE_MAP
+        } else {
+            gl_bindings::TEXTURE_BINDING_2D
+        },
+        &mut texture,
+    );
+    let mut previous = 0;
+    gl_bindings::GetIntegerv(binding_query, &mut previous);
+
+    let mut framebuffer = 0;
+    gl_bindings::GenFramebuffers(1, &mut framebuffer);
+    gl_bindings::BindFramebuffer(binding, framebuffer);
+    gl_bindings::FramebufferTexture2D(
+        binding,
+        gl_bindings::COLOR_ATTACHMENT0,
+        target,
+        texture as u32,
+        level,
+    );
+    let complete = gl_bindings::CheckFramebufferStatus(binding) == gl_bindings::FRAMEBUFFER_COMPLETE;
+    if complete {
+        let mut color = [0f32; 4];
+        let mut mask = [0u8; 4];
+        gl_bindings::GetFloatv(gl_bindings::COLOR_CLEAR_VALUE, color.as_mut_ptr());
+        gl_bindings::GetBooleanv(gl_bindings::COLOR_WRITEMASK, mask.as_mut_ptr());
+        let scissor = gl_bindings::IsEnabled(gl_bindings::SCISSOR_TEST) != 0;
+        let discard = webgl2 && gl_bindings::IsEnabled(gl_bindings::RASTERIZER_DISCARD) != 0;
+
+        gl_bindings::ClearColor(0., 0., 0., 0.);
+        gl_bindings::ColorMask(1, 1, 1, 1);
+        gl_bindings::Disable(gl_bindings::SCISSOR_TEST);
+        if discard {
+            gl_bindings::Disable(gl_bindings::RASTERIZER_DISCARD);
+        }
+        gl_bindings::Clear(gl_bindings::COLOR_BUFFER_BIT);
+
+        gl_bindings::ClearColor(color[0], color[1], color[2], color[3]);
+        gl_bindings::ColorMask(mask[0], mask[1], mask[2], mask[3]);
+        if scissor {
+            gl_bindings::Enable(gl_bindings::SCISSOR_TEST);
+        }
+        if discard {
+            gl_bindings::Enable(gl_bindings::RASTERIZER_DISCARD);
+        }
+    }
+    gl_bindings::BindFramebuffer(binding, previous as u32);
+    gl_bindings::DeleteFramebuffers(1, &framebuffer);
+    complete
 }
 
 pub fn canvas_native_webgl_tex_parameterf(target: u32, pname: u32, param: f32, state: &WebGLState) {

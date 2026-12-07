@@ -271,13 +271,23 @@ impl CanvasOffscreenSurface {
     }
 
     /// `threaded: false` is ignored with a view: its callbacks arrive on the UI thread.
-    pub fn create_2d(&self, alpha: bool, font_color: i32, threaded: bool) -> *mut CanvasRenderingContext2D {
+    /// `software` (willReadFrequently) rasterizes on the CPU, unthreaded; a view keeps its GPU engine.
+    pub fn create_2d(&self, alpha: bool, font_color: i32, threaded: bool, software: bool) -> *mut CanvasRenderingContext2D {
         if self.has_context() {
             return std::ptr::null_mut();
         }
         let (width, height) = self.size();
         let (w, h) = (width as f32, height as f32);
         let (density, ppi, direction, color_space) = (self.density, self.ppi, self.direction(), self.color_space);
+
+        if software && !self.has_view() {
+            self.bind(Binding::TwoDDirect, None, alpha);
+            let context = CanvasRenderingContext2D::new(
+                Context::new(w, h, density, alpha, font_color, ppi, direction, color_space),
+                alpha,
+            );
+            return Box::into_raw(Box::new(context));
+        }
 
         #[cfg(any(target_os = "ios", target_os = "tvos", target_os = "visionos"))]
         let metal = self.inner().view.as_ref().and_then(|view| view.metal.clone());
@@ -829,9 +839,10 @@ pub unsafe extern "C" fn canvas_native_offscreen_surface_create_2d(
     alpha: bool,
     font_color: i32,
     threaded: bool,
+    software: bool,
 ) -> *mut CanvasRenderingContext2D {
     match self::surface(surface) {
-        Some(surface) => surface.create_2d(alpha, font_color, threaded),
+        Some(surface) => surface.create_2d(alpha, font_color, threaded, software),
         None => std::ptr::null_mut(),
     }
 }

@@ -88,7 +88,7 @@ const GR_GL_RGB8: u32 = 0x8051;
 /// Divides each colour by its alpha. Drawn with `BlendMode::Src` into an 8-bit target, Skia
 /// writes what the filter returns, so the texture holds straight alpha.
 #[cfg(all(feature = "gl", any(target_os = "linux", target_os = "android")))]
-fn unpremultiply() -> Option<skia_safe::ColorFilter> {
+pub(crate) fn unpremultiply() -> Option<skia_safe::ColorFilter> {
     thread_local! {
         static FILTER: Option<skia_safe::ColorFilter> =
             skia_safe::RuntimeEffect::make_for_color_filter("half4 main(half4 color) { return unpremul(color); }", None)
@@ -254,54 +254,10 @@ impl Context {
             snapshot: None,
             #[cfg(all(feature = "gl", any(target_os = "linux", target_os = "android")))]
             vulkan_interop: Default::default(),
+            #[cfg(all(feature = "gl", any(target_os = "linux", target_os = "android")))]
+            gl_shares: Default::default(),
             surface_state: SurfaceState::None,
         })
-    }
-
-    /// Call after raw GL made behind Skia's back.
-    /// The canvas, top row first (bottom row first with `flip_y`) and premultiplied unless
-    /// `premultiplied` is false, in a new texture another context on this EGL display can read
-    /// once it waits on the share.
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    pub fn share_gl_texture(&mut self, flip_y: bool, premultiplied: bool) -> Option<canvas_core::gpu::gl::SharedTexture> {
-        let unpremultiply = if premultiplied { None } else { Some(unpremultiply()?) };
-        let gl = self.gl_context.as_ref()?;
-        if !gl.make_current() {
-            return None;
-        }
-        self.flush();
-        let (width, height) = (self.surface.width(), self.surface.height());
-        let mut texture = 0;
-        unsafe {
-            let mut bound = 0;
-            gl_bindings::GetIntegerv(gl_bindings::TEXTURE_BINDING_2D, &mut bound);
-            gl_bindings::GenTextures(1, &mut texture);
-            gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, texture);
-            gl_bindings::TexParameteri(gl_bindings::TEXTURE_2D, gl_bindings::TEXTURE_MIN_FILTER, gl_bindings::NEAREST as i32);
-            gl_bindings::TexParameteri(gl_bindings::TEXTURE_2D, gl_bindings::TEXTURE_MAG_FILTER, gl_bindings::NEAREST as i32);
-            gl_bindings::TexImage2D(
-                gl_bindings::TEXTURE_2D,
-                0,
-                // Unsized: valid on GLES 2 as well as 3.
-                gl_bindings::RGBA as i32,
-                width,
-                height,
-                0,
-                gl_bindings::RGBA,
-                gl_bindings::UNSIGNED_BYTE,
-                std::ptr::null(),
-            );
-            gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, bound as u32);
-        }
-        let shared = self
-            .draw_into_gl_texture(texture, width, height, flip_y, unpremultiply)
-            .then(|| canvas_core::gpu::gl::SharedTexture::new(texture))
-            .flatten();
-        unsafe { gl_bindings::DeleteTextures(1, &texture) };
-        if let Some(ctx) = self.direct_context.as_mut() {
-            ctx.reset(None);
-        }
-        shared
     }
 
     /// The canvas into `texture`, an RGBA8 `TEXTURE_2D` of this context, replacing its contents:
@@ -353,6 +309,7 @@ impl Context {
         true
     }
 
+    /// Call after raw GL made behind Skia's back.
     pub fn reset_gpu_state(&mut self) {
         if let Some(ctx) = self.direct_context.as_mut() {
             ctx.reset(None);
@@ -431,6 +388,8 @@ impl Context {
         alpha: bool,
         ppi: f32,
     ) {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        context.release_gl_shares();
         let color_space: Option<skia_safe::ColorSpace> = context.surface_data.color_space.into();
         let bounds = skia_safe::Rect::from_wh(width, height);
         let mut direct_context = None;

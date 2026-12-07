@@ -6288,7 +6288,8 @@ bool canvas_native_offscreen_surface_has_view(const struct CanvasOffscreenSurfac
 struct CanvasRenderingContext2D *canvas_native_offscreen_surface_create_2d(const struct CanvasOffscreenSurface *surface,
                                                                            bool alpha,
                                                                            int32_t font_color,
-                                                                           bool threaded);
+                                                                           bool threaded,
+                                                                           bool software);
 
 /**
  * Owner thread. Null if the surface has a context.

@@ -38,13 +38,29 @@ fn handles_are_never_reused() {
 #[test]
 fn a_surface_with_a_context_has_no_handle() {
     let surface = viewless(10, 10);
-    let context = unsafe { canvas_native_offscreen_surface_create_2d(surface, true, 0, false) };
+    let context = unsafe { canvas_native_offscreen_surface_create_2d(surface, true, 0, false, false) };
     assert!(!context.is_null());
     assert_eq!(unsafe { canvas_native_offscreen_surface_to_handle(surface) }, 0);
     assert!(
-        unsafe { canvas_native_offscreen_surface_create_2d(surface, true, 0, false) }.is_null(),
+        unsafe { canvas_native_offscreen_surface_create_2d(surface, true, 0, false, false) }.is_null(),
         "one context per surface"
     );
+    canvas_c::canvas_native_context_release(context);
+    unsafe { canvas_native_offscreen_surface_release(surface) };
+}
+
+#[test]
+fn will_read_frequently_rasterizes_on_the_cpu() {
+    let surface = viewless(8, 8);
+    let context = unsafe { canvas_native_offscreen_surface_create_2d(surface, true, 0, true, true) };
+    let ctx: &mut CanvasRenderingContext2D = unsafe { &mut *context };
+    assert!(!ctx.is_threaded());
+    assert!(matches!(ctx.engine(), canvas_c::Engine::CPU));
+
+    let c = ctx.get_context_mut();
+    c.set_fill_style_with_color("red");
+    c.fill_rect_xywh(0., 0., 8., 8.);
+    assert_eq!(ctx.image_data(0., 0., 1., 1.).data()[..4], [255, 0, 0, 255]);
     canvas_c::canvas_native_context_release(context);
     unsafe { canvas_native_offscreen_surface_release(surface) };
 }
@@ -58,7 +74,7 @@ fn an_adopted_surface_draws_on_its_new_thread() {
     let (pixel, size, url) = std::thread::spawn(move || {
         let surface = canvas_native_offscreen_surface_adopt(handle);
         assert!(!surface.is_null());
-        let context = unsafe { canvas_native_offscreen_surface_create_2d(surface, true, 0, true) };
+        let context = unsafe { canvas_native_offscreen_surface_create_2d(surface, true, 0, true, false) };
         let ctx: &mut CanvasRenderingContext2D = unsafe { &mut *context };
         assert!(ctx.is_threaded());
 

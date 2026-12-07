@@ -1017,15 +1017,22 @@ impl GLContext {
     }
 }
 
-/// A texture of one context made readable by the other contexts on the display: an EGLImage,
-/// plus a fence the reader waits on before sampling it.
-pub struct SharedTexture {
+/// A texture of one context as an EGLImage, which the other contexts on the display can alias.
+pub struct SharedImage {
     display: *mut c_void,
     image: *mut c_void,
+}
+
+unsafe impl Send for SharedImage {}
+unsafe impl Sync for SharedImage {}
+
+/// A point in one context's commands that another context on the display can wait for.
+pub struct GlFence {
+    display: *mut c_void,
     sync: *mut c_void,
 }
 
-unsafe impl Send for SharedTexture {}
+unsafe impl Send for GlFence {}
 
 const EGL_EXTENSIONS: i32 = 0x3055;
 const EGL_NONE: i32 = 0x3038;
@@ -1106,8 +1113,8 @@ fn share_fns() -> Option<&'static ShareFns> {
     .as_ref()
 }
 
-impl SharedTexture {
-    /// From a `TEXTURE_2D` of the current context, whose drawing so far it waits for.
+impl SharedImage {
+    /// From a `TEXTURE_2D` of the current context.
     pub fn new(texture: u32) -> Option<Self> {
         let fns = share_fns()?;
         unsafe {
@@ -1125,39 +1132,17 @@ impl SharedTexture {
                 texture as usize as *mut c_void,
                 attributes.as_ptr(),
             );
-            if image.is_null() {
-                return None;
-            }
-            let sync = match fns.fence {
-                Some((create, _, _)) => create(display, EGL_SYNC_FENCE_KHR, [EGL_NONE].as_ptr()),
-                None => std::ptr::null_mut(),
-            };
-            if sync.is_null() {
-                gl_bindings::Finish();
-            } else {
-                gl_bindings::Flush();
-            }
-            Some(Self { display, image, sync })
+            (!image.is_null()).then_some(Self { display, image })
         }
     }
 
-    /// Makes `texture` of the current context an alias of the image, once the writer finished.
-    /// The active unit's `TEXTURE_2D` binding is kept.
+    /// Makes `texture` of the current context an alias of the image. The active unit's
+    /// `TEXTURE_2D` binding is kept.
     pub fn attach(&self, texture: u32) -> bool {
         let Some(fns) = share_fns() else {
             return false;
         };
         unsafe {
-            if let (false, Some((_, _, client_wait))) = (self.sync.is_null(), fns.fence) {
-                match fns.wait_sync {
-                    Some(wait) => {
-                        wait(self.display, self.sync, 0);
-                    }
-                    None => {
-                        client_wait(self.display, self.sync, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, EGL_FOREVER_KHR);
-                    }
-                }
-            }
             let mut bound = 0;
             gl_bindings::GetIntegerv(gl_bindings::TEXTURE_BINDING_2D, &mut bound);
             gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, texture);
@@ -1168,16 +1153,63 @@ impl SharedTexture {
     }
 }
 
-impl Drop for SharedTexture {
+impl Drop for SharedImage {
     fn drop(&mut self) {
+        if let Some(fns) = share_fns() {
+            unsafe { (fns.destroy_image)(self.display, self.image) };
+        }
+    }
+}
+
+impl GlFence {
+    /// Flushes; without fence support, finishes instead.
+    pub fn insert() -> Self {
+        unsafe {
+            let display = eglGetCurrentDisplay();
+            let sync = match (share_fns().and_then(|fns| fns.fence), display.is_null()) {
+                (Some((create, _, _)), false) => create(display, EGL_SYNC_FENCE_KHR, [EGL_NONE].as_ptr()),
+                _ => std::ptr::null_mut(),
+            };
+            if sync.is_null() {
+                gl_bindings::Finish();
+            } else {
+                gl_bindings::Flush();
+            }
+            Self { display, sync }
+        }
+    }
+
+    /// Makes the current context wait for the fence.
+    pub fn wait(&self) {
+        if self.sync.is_null() {
+            return;
+        }
         let Some(fns) = share_fns() else {
             return;
         };
+        let Some((_, _, client_wait)) = fns.fence else {
+            return;
+        };
         unsafe {
-            if let (false, Some((_, destroy, _))) = (self.sync.is_null(), fns.fence) {
-                destroy(self.display, self.sync);
+            match fns.wait_sync {
+                Some(wait) => {
+                    wait(self.display, self.sync, 0);
+                }
+                None => {
+                    client_wait(self.display, self.sync, EGL_SYNC_FLUSH_COMMANDS_BIT_KHR, EGL_FOREVER_KHR);
+                }
             }
-            (fns.destroy_image)(self.display, self.image);
+        }
+    }
+}
+
+impl Drop for GlFence {
+    fn drop(&mut self) {
+        if self.sync.is_null() {
+            return;
+        }
+        if let Some((_, destroy, _)) = share_fns().and_then(|fns| fns.fence) {
+            unsafe { destroy(self.display, self.sync) };
         }
     }
 }

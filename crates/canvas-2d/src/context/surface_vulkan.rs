@@ -153,6 +153,8 @@ impl Context {
             snapshot: None,
             #[cfg(all(feature = "gl", any(target_os = "linux", target_os = "android")))]
             vulkan_interop: Default::default(),
+            #[cfg(all(feature = "gl", any(target_os = "linux", target_os = "android")))]
+            gl_shares: Default::default(),
             #[cfg(feature = "gl")]
             window_surface: None,
             #[cfg(any(feature = "gl", feature = "vulkan", feature = "metal"))]

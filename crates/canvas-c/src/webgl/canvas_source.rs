@@ -71,17 +71,47 @@ pub(crate) fn copy_on_gpu(
 /// restores (the read binding on WebGL 2) and, for WebGL 2, the unpack buffer while allocating.
 #[allow(dead_code)]
 unsafe fn copy_from(source: u32, width: i32, height: i32, upload: Upload) {
-    let (bind, binding) = if upload.webgl2 {
-        (gl_bindings::READ_FRAMEBUFFER, gl_bindings::READ_FRAMEBUFFER_BINDING)
-    } else {
-        (gl_bindings::FRAMEBUFFER, gl_bindings::FRAMEBUFFER_BINDING)
-    };
     let mut framebuffer = 0;
+    gl_bindings::GenFramebuffers(1, &mut framebuffer);
+    with_read_framebuffer(framebuffer, upload, || {
+        gl_bindings::FramebufferTexture2D(read_target(upload), gl_bindings::COLOR_ATTACHMENT0, gl_bindings::TEXTURE_2D, source, 0);
+    });
+    copy_from_framebuffer(framebuffer, width, height, upload);
+    gl_bindings::DeleteFramebuffers(1, &framebuffer);
+}
+
+/// The binding a copy reads through: WebGL 1 has no read framebuffer of its own.
+#[allow(dead_code)]
+fn read_target(upload: Upload) -> u32 {
+    if upload.webgl2 {
+        gl_bindings::READ_FRAMEBUFFER
+    } else {
+        gl_bindings::FRAMEBUFFER
+    }
+}
+
+#[allow(dead_code)]
+unsafe fn with_read_framebuffer(framebuffer: u32, upload: Upload, f: impl FnOnce()) {
+    let binding = if upload.webgl2 {
+        gl_bindings::READ_FRAMEBUFFER_BINDING
+    } else {
+        gl_bindings::FRAMEBUFFER_BINDING
+    };
     let mut previous = 0;
     gl_bindings::GetIntegerv(binding, &mut previous);
-    gl_bindings::GenFramebuffers(1, &mut framebuffer);
-    gl_bindings::BindFramebuffer(bind, framebuffer);
-    gl_bindings::FramebufferTexture2D(bind, gl_bindings::COLOR_ATTACHMENT0, gl_bindings::TEXTURE_2D, source, 0);
+    gl_bindings::BindFramebuffer(read_target(upload), framebuffer);
+    f();
+    gl_bindings::BindFramebuffer(read_target(upload), previous as u32);
+}
+
+/// `copy_from` through `framebuffer`, whose colour attachment is the source.
+#[allow(dead_code)]
+unsafe fn copy_from_framebuffer(framebuffer: u32, width: i32, height: i32, upload: Upload) {
+    with_read_framebuffer(framebuffer, upload, || copy_bound(width, height, upload));
+}
+
+#[allow(dead_code)]
+unsafe fn copy_bound(width: i32, height: i32, upload: Upload) {
     if let Some(internal) = upload.allocate {
         let mut unpack_buffer = 0;
         if upload.webgl2 {
@@ -104,45 +134,157 @@ unsafe fn copy_from(source: u32, width: i32, height: i32, upload: Upload) {
         }
     }
     gl_bindings::CopyTexSubImage2D(upload.target, upload.level, upload.x, upload.y, 0, 0, width, height);
-    gl_bindings::BindFramebuffer(bind, previous as u32);
-    gl_bindings::DeleteFramebuffers(1, &framebuffer);
 }
 
-/// Linux/Android: the canvas draws itself into a texture of its GL context, which this context
-/// reads through an EGLImage once an EGL fence says it is written.
+/// Linux/Android: the canvas draws into a texture of its GL context, which this context reads
+/// through an EGLImage; EGL fences order the two.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod platform {
     use super::*;
+    use canvas_2d::context::gl_share::GlShare;
+    use canvas_core::gpu::gl::SharedImage;
+    use std::sync::Arc;
 
     pub(super) const SUPPORTED: bool = true;
 
+    enum Source {
+        Shared(GlShare),
+        /// The canvas could not share a texture: its pixels, unpremultiplied, top row first.
+        Pixels(Vec<u8>, i32, i32),
+    }
+
     pub(super) fn copy(canvas: &mut CanvasRenderingContext2D, state: &WebGLState, flip_y: bool, premultiply: bool, upload: Upload) -> bool {
-        // A threaded canvas's stand-in reports CPU; its real context answers below.
+        // A threaded canvas's stand-in reports CPU; its real context answers on its thread.
         if !canvas.is_threaded() && canvas.engine() != crate::c2d::Engine::GL {
             return false;
         }
-        let Some(shared) = canvas
-            .with_pixels_source(move |context| context.share_gl_texture(flip_y, premultiply))
-            .flatten()
-        else {
-            return false;
-        };
-        let (width, height) = canvas.get_context().dimensions();
-        let (width, height) = (width as i32, height as i32);
-
-        state.post(move |state| unsafe {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        canvas.post_to_pixels_source(move |context| {
+            let source = match context.share_gl(flip_y, premultiply) {
+                Some(share) => Source::Shared(share),
+                None => {
+                    let (width, height) = context.dimensions();
+                    let (width, height) = (width as i32, height as i32);
+                    let mut pixels = vec![0u8; (width.max(0) * height.max(0) * 4) as usize];
+                    context.get_pixels_format(&mut pixels, (0, 0), (width, height), canvas_2d::context::ColorType::RGBA8888);
+                    Source::Pixels(pixels, width, height)
+                }
+            };
+            let _ = tx.send(source);
+        });
+        state.post_with_canvas_sources(move |state, sources| {
+            // Disconnected: the canvas went before its thread got to it.
+            let Ok(source) = rx.recv() else {
+                return;
+            };
             state.make_current();
-            let mut source = 0;
-            gl_bindings::GenTextures(1, &mut source);
-            if shared.attach(source) {
-                copy_from(source, width, height, upload);
+            match source {
+                Source::Shared(share) => unsafe { sources.copy(share, upload) },
+                Source::Pixels(mut pixels, width, height) => {
+                    if state.get_unpack_premultiply_alpha() {
+                        premultiply_in_place(&mut pixels);
+                    }
+                    match upload.allocate {
+                        Some(internal) => canvas_webgl::webgl::canvas_native_webgl_tex_image2d(
+                            upload.target as i32,
+                            upload.level,
+                            internal,
+                            width,
+                            height,
+                            0,
+                            upload.format as i32,
+                            upload.type_ as i32,
+                            &pixels,
+                            state,
+                        ),
+                        None => canvas_webgl::webgl::canvas_native_webgl_tex_sub_image2d(
+                            upload.target,
+                            upload.level,
+                            upload.x,
+                            upload.y,
+                            width,
+                            height,
+                            upload.format,
+                            upload.type_ as i32,
+                            &pixels,
+                            state,
+                        ),
+                    }
+                }
             }
-            gl_bindings::DeleteTextures(1, &source);
-            drop(shared);
         });
         true
     }
+
+    struct Alias {
+        id: u64,
+        image: Arc<SharedImage>,
+        texture: u32,
+        framebuffer: u32,
+    }
+
+    /// Its GL objects go with the context.
+    #[derive(Default)]
+    pub(crate) struct Sources {
+        aliases: Vec<Alias>,
+    }
+
+    impl std::fmt::Debug for Sources {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("Sources").field("aliases", &self.aliases.len()).finish()
+        }
+    }
+
+    impl Sources {
+        /// The context current.
+        pub(super) unsafe fn copy(&mut self, share: GlShare, upload: Upload) {
+            // Images only this context still holds: their canvas let go of them.
+            self.aliases.retain(|alias| {
+                let keep = alias.id == share.id || Arc::strong_count(&alias.image) > 1;
+                if !keep {
+                    gl_bindings::DeleteFramebuffers(1, &alias.framebuffer);
+                    gl_bindings::DeleteTextures(1, &alias.texture);
+                }
+                keep
+            });
+            let framebuffer = match self.aliases.iter().find(|alias| alias.id == share.id) {
+                Some(alias) => alias.framebuffer,
+                None => {
+                    let mut texture = 0;
+                    gl_bindings::GenTextures(1, &mut texture);
+                    if !share.image.attach(texture) {
+                        gl_bindings::DeleteTextures(1, &texture);
+                        return;
+                    }
+                    let mut framebuffer = 0;
+                    gl_bindings::GenFramebuffers(1, &mut framebuffer);
+                    with_read_framebuffer(framebuffer, upload, || {
+                        gl_bindings::FramebufferTexture2D(
+                            read_target(upload),
+                            gl_bindings::COLOR_ATTACHMENT0,
+                            gl_bindings::TEXTURE_2D,
+                            texture,
+                            0,
+                        );
+                    });
+                    self.aliases.push(Alias {
+                        id: share.id,
+                        image: Arc::clone(&share.image),
+                        texture,
+                        framebuffer,
+                    });
+                    framebuffer
+                }
+            };
+            share.written.wait();
+            copy_from_framebuffer(framebuffer, share.width, share.height, upload);
+            share.done();
+        }
+    }
 }
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub(crate) use platform::Sources;
 
 /// iOS/tvOS: the canvas (Metal) is blitted into an IOSurface-backed pixel buffer on its own
 /// queue, which this context (EAGL) reads as a texture once the blit has finished. Mac Catalyst

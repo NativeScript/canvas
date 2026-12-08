@@ -4,6 +4,7 @@
 
 #include "GPUTextureImpl.h"
 #include <algorithm>
+#include <initializer_list>
 #include <limits>
 #include <string_view>
 #include "Caches.h"
@@ -119,14 +120,21 @@ int64_t GPUTextureImpl::EstimateByteSize(const CanvasGPUTexture *texture) {
     uint32_t mips = canvas_native_webgpu_texture_get_mip_level_count(texture);
     auto fmt = canvas_native_webgpu_texture_get_format(texture);
     uint64_t bpp2 = static_cast<uint64_t>(FormatBytesPerPixelTimes2(fmt));
-    __uint128_t total = static_cast<__uint128_t>(width) * height * depth * samples * bpp2 / 2;
+    constexpr int64_t kMax = std::numeric_limits<int64_t>::max();
+    uint64_t total = bpp2;
+    for (uint64_t factor : {width, height, depth, samples}) {
+        if (__builtin_mul_overflow(total, factor, &total)) {
+            return kMax;
+        }
+    }
+    total /= 2;
     if (mips > 1) {
-        total = total * 4 / 3;
+        if (__builtin_mul_overflow(total, uint64_t{4}, &total)) {
+            return kMax;
+        }
+        total /= 3;
     }
-    if (total > static_cast<__uint128_t>(std::numeric_limits<int64_t>::max())) {
-        return std::numeric_limits<int64_t>::max();
-    }
-    return static_cast<int64_t>(total);
+    return total > static_cast<uint64_t>(kMax) ? kMax : static_cast<int64_t>(total);
 }
 
 GPUTextureImpl::GPUTextureImpl(const CanvasGPUTexture *texture) : texture_(texture) {}

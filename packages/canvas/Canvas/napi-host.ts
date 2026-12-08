@@ -683,6 +683,7 @@ export abstract class NapiCanvas extends CanvasBase {
 				(this._gpuContext as any)._canvas = this;
 				(this._gpuContext as any)._type = 'webgpu';
 				this._contextType = ContextType.WebGPU;
+				holdBackAnimationFramesWhileBehind();
 			}
 			return this._gpuContext;
 		}

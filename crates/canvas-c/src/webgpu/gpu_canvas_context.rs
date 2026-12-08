@@ -49,7 +49,7 @@ pub struct SurfaceData {
     requested_alpha: wgt::CompositeAlphaMode,
     /// Opaque canvas on a surface that can't composite opaque: present drops alpha.
     force_opaque: bool,
-    present_blit: Option<super::present_blit::PresentBlit>,
+    present_blit: Arc<parking_lot::Mutex<Option<super::present_blit::PresentBlit>>>,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -101,13 +101,18 @@ pub(crate) struct PresentCount {
 }
 
 impl PresentCount {
-    fn queued(&self) {
-        *self.count.lock() += 1;
+    fn queued(&self, behind: crate::webgl::thread::Behind) {
+        let mut count = self.count.lock();
+        let before = u32::try_from(*count).unwrap_or(u32::MAX);
+        *count += 1;
+        crate::webgl::thread::frame_queued(behind, before);
     }
 
-    fn presented(&self) {
+    fn presented(&self, behind: crate::webgl::thread::Behind) {
         let mut count = self.count.lock();
+        let before = u32::try_from(*count).unwrap_or(u32::MAX);
         *count -= 1;
+        crate::webgl::thread::frame_presented(behind, before);
         self.done.notify_all();
     }
 
@@ -1783,7 +1788,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_configure(
             view_formats: page_view_formats,
             requested_alpha,
             force_opaque,
-            present_blit: None,
+            present_blit: Arc::default(),
         });
         {
             let mut current_texture = context.current_texture.lock();
@@ -1988,14 +1993,15 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_present_surface(
         .lock()
         .as_ref()
         .map(|data| super::gpu_device::timeline_of(&data.error_sink));
-    let drawing = is_drawing_buffer(&context, &texture);
-    if drawing {
-        context.presents_queued.queued();
-    }
+    let behind = is_drawing_buffer(&context, &texture).then(|| {
+        let behind = crate::webgl::thread::behind_counter();
+        context.presents_queued.queued(behind);
+        behind
+    });
     let present = move || {
-        if drawing {
+        if let Some(behind) = behind {
             present_drawing_buffer(&context, &texture);
-            context.presents_queued.presented();
+            context.presents_queued.presented(behind);
         } else {
             present_now(&context, &texture);
         }
@@ -2095,11 +2101,10 @@ fn is_drawing_buffer(context: &CanvasGPUCanvasContext, texture: &CanvasGPUTextur
 
 /// Queue thread: copies the drawing buffer into the next swapchain image and presents it.
 fn present_drawing_buffer(context: &CanvasGPUCanvasContext, texture: &CanvasGPUTexture) {
-    let surface_guard = context.surface.lock();
-    let Some(surface) = surface_guard.as_ref() else {
+    let Some(surface) = context.surface.lock().as_ref().map(Arc::clone) else {
         return;
     };
-    if !apply_pending_configuration(context, surface, "canvas_native_webgpu_context_present_surface") {
+    if !apply_pending_configuration(context, &surface, "canvas_native_webgpu_context_present_surface") {
         return;
     }
     let output = match surface.get_current_texture() {
@@ -2126,45 +2131,56 @@ fn present_drawing_buffer(context: &CanvasGPUCanvasContext, texture: &CanvasGPUT
         }
     };
 
-    {
-        let mut data_guard = context.data.lock();
-        let Some(data) = data_guard.as_mut() else {
-            let _ = surface.discard();
-            return;
-        };
-        let copy = |texture| wgt::TexelCopyTextureInfo {
-            texture,
-            mip_level: 0,
-            origin: wgt::Origin3d::ZERO,
-            aspect: wgt::TextureAspect::All,
-        };
-        let size = wgt::Extent3d {
-            width: texture.width.min(data.texture_data.size.width),
-            height: texture.height.min(data.texture_data.size.height),
-            depth_or_array_layers: 1,
-        };
-        let device = &data.device.device;
-        let encoder = device.create_command_encoder(&wgt::CommandEncoderDescriptor {
-            label: wgpu_core::Label::from(Cow::Borrowed("PresentDrawingBuffer")),
-        });
-        let source_format = texture.texture.descriptor().format;
-        let target_format = target.descriptor().format;
-        if super::present_blit::needs_blit(source_format, target_format, data.force_opaque) {
-            super::present_blit::PresentBlit::for_device(&mut data.present_blit, device).record(
-                &encoder,
-                &texture.texture,
-                &target,
+    let Some((device, present_blit, target_size, force_opaque)) = ({
+        let data_guard = context.data.lock();
+        data_guard.as_ref().map(|data| {
+            (
+                Arc::clone(&data.device),
+                Arc::clone(&data.present_blit),
+                data.texture_data.size,
                 data.force_opaque,
-            );
-        } else {
-            encoder.copy_texture_to_texture(
-                &copy(Arc::clone(&texture.texture)),
-                &copy(target),
-                &size,
-            );
-        }
-        let id = encoder.finish(&wgt::CommandBufferDescriptor { label: None });
-        data.presented_submission = data.device.queue.queue.id.submit(&[id]);
+            )
+        })
+    }) else {
+        let _ = surface.discard();
+        return;
+    };
+
+    let copy = |texture| wgt::TexelCopyTextureInfo {
+        texture,
+        mip_level: 0,
+        origin: wgt::Origin3d::ZERO,
+        aspect: wgt::TextureAspect::All,
+    };
+    let size = wgt::Extent3d {
+        width: texture.width.min(target_size.width),
+        height: texture.height.min(target_size.height),
+        depth_or_array_layers: 1,
+    };
+    let encoder = device.device.create_command_encoder(&wgt::CommandEncoderDescriptor {
+        label: wgpu_core::Label::from(Cow::Borrowed("PresentDrawingBuffer")),
+    });
+    let source_format = texture.texture.descriptor().format;
+    let target_format = target.descriptor().format;
+    if super::present_blit::needs_blit(source_format, target_format, force_opaque) {
+        let mut blit = present_blit.lock();
+        super::present_blit::PresentBlit::for_device(&mut *blit, &device.device).record(
+            &encoder,
+            &texture.texture,
+            &target,
+            force_opaque,
+        );
+    } else {
+        encoder.copy_texture_to_texture(
+            &copy(Arc::clone(&texture.texture)),
+            &copy(target),
+            &size,
+        );
+    }
+    let id = encoder.finish(&wgt::CommandBufferDescriptor { label: None });
+    let index = device.queue.queue.id.submit(&[id]);
+    if let Some(data) = context.data.lock().as_mut() {
+        data.presented_submission = index;
     }
 
     if let Err(cause) = surface.present() {
@@ -2173,40 +2189,49 @@ fn present_drawing_buffer(context: &CanvasGPUCanvasContext, texture: &CanvasGPUT
 }
 
 fn present_now(context: &CanvasGPUCanvasContext, texture: &CanvasGPUTexture) {
-    let surface_id = context.surface.lock();
+    let surface = context.surface.lock().as_ref().map(Arc::clone);
 
-    {
+    let copy_info = {
         let mut lock = context.read_back_texture.lock();
-        let mut surface_lock = context.data.lock();
+        let surface_lock = context.data.lock();
         // Keeps a presented frame readable. Made on first use: contexts with a drawing
         // buffer read that instead and never come here.
         if let Some(data) = surface_lock.as_ref() {
             ensure_read_back(&mut lock, data);
         }
-        if let (Some(dst_texture), Some(data)) = (lock.as_ref(), surface_lock.as_mut()) {
-            let texture_extent = wgt::Extent3d {
-                width: dst_texture.data.size.width,
-                height: dst_texture.data.size.height,
-                depth_or_array_layers: 1,
-            };
-            let copy = |texture| wgt::TexelCopyTextureInfo {
-                texture,
-                mip_level: 0,
-                origin: wgt::Origin3d::ZERO,
-                aspect: wgt::TextureAspect::All,
-            };
-            let device = &data.device.device;
-            let encoder = device.create_command_encoder(&wgt::CommandEncoderDescriptor {
-                label: wgpu_core::Label::from(Cow::Borrowed("PresentSurface:Encoder")),
-            });
-            encoder.copy_texture_to_texture(
-                &copy(Arc::clone(&texture.texture)),
-                &copy(Arc::clone(&dst_texture.texture)),
-                &texture_extent,
-            );
-            let id = encoder.finish(&wgt::CommandBufferDescriptor { label: None });
-            let index = data.device.queue.queue.id.submit(&[id]);
-            if texture.surface_id.is_some() {
+        match (lock.as_ref(), surface_lock.as_ref()) {
+            (Some(dst_texture), Some(data)) => Some((
+                Arc::clone(&data.device),
+                Arc::clone(&dst_texture.texture),
+                wgt::Extent3d {
+                    width: dst_texture.data.size.width,
+                    height: dst_texture.data.size.height,
+                    depth_or_array_layers: 1,
+                },
+            )),
+            _ => None,
+        }
+    };
+
+    if let Some((device, dst_texture, texture_extent)) = copy_info {
+        let copy = |texture| wgt::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgt::Origin3d::ZERO,
+            aspect: wgt::TextureAspect::All,
+        };
+        let encoder = device.device.create_command_encoder(&wgt::CommandEncoderDescriptor {
+            label: wgpu_core::Label::from(Cow::Borrowed("PresentSurface:Encoder")),
+        });
+        encoder.copy_texture_to_texture(
+            &copy(Arc::clone(&texture.texture)),
+            &copy(dst_texture),
+            &texture_extent,
+        );
+        let id = encoder.finish(&wgt::CommandBufferDescriptor { label: None });
+        let index = device.queue.queue.id.submit(&[id]);
+        if texture.surface_id.is_some() {
+            if let Some(data) = context.data.lock().as_mut() {
                 data.presented_submission = index;
             }
         }
@@ -2220,7 +2245,7 @@ fn present_now(context: &CanvasGPUCanvasContext, texture: &CanvasGPUTexture) {
         }
     }
 
-    let presented = match (texture.surface_id.is_some(), surface_id.as_ref()) {
+    let presented = match (texture.surface_id.is_some(), surface.as_ref()) {
         (true, Some(surface)) => surface.present().map(|_| ()),
         _ => Ok(()),
     };

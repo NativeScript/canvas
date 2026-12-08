@@ -639,6 +639,7 @@ export class Canvas extends CanvasBase {
 					this._contextType = ContextType.WebGPU;
 					//@ts-ignore
 					this._gpuContext.__engine = this._canvas.getEngine?.()?.getValue?.() ?? 0;
+					holdBackAnimationFramesWhileBehind();
 				}
 				return this._gpuContext;
 			}

@@ -246,7 +246,6 @@ fn apply_pending_configuration(
     if surface_data.pending_configuration.is_none() {
         return true;
     }
-    super::queue_thread::flush_pending_submit();
     if !presented_frame_done(surface_data) {
         return false;
     }
@@ -2058,10 +2057,7 @@ fn drawing_current_texture(context: &CanvasGPUCanvasContext) -> Option<*const Ca
     let timeline = super::gpu_device::timeline_of(&error_sink);
     // A new frame starts transparent black: after the last frame's work, in order.
     let discard = Arc::clone(&texture);
-    timeline.get().record(Box::new(move || {
-        super::queue_thread::flush_pending_submit();
-        discard.discard_contents();
-    }));
+    timeline.get().record(Box::new(move || discard.discard_contents()));
 
     context
         .has_surface_presented
@@ -2169,11 +2165,7 @@ fn present_drawing_buffer(context: &CanvasGPUCanvasContext, texture: &CanvasGPUT
             );
         }
         let id = encoder.finish(&wgt::CommandBufferDescriptor { label: None });
-        data.presented_submission = super::queue_thread::submit_now_with_pending(
-            &data.device.queue.queue.id,
-            super::queue_thread::ScopeSnapshot::default(),
-            id,
-        );
+        data.presented_submission = data.device.queue.queue.id.submit(&[id]);
     }
 
     if let Err(cause) = surface.present() {
@@ -2214,16 +2206,10 @@ fn present_now(context: &CanvasGPUCanvasContext, texture: &CanvasGPUTexture) {
                 &texture_extent,
             );
             let id = encoder.finish(&wgt::CommandBufferDescriptor { label: None });
-            let index = super::queue_thread::submit_now_with_pending(
-                &data.device.queue.queue.id,
-                super::queue_thread::ScopeSnapshot::default(),
-                id,
-            );
+            let index = data.device.queue.queue.id.submit(&[id]);
             if texture.surface_id.is_some() {
                 data.presented_submission = index;
             }
-        } else {
-            super::queue_thread::flush_pending_submit();
         }
     }
 

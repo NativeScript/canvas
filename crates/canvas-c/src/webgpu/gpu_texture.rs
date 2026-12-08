@@ -250,8 +250,5 @@ pub extern "C" fn canvas_native_webgpu_texture_destroy(texture: *const CanvasGPU
     let target = Arc::clone(&texture.texture);
     super::gpu_device::timeline_of(&texture.error_sink)
         .get()
-        .record(Box::new(move || {
-            super::queue_thread::flush_pending_submit();
-            target.destroy();
-        }));
+        .record(Box::new(move || target.destroy()));
 }

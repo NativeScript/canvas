@@ -898,7 +898,6 @@ pub unsafe extern "C" fn canvas_native_webgpu_queue_on_submitted_work_done(
     super::gpu_device::timeline_of(&queue.error_sink)
         .get()
         .enqueue(Box::new(move || {
-            super::queue_thread::flush_pending_submit();
             target.id.on_submitted_work_done(done);
             // The closure only runs when the device is polled; without a frame loop
             // (compute-only, headless) nothing else would.
@@ -938,7 +937,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_queue_submit(
                 .iter()
                 .map(|buffer| buffer.command_buffer())
                 .collect::<Vec<_>>();
-            super::queue_thread::defer_submit(Arc::clone(&target.id), scopes, command_buffers);
+            super::queue_thread::with_scopes(&scopes, || target.id.submit(&command_buffers));
         }));
 }
 
@@ -1004,9 +1003,6 @@ unsafe fn write_buffer_size(
     super::gpu_device::timeline_of(&queue.error_sink)
         .get()
         .record(Box::new(move || {
-            // `wgpu-core` executes `pending_writes` ahead of the next `Queue::submit`, so flush
-            // any deferred submits before staging this write.
-            super::queue_thread::flush_pending_submit();
             super::queue_thread::with_scopes(&scopes, || {
                 target
                     .id
@@ -1099,7 +1095,6 @@ pub unsafe extern "C" fn canvas_native_webgpu_queue_write_texture(
     super::gpu_device::timeline_of(&queue.error_sink)
         .get()
         .record(Box::new(move || {
-            super::queue_thread::flush_pending_submit();
             super::queue_thread::with_scopes(&scopes, || {
                 target.id.write_texture(destination, &bytes, &data_layout, &size)
             });

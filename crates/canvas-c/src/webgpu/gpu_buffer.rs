@@ -82,10 +82,7 @@ impl CanvasGPUBuffer {
         let buffer = Arc::clone(&self.buffer);
         super::gpu_device::timeline_of(&self.error_sink)
             .get()
-            .record(Box::new(move || {
-                super::queue_thread::flush_pending_submit();
-                buffer.destroy();
-            }));
+            .record(Box::new(move || buffer.destroy()));
     }
 
     pub fn unmap(&self) {
@@ -93,10 +90,7 @@ impl CanvasGPUBuffer {
         let buffer = Arc::clone(&self.buffer);
         super::gpu_device::timeline_of(&self.error_sink)
             .get()
-            .record(Box::new(move || {
-                super::queue_thread::flush_pending_submit();
-                buffer.unmap();
-            }));
+            .record(Box::new(move || buffer.unmap()));
     }
 }
 
@@ -273,7 +267,6 @@ pub extern "C" fn canvas_native_webgpu_buffer_map_async(
     super::gpu_device::timeline_of(&buffer.error_sink)
         .get()
         .enqueue(Box::new(move || {
-            super::queue_thread::flush_pending_submit();
             let mapping = super::queue_thread::with_scopes(&scopes, || {
                 target.map_async(mode, offset, size, Some(callback))
             });

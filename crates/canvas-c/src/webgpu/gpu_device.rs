@@ -629,7 +629,6 @@ pub unsafe extern "C" fn canvas_native_webgpu_device_pop_error_scope(
     let userdata = userdata as usize;
     let reply = Arc::clone(&timeline);
     thread.enqueue(Box::new(move || {
-        super::queue_thread::flush_pending_submit();
         let error = now.or_else(|| slot.and_then(|slot| slot.take()));
         reply.get().post_to_js(Box::new(move || unsafe {
             report_popped(callback, userdata as *mut c_void, error)

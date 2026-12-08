@@ -966,6 +966,41 @@ pub extern "C" fn canvas_native_context_create_gl(
     }))
 }
 
+/// Linux: a viewless GL context rasterized on the shared render thread; the context returned only
+/// records. Its frames reach a view through a present hook. Null when that thread has no GL.
+#[cfg(all(feature = "gl", target_os = "linux"))]
+pub fn canvas_native_context_create_gl_threaded(
+    width: f32,
+    height: f32,
+    density: f32,
+    alpha: bool,
+    font_color: i32,
+    ppi: f32,
+    direction: u32,
+    color_space: CanvasColorSpace,
+    hook: canvas_core::gpu::gl::PresentHook,
+) -> *mut CanvasRenderingContext2D {
+    let direction = TextDirection::from(direction);
+    let color_space: ColorSpace = color_space.into();
+    let Some(context) = CanvasRenderingContext2D::new_threaded_with(
+        width, height, density, alpha, font_color, ppi, direction, color_space,
+        move || {
+            let context = Context::new_gl(std::ptr::null_mut(), width, height, density, alpha, font_color, ppi, direction, color_space)?;
+            if let Some(gl) = context.gl_context.as_ref() {
+                gl.set_present_hook(Some(hook));
+            }
+            Some(CanvasRenderingContext2D::new_gl(context, alpha))
+        },
+    ) else {
+        return std::ptr::null_mut();
+    };
+    // The render thread never waits on this one, and the caller falls back on null.
+    if context.render_target().and_then(|target| target.sync(|_| ())).is_none() {
+        return std::ptr::null_mut();
+    }
+    Box::into_raw(Box::new(context))
+}
+
 #[cfg(feature = "webgl")]
 #[no_mangle]
 pub extern "C" fn canvas_native_context_create_with_pointer(

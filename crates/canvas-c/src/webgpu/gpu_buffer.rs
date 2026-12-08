@@ -263,8 +263,8 @@ pub extern "C" fn canvas_native_webgpu_buffer_map_async(
     // After the queued submits that use the buffer, without waiting for them.
     let target = Arc::clone(&buffer.buffer);
     let instance = Arc::clone(&buffer.instance);
-    let scopes = super::gpu_device::scopes_of(&buffer.error_sink);
-    super::gpu_device::timeline_of(&buffer.error_sink)
+    let (timeline, scopes) = super::gpu_device::timeline_and_scopes_of(&buffer.error_sink);
+    timeline
         .get()
         .enqueue(Box::new(move || {
             let mapping = super::queue_thread::with_scopes(&scopes, || {

@@ -498,21 +498,16 @@ void WebGL2RenderingContext::ClearBufferfv(const v8::FunctionCallbackInfo<v8::Va
                                             );
 
     } else if (values->IsFloat32Array()) {
-        auto buf = values.As<v8::Float32Array>();
-        auto array = buf->Buffer();
-        auto offset = buf->ByteOffset();
-        auto size = buf->Length();
-        auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-        auto data = static_cast<float *>((void *) data_ptr);
-
-
-        canvas_native_webgl2_clear_bufferfv(
-                                            buffer,
-                                            drawbuffer,
-                                            data,
-                                            size,
-                                            ptr->GetState()
-                                            );
+        WithTypedArrayData<float>(values.As<v8::ArrayBufferView>(),
+                                  [&](const float *data, size_t size) {
+            canvas_native_webgl2_clear_bufferfv(
+                                                buffer,
+                                                drawbuffer,
+                                                data,
+                                                size,
+                                                ptr->GetState()
+                                                );
+        });
     }
 }
 
@@ -552,22 +547,16 @@ void WebGL2RenderingContext::ClearBufferiv(const v8::FunctionCallbackInfo<v8::Va
                                             );
 
     } else if (values->IsInt32Array()) {
-        auto buf = values.As<v8::Int32Array>();
-
-        auto array = buf->Buffer();
-        auto offset = buf->ByteOffset();
-        auto size = buf->Length();
-        auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-        auto data = static_cast<int32_t *>((void *) data_ptr);
-
-
-        canvas_native_webgl2_clear_bufferiv(
-                                            buffer,
-                                            drawbuffer,
-                                            data,
-                                            size,
-                                            ptr->GetState()
-                                            );
+        WithTypedArrayData<int32_t>(values.As<v8::ArrayBufferView>(),
+                                    [&](const int32_t *data, size_t size) {
+            canvas_native_webgl2_clear_bufferiv(
+                                                buffer,
+                                                drawbuffer,
+                                                data,
+                                                size,
+                                                ptr->GetState()
+                                                );
+        });
     }
 }
 
@@ -630,20 +619,15 @@ void WebGL2RenderingContext::ClearBufferuiv(const v8::FunctionCallbackInfo<v8::V
                                              );
 
     } else if (values->IsUint32Array()) {
-        auto buf = values.As<v8::Uint32Array>();
-        auto array = buf->Buffer();
-        auto offset = buf->ByteOffset();
-        auto size = buf->Length();
-        auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-        auto data = static_cast<uint32_t *>((void *) data_ptr);
-
-
-        canvas_native_webgl2_clear_bufferuiv(
-                                             buffer,
-                                             drawbuffer,
-                                             data, size,
-                                             ptr->GetState()
-                                             );
+        WithTypedArrayData<uint32_t>(values.As<v8::ArrayBufferView>(),
+                                     [&](const uint32_t *data, size_t size) {
+            canvas_native_webgl2_clear_bufferuiv(
+                                                 buffer,
+                                                 drawbuffer,
+                                                 data, size,
+                                                 ptr->GetState()
+                                                 );
+        });
     }
 }
 
@@ -702,13 +686,6 @@ WebGL2RenderingContext::CompressedTexSubImage3D(const v8::FunctionCallbackInfo<v
         auto imageSizeOrBufValue = args[0];
         if (args[9]->IsObject()) {
             if (imageSizeOrBufValue->IsArrayBufferView()) {
-                auto buf = imageSizeOrBufValue.As<v8::ArrayBufferView>();
-                auto array = buf->Buffer();
-                auto offset = buf->ByteOffset();
-                auto size = buf->ByteLength();
-                auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-                auto data = static_cast<uint8_t *>((void *) data_ptr);
-
                 size_t srcOffset = 0;
                 if (args[10]->IsNumber()) {
                     srcOffset = static_cast<size_t>(args[10]->NumberValue(context).ToChecked());
@@ -719,23 +696,25 @@ WebGL2RenderingContext::CompressedTexSubImage3D(const v8::FunctionCallbackInfo<v
                                                                                   context).ToChecked());
                 }
 
-
-                canvas_native_webgl2_compressed_tex_sub_image3d(
-                                                                target,
-                                                                level,
-                                                                xoffset,
-                                                                yoffset,
-                                                                zoffset,
-                                                                width,
-                                                                height,
-                                                                depth,
-                                                                format,
-                                                                data,
-                                                                size,
-                                                                srcOffset,
-                                                                srcLengthOverride,
-                                                                ptr->GetState()
-                                                                );
+                WithArrayBufferViewBytes(imageSizeOrBufValue.As<v8::ArrayBufferView>(),
+                                         [&](const uint8_t *data, size_t size) {
+                    canvas_native_webgl2_compressed_tex_sub_image3d(
+                                                                    target,
+                                                                    level,
+                                                                    xoffset,
+                                                                    yoffset,
+                                                                    zoffset,
+                                                                    width,
+                                                                    height,
+                                                                    depth,
+                                                                    format,
+                                                                    data,
+                                                                    size,
+                                                                    srcOffset,
+                                                                    srcLengthOverride,
+                                                                    ptr->GetState()
+                                                                    );
+                });
             }
         } else {
             auto imageSizeOrBuf = imageSizeOrBufValue->Int32Value(context).ToChecked();
@@ -1441,7 +1420,11 @@ void WebGL2RenderingContext::GetBufferSubData(const v8::FunctionCallbackInfo<v8:
         auto buf = array->Buffer();
         auto offset = array->ByteOffset();
         auto size = array->ByteLength();
-        auto data = reinterpret_cast<uint8_t *>(buf->GetBackingStore()->Data()) + offset;
+        auto *base = static_cast<uint8_t *>(buf->Data());
+        if (base == nullptr) {
+            return;
+        }
+        auto data = base + offset;
 
 
         auto BYTES_PER_ELEMENT = (ssize_t) array->Get(
@@ -2416,28 +2399,23 @@ void WebGL2RenderingContext::TexImage3D(const v8::FunctionCallbackInfo<v8::Value
 
 
         if (imageOrPixelsOrOffset->IsArrayBufferView()) {
-            auto buf = imageOrPixelsOrOffset.As<v8::ArrayBufferView>();
-
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->ByteLength();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<uint8_t *>((void *) data_ptr);
-
-            canvas_native_webgl2_tex_image3d(
-                                             target,
-                                             level,
-                                             internalformat,
-                                             width,
-                                             height,
-                                             depth,
-                                             border,
-                                             format,
-                                             type,
-                                             data,
-                                             size,
-                                             ptr->GetState()
-                                             );
+            WithArrayBufferViewBytes(imageOrPixelsOrOffset.As<v8::ArrayBufferView>(),
+                                     [&](const uint8_t *data, size_t size) {
+                canvas_native_webgl2_tex_image3d(
+                                                 target,
+                                                 level,
+                                                 internalformat,
+                                                 width,
+                                                 height,
+                                                 depth,
+                                                 border,
+                                                 format,
+                                                 type,
+                                                 data,
+                                                 size,
+                                                 ptr->GetState()
+                                                 );
+            });
             return;
         }
 
@@ -2568,35 +2546,28 @@ void WebGL2RenderingContext::TexImage3D(const v8::FunctionCallbackInfo<v8::Value
         }
 
         if (imageOrPixelsOrOffset->IsArrayBufferView()) {
-            auto buf = imageOrPixelsOrOffset.As<v8::ArrayBufferView>();
+            WithArrayBufferViewBytes(imageOrPixelsOrOffset.As<v8::ArrayBufferView>(),
+                                     [&](const uint8_t *data, size_t size) {
+                size_t scaledOffset = srcOffsetValue * size;
+                if (scaledOffset > size) {
+                    return;
+                }
 
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->ByteLength();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<uint8_t *>((void *) data_ptr);
-
-            srcOffsetValue =
-            srcOffsetValue * size;
-            if (srcOffsetValue >
-                size) {
-                return;
-            }
-
-            canvas_native_webgl2_tex_image3d_offset(
-                                                    target,
-                                                    level,
-                                                    internalformat,
-                                                    width,
-                                                    height,
-                                                    depth,
-                                                    border,
-                                                    format,
-                                                    type,
-                                                    data, size,
-                                                    srcOffsetValue,
-                                                    ptr->GetState()
-                                                    );
+                canvas_native_webgl2_tex_image3d_offset(
+                                                        target,
+                                                        level,
+                                                        internalformat,
+                                                        width,
+                                                        height,
+                                                        depth,
+                                                        border,
+                                                        format,
+                                                        type,
+                                                        data, size,
+                                                        scaledOffset,
+                                                        ptr->GetState()
+                                                        );
+            });
             return;
         }
 
@@ -2719,29 +2690,23 @@ void WebGL2RenderingContext::TexSubImage3D(const v8::FunctionCallbackInfo<v8::Va
         auto imageOrPixelsOrOffsetObject = args[10];
 
         if (imageOrPixelsOrOffsetObject->IsArrayBufferView()) {
-            auto buf = imageOrPixelsOrOffsetObject.As<v8::ArrayBufferView>();
-
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->ByteLength();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<uint8_t *>((void *) data_ptr);
-
-
-            canvas_native_webgl2_tex_sub_image3d(
-                                                 target,
-                                                 level,
-                                                 xoffset,
-                                                 yoffset,
-                                                 zoffset,
-                                                 width,
-                                                 height,
-                                                 depth,
-                                                 format,
-                                                 type,
-                                                 data, size,
-                                                 ptr->GetState()
-                                                 );
+            WithArrayBufferViewBytes(imageOrPixelsOrOffsetObject.As<v8::ArrayBufferView>(),
+                                     [&](const uint8_t *data, size_t size) {
+                canvas_native_webgl2_tex_sub_image3d(
+                                                     target,
+                                                     level,
+                                                     xoffset,
+                                                     yoffset,
+                                                     zoffset,
+                                                     width,
+                                                     height,
+                                                     depth,
+                                                     format,
+                                                     type,
+                                                     data, size,
+                                                     ptr->GetState()
+                                                     );
+            });
 
             return;
         }
@@ -2884,37 +2849,29 @@ void WebGL2RenderingContext::TexSubImage3D(const v8::FunctionCallbackInfo<v8::Va
 
 
         if (imageOrPixelsOrOffsetObject->IsArrayBufferView()) {
-            auto buf = imageOrPixelsOrOffsetObject.As<v8::ArrayBufferView>();
+            WithArrayBufferViewBytes(imageOrPixelsOrOffsetObject.As<v8::ArrayBufferView>(),
+                                     [&](const uint8_t *data, size_t size) {
+                size_t scaledOffset = srcOffsetValue * size;
+                if (scaledOffset > size) {
+                    return;
+                }
 
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->ByteLength();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<uint8_t *>((void *) data_ptr);
-
-
-            srcOffsetValue =
-            srcOffsetValue * size;
-            if (srcOffsetValue > size) {
-                return;
-            }
-
-
-            canvas_native_webgl2_tex_sub_image3d_offset(
-                                                        target,
-                                                        level,
-                                                        xoffset,
-                                                        yoffset,
-                                                        zoffset,
-                                                        width,
-                                                        height,
-                                                        depth,
-                                                        format,
-                                                        type,
-                                                        data, size,
-                                                        srcOffsetValue,
-                                                        ptr->GetState()
-                                                        );
+                canvas_native_webgl2_tex_sub_image3d_offset(
+                                                            target,
+                                                            level,
+                                                            xoffset,
+                                                            yoffset,
+                                                            zoffset,
+                                                            width,
+                                                            height,
+                                                            depth,
+                                                            format,
+                                                            type,
+                                                            data, size,
+                                                            scaledOffset,
+                                                            ptr->GetState()
+                                                            );
+            });
         }
     }
 }
@@ -3129,20 +3086,15 @@ void WebGL2RenderingContext::Uniform1uiv(const v8::FunctionCallbackInfo<v8::Valu
         auto dataValue = args[1];
         if (location != nullptr &&
             dataValue->IsUint32Array()) {
-            auto buf = dataValue.As<v8::Uint32Array>();
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<uint32_t *>((void *) data_ptr);
-
-
-            canvas_native_webgl2_uniform1uiv(
-                                             location->GetUniformLocation(),
-                                             data, size,
-                                             ptr->GetState()
-                                             );
-        } else {
+            WithTypedArrayData<uint32_t>(dataValue.As<v8::ArrayBufferView>(),
+                                         [&](const uint32_t *data, size_t size) {
+                canvas_native_webgl2_uniform1uiv(
+                                                 location->GetUniformLocation(),
+                                                 data, size,
+                                                 ptr->GetState()
+                                                 );
+            });
+        } else if (location != nullptr && dataValue->IsArray()) {
             std::vector<uint32_t> buf;
             auto array = dataValue.As<v8::Array>();
             auto len = array->Length();
@@ -3186,20 +3138,15 @@ void WebGL2RenderingContext::Uniform2uiv(const v8::FunctionCallbackInfo<v8::Valu
         auto dataValue = args[1];
         if (location != nullptr &&
             dataValue->IsUint32Array()) {
-            auto buf = dataValue.As<v8::Uint32Array>();
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<uint32_t *>((void *) data_ptr);
-
-
-            canvas_native_webgl2_uniform2uiv(
-                                             location->GetUniformLocation(),
-                                             data, size,
-                                             ptr->GetState()
-                                             );
-        } else {
+            WithTypedArrayData<uint32_t>(dataValue.As<v8::ArrayBufferView>(),
+                                         [&](const uint32_t *data, size_t size) {
+                canvas_native_webgl2_uniform2uiv(
+                                                 location->GetUniformLocation(),
+                                                 data, size,
+                                                 ptr->GetState()
+                                                 );
+            });
+        } else if (location != nullptr && dataValue->IsArray()) {
             std::vector<uint32_t> buf;
             auto array = dataValue.As<v8::Array>();
             auto len = array->Length();
@@ -3242,21 +3189,15 @@ void WebGL2RenderingContext::Uniform3uiv(const v8::FunctionCallbackInfo<v8::Valu
         auto dataValue = args[1];
         if (location != nullptr &&
             dataValue->IsUint32Array()) {
-            auto buf = dataValue.As<v8::Uint32Array>();
-
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<uint32_t *>((void *) data_ptr);
-
-
-            canvas_native_webgl2_uniform3uiv(
-                                             location->GetUniformLocation(),
-                                             data, size,
-                                             ptr->GetState()
-                                             );
-        } else {
+            WithTypedArrayData<uint32_t>(dataValue.As<v8::ArrayBufferView>(),
+                                         [&](const uint32_t *data, size_t size) {
+                canvas_native_webgl2_uniform3uiv(
+                                                 location->GetUniformLocation(),
+                                                 data, size,
+                                                 ptr->GetState()
+                                                 );
+            });
+        } else if (location != nullptr && dataValue->IsArray()) {
             std::vector<uint32_t> buf;
             auto array = dataValue.As<v8::Array>();
             auto len = array->Length();
@@ -3299,21 +3240,15 @@ void WebGL2RenderingContext::Uniform4uiv(const v8::FunctionCallbackInfo<v8::Valu
         auto dataValue = args[1];
         if (location != nullptr) {
             if (dataValue->IsUint32Array()) {
-                auto buf = dataValue.As<v8::Uint32Array>();
-
-                auto array = buf->Buffer();
-                auto offset = buf->ByteOffset();
-                auto size = buf->Length();
-                auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-                auto data = static_cast<uint32_t *>((void *) data_ptr);
-
-
-                canvas_native_webgl2_uniform4uiv(
-                                                 location->GetUniformLocation(),
-                                                 data, size,
-                                                 ptr->GetState()
-                                                 );
-            } else {
+                WithTypedArrayData<uint32_t>(dataValue.As<v8::ArrayBufferView>(),
+                                             [&](const uint32_t *data, size_t size) {
+                    canvas_native_webgl2_uniform4uiv(
+                                                     location->GetUniformLocation(),
+                                                     data, size,
+                                                     ptr->GetState()
+                                                     );
+                });
+            } else if (dataValue->IsArray()) {
                 std::vector<uint32_t> buf;
                 auto array = dataValue.As<v8::Array>();
                 auto len = array->Length();
@@ -3387,22 +3322,17 @@ void WebGL2RenderingContext::UniformMatrix2x3fv(const v8::FunctionCallbackInfo<v
         auto transpose = args[1]->BooleanValue(isolate);
         auto dataValue = args[2];
 
-        if (dataValue->IsFloat32Array()) {
-            auto buf = dataValue.As<v8::Float32Array>();
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<float *>((void *) data_ptr);
-
-
-            canvas_native_webgl2_uniform_matrix2x3fv(
-                                                     location->GetUniformLocation(),
-                                                     transpose,
-                                                     data, size,
-                                                     ptr->GetState()
-                                                     );
-        } else if (dataValue->IsArray()) {
+        if (location != nullptr && dataValue->IsFloat32Array()) {
+            WithTypedArrayData<float>(dataValue.As<v8::ArrayBufferView>(),
+                                      [&](const float *data, size_t size) {
+                canvas_native_webgl2_uniform_matrix2x3fv(
+                                                         location->GetUniformLocation(),
+                                                         transpose,
+                                                         data, size,
+                                                         ptr->GetState()
+                                                         );
+            });
+        } else if (location != nullptr && dataValue->IsArray()) {
             std::vector<float> buf;
             auto array = dataValue.As<v8::Array>();
             auto len = array->Length();
@@ -3443,23 +3373,17 @@ void WebGL2RenderingContext::UniformMatrix2x4fv(const v8::FunctionCallbackInfo<v
         auto transpose = args[1]->BooleanValue(isolate);
         auto dataValue = args[2];
 
-        if (dataValue->IsFloat32Array()) {
-            auto buf = dataValue.As<v8::Float32Array>();
-
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<float *>((void *) data_ptr);
-
-
-            canvas_native_webgl2_uniform_matrix2x4fv(
-                                                     location->GetUniformLocation(),
-                                                     transpose,
-                                                     data, size,
-                                                     ptr->GetState()
-                                                     );
-        } else if (dataValue->IsArray()) {
+        if (location != nullptr && dataValue->IsFloat32Array()) {
+            WithTypedArrayData<float>(dataValue.As<v8::ArrayBufferView>(),
+                                      [&](const float *data, size_t size) {
+                canvas_native_webgl2_uniform_matrix2x4fv(
+                                                         location->GetUniformLocation(),
+                                                         transpose,
+                                                         data, size,
+                                                         ptr->GetState()
+                                                         );
+            });
+        } else if (location != nullptr && dataValue->IsArray()) {
             std::vector<float> buf;
             auto array = dataValue.As<v8::Array>();
             auto len = array->Length();
@@ -3500,24 +3424,17 @@ void WebGL2RenderingContext::UniformMatrix3x2fv(const v8::FunctionCallbackInfo<v
         auto transpose = args[1]->BooleanValue(isolate);
         auto dataValue = args[2];
 
-        if (dataValue->IsFloat32Array()) {
-            auto buf = dataValue.As<v8::Float32Array>();
-
-
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<float *>((void *) data_ptr);
-
-
-            canvas_native_webgl2_uniform_matrix3x2fv(
-                                                     location->GetUniformLocation(),
-                                                     transpose,
-                                                     data, size,
-                                                     ptr->GetState()
-                                                     );
-        } else if (dataValue->IsArray()) {
+        if (location != nullptr && dataValue->IsFloat32Array()) {
+            WithTypedArrayData<float>(dataValue.As<v8::ArrayBufferView>(),
+                                      [&](const float *data, size_t size) {
+                canvas_native_webgl2_uniform_matrix3x2fv(
+                                                         location->GetUniformLocation(),
+                                                         transpose,
+                                                         data, size,
+                                                         ptr->GetState()
+                                                         );
+            });
+        } else if (location != nullptr && dataValue->IsArray()) {
             std::vector<float> buf;
             auto array = dataValue.As<v8::Array>();
             auto len = array->Length();
@@ -3558,22 +3475,17 @@ void WebGL2RenderingContext::UniformMatrix3x4fv(const v8::FunctionCallbackInfo<v
         auto transpose = args[1]->BooleanValue(isolate);
         auto dataValue = args[2];
 
-        if (dataValue->IsFloat32Array()) {
-            auto buf = dataValue.As<v8::Float32Array>();
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<float *>((void *) data_ptr);
-
-
-            canvas_native_webgl2_uniform_matrix3x4fv(
-                                                     location->GetUniformLocation(),
-                                                     transpose,
-                                                     data, size,
-                                                     ptr->GetState()
-                                                     );
-        } else if (dataValue->IsArray()) {
+        if (location != nullptr && dataValue->IsFloat32Array()) {
+            WithTypedArrayData<float>(dataValue.As<v8::ArrayBufferView>(),
+                                      [&](const float *data, size_t size) {
+                canvas_native_webgl2_uniform_matrix3x4fv(
+                                                         location->GetUniformLocation(),
+                                                         transpose,
+                                                         data, size,
+                                                         ptr->GetState()
+                                                         );
+            });
+        } else if (location != nullptr && dataValue->IsArray()) {
             std::vector<float> buf;
             auto array = dataValue.As<v8::Array>();
             auto len = array->Length();
@@ -3614,22 +3526,17 @@ void WebGL2RenderingContext::UniformMatrix4x2fv(const v8::FunctionCallbackInfo<v
         auto transpose = args[1]->BooleanValue(isolate);
         auto dataValue = args[2];
 
-        if (dataValue->IsFloat32Array()) {
-            auto buf = dataValue.As<v8::Float32Array>();
-
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<float *>((void *) data_ptr);
-
-            canvas_native_webgl2_uniform_matrix4x2fv(
-                                                     location->GetUniformLocation(),
-                                                     transpose,
-                                                     data, size,
-                                                     ptr->GetState()
-                                                     );
-        } else if (dataValue->IsArray()) {
+        if (location != nullptr && dataValue->IsFloat32Array()) {
+            WithTypedArrayData<float>(dataValue.As<v8::ArrayBufferView>(),
+                                      [&](const float *data, size_t size) {
+                canvas_native_webgl2_uniform_matrix4x2fv(
+                                                         location->GetUniformLocation(),
+                                                         transpose,
+                                                         data, size,
+                                                         ptr->GetState()
+                                                         );
+            });
+        } else if (location != nullptr && dataValue->IsArray()) {
             std::vector<float> buf;
             auto array = dataValue.As<v8::Array>();
             auto len = array->Length();
@@ -3670,21 +3577,17 @@ void WebGL2RenderingContext::UniformMatrix4x3fv(const v8::FunctionCallbackInfo<v
         auto transpose = args[1]->BooleanValue(isolate);
         auto dataValue = args[2];
 
-        if (dataValue->IsFloat32Array()) {
-            auto buf = dataValue.As<v8::Float32Array>();
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<float *>((void *) data_ptr);
-
-            canvas_native_webgl2_uniform_matrix4x3fv(
-                                                     location->GetUniformLocation(),
-                                                     transpose,
-                                                     data, size,
-                                                     ptr->GetState()
-                                                     );
-        } else if (dataValue->IsArray()) {
+        if (location != nullptr && dataValue->IsFloat32Array()) {
+            WithTypedArrayData<float>(dataValue.As<v8::ArrayBufferView>(),
+                                      [&](const float *data, size_t size) {
+                canvas_native_webgl2_uniform_matrix4x3fv(
+                                                         location->GetUniformLocation(),
+                                                         transpose,
+                                                         data, size,
+                                                         ptr->GetState()
+                                                         );
+            });
+        } else if (location != nullptr && dataValue->IsArray()) {
             std::vector<float> buf;
             auto array = dataValue.As<v8::Array>();
             auto len = array->Length();
@@ -3792,20 +3695,14 @@ void WebGL2RenderingContext::VertexAttribI4iv(const v8::FunctionCallbackInfo<v8:
                                       context).ToChecked();
     auto value = args[1];
     if (value->IsInt32Array()) {
-        auto buf = value.As<v8::Int32Array>();
-
-        auto array = buf->Buffer();
-        auto offset = buf->ByteOffset();
-        auto size = buf->Length();
-        auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-        auto data = static_cast<int32_t *>((void *) data_ptr);
-
-
-        canvas_native_webgl2_vertex_attrib_i4iv(
-                                                index,
-                                                data, size,
-                                                ptr->GetState()
-                                                );
+        WithTypedArrayData<int32_t>(value.As<v8::ArrayBufferView>(),
+                                    [&](const int32_t *data, size_t size) {
+            canvas_native_webgl2_vertex_attrib_i4iv(
+                                                    index,
+                                                    data, size,
+                                                    ptr->GetState()
+                                                    );
+        });
     } else if (value->IsArray()) {
         auto array = value.As<v8::Array>();
         auto len = array->Length();
@@ -3874,19 +3771,14 @@ void WebGL2RenderingContext::VertexAttribI4uiv(const v8::FunctionCallbackInfo<v8
                                       context).ToChecked();
     auto value = args[1];
     if (value->IsUint32Array()) {
-        auto buf = value.As<v8::Uint32Array>();
-        auto array = buf->Buffer();
-        auto offset = buf->ByteOffset();
-        auto size = buf->Length();
-        auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-        auto data = static_cast<uint32_t *>((void *) data_ptr);
-
-
-        canvas_native_webgl2_vertex_attrib_i4uiv(
-                                                 index,
-                                                 data, size,
-                                                 ptr->GetState()
-                                                 );
+        WithTypedArrayData<uint32_t>(value.As<v8::ArrayBufferView>(),
+                                     [&](const uint32_t *data, size_t size) {
+            canvas_native_webgl2_vertex_attrib_i4uiv(
+                                                     index,
+                                                     data, size,
+                                                     ptr->GetState()
+                                                     );
+        });
     } else if (value->IsArray()) {
         auto array = value.As<v8::Array>();
         auto len = array->Length();

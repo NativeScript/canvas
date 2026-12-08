@@ -41,6 +41,37 @@ export function installSourceOffsets(proto: Record<string, any>): void {
 	}
 }
 
+function callAt(fn: (...args: any[]) => any, self: unknown, argc: number, a0: unknown, a1: unknown, a2: unknown, a3: unknown, a4: unknown, a5: unknown, a6: unknown, a7: unknown, a8: unknown, a9: unknown, a10: unknown, a11: unknown) {
+	switch (argc) {
+		case 0:
+			return fn.call(self);
+		case 1:
+			return fn.call(self, a0);
+		case 2:
+			return fn.call(self, a0, a1);
+		case 3:
+			return fn.call(self, a0, a1, a2);
+		case 4:
+			return fn.call(self, a0, a1, a2, a3);
+		case 5:
+			return fn.call(self, a0, a1, a2, a3, a4);
+		case 6:
+			return fn.call(self, a0, a1, a2, a3, a4, a5);
+		case 7:
+			return fn.call(self, a0, a1, a2, a3, a4, a5, a6);
+		case 8:
+			return fn.call(self, a0, a1, a2, a3, a4, a5, a6, a7);
+		case 9:
+			return fn.call(self, a0, a1, a2, a3, a4, a5, a6, a7, a8);
+		case 10:
+			return fn.call(self, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
+		case 11:
+			return fn.call(self, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
+		default:
+			return fn.call(self, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
+	}
+}
+
 // The uniform and buffer setters run many times a frame, so they test `offset` rather than collect a rest
 // array or read `arguments`; both allocate on every call unless V8 inlines the wrapper.
 function wrap(original: (...args: any[]) => any, viewAt: number, offsetAt: number, hasLength: boolean) {
@@ -64,15 +95,58 @@ function wrap(original: (...args: any[]) => any, viewAt: number, offsetAt: numbe
 		};
 	}
 
-	// The texture and readPixels wrappers dispatch on arguments.length, so the count is passed through as is.
-	return function (this: unknown) {
-		if (arguments.length <= offsetAt || !ArrayBuffer.isView(arguments[viewAt])) {
-			return original.apply(this, arguments as any);
+	if (offsetAt === 7) {
+		return function (this: unknown, a0: unknown, a1: unknown, a2: unknown, a3: unknown, a4: unknown, a5: unknown, a6: unknown, a7?: number, a8?: number, a9?: unknown, a10?: unknown, a11?: unknown) {
+			const argc = arguments.length;
+			if (argc === 7) return original.call(this, a0, a1, a2, a3, a4, a5, a6);
+			if (argc > 7 && ArrayBuffer.isView(a6)) {
+				return original.call(this, a0, a1, a2, a3, a4, a5, sourceView(a6, a7 ?? 0, hasLength ? (a8 ?? 0) : 0));
+			}
+			return callAt(original, this, argc, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
+		};
+	}
+
+	if (offsetAt === 8) {
+		return function (this: unknown, a0: unknown, a1: unknown, a2: unknown, a3: unknown, a4: unknown, a5: unknown, a6: unknown, a7: unknown, a8?: number, a9?: number, a10?: unknown, a11?: unknown) {
+			const argc = arguments.length;
+			if (argc === 8) return original.call(this, a0, a1, a2, a3, a4, a5, a6, a7);
+			if (argc > 8 && ArrayBuffer.isView(a7)) {
+				return original.call(this, a0, a1, a2, a3, a4, a5, a6, sourceView(a7, a8 ?? 0, a9 ?? 0));
+			}
+			return callAt(original, this, argc, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
+		};
+	}
+
+	if (offsetAt === 9) {
+		return function (this: unknown, a0: unknown, a1: unknown, a2: unknown, a3: unknown, a4: unknown, a5: unknown, a6: unknown, a7: unknown, a8: unknown, a9?: number, a10?: unknown, a11?: unknown) {
+			const argc = arguments.length;
+			if (argc === 9) return original.call(this, a0, a1, a2, a3, a4, a5, a6, a7, a8);
+			if (argc === 6) return original.call(this, a0, a1, a2, a3, a4, a5);
+			if (argc === 7) return original.call(this, a0, a1, a2, a3, a4, a5, a6);
+			if (argc > 9 && ArrayBuffer.isView(a8)) {
+				return original.call(this, a0, a1, a2, a3, a4, a5, a6, a7, sourceView(a8, a9 ?? 0, 0));
+			}
+			return callAt(original, this, argc, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
+		};
+	}
+
+	if (offsetAt === 10) {
+		return function (this: unknown, a0: unknown, a1: unknown, a2: unknown, a3: unknown, a4: unknown, a5: unknown, a6: unknown, a7: unknown, a8: unknown, a9: unknown, a10?: number, a11?: unknown) {
+			const argc = arguments.length;
+			if (argc === 10) return original.call(this, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
+			if (argc > 10 && ArrayBuffer.isView(a9)) {
+				return original.call(this, a0, a1, a2, a3, a4, a5, a6, a7, a8, sourceView(a9, a10 ?? 0, 0));
+			}
+			return callAt(original, this, argc, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
+		};
+	}
+
+	return function (this: unknown, a0: unknown, a1: unknown, a2: unknown, a3: unknown, a4: unknown, a5: unknown, a6: unknown, a7: unknown, a8: unknown, a9: unknown, a10: unknown, a11?: number) {
+		const argc = arguments.length;
+		if (argc === 11) return original.call(this, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10);
+		if (argc > 11 && ArrayBuffer.isView(a10)) {
+			return original.call(this, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, sourceView(a10, a11 ?? 0, 0));
 		}
-
-		const args = Array.prototype.slice.call(arguments, 0, offsetAt);
-		args[viewAt] = view(arguments[viewAt], arguments[offsetAt], arguments[offsetAt + 1]);
-
-		return original.apply(this, args);
+		return callAt(original, this, argc, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
 	};
 }

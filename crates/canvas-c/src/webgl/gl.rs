@@ -14,8 +14,18 @@ use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_void};
 #[cfg(not(any(target_os = "linux", target_os = "windows")))]
 use std::ptr::NonNull;
+use smallvec::SmallVec;
 use std::cell::UnsafeCell;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+
+/// Copies a uniform/attrib array so it can move into a posted GL job; up to 16 values stay inline.
+#[inline]
+pub(crate) fn copy_small<T: Copy>(ptr: *const T, len: usize) -> SmallVec<[T; 16]> {
+    if ptr.is_null() || len == 0 {
+        return SmallVec::new();
+    }
+    SmallVec::from_slice(unsafe { std::slice::from_raw_parts(ptr, len) })
+}
 
 /* GL */
 
@@ -4740,11 +4750,10 @@ pub extern "C" fn canvas_native_webgl_uniform1fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
-        canvas_webgl::webgl::canvas_native_webgl_uniform1fv(location, &value, state)
+        canvas_webgl::webgl::canvas_native_webgl_uniform1fv(location, value.as_slice(), state)
     })
 }
 
@@ -4763,11 +4772,10 @@ pub extern "C" fn canvas_native_webgl_uniform1iv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
-        canvas_webgl::webgl::canvas_native_webgl_uniform1iv(location, &value, state)
+        canvas_webgl::webgl::canvas_native_webgl_uniform1iv(location, value.as_slice(), state)
     })
 }
 
@@ -4793,11 +4801,10 @@ pub extern "C" fn canvas_native_webgl_uniform2fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
-        canvas_webgl::webgl::canvas_native_webgl_uniform2fv(location, &value, state)
+        canvas_webgl::webgl::canvas_native_webgl_uniform2fv(location, value.as_slice(), state)
     })
 }
 
@@ -4823,11 +4830,10 @@ pub extern "C" fn canvas_native_webgl_uniform2iv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
-        canvas_webgl::webgl::canvas_native_webgl_uniform2iv(location, &value, state)
+        canvas_webgl::webgl::canvas_native_webgl_uniform2iv(location, value.as_slice(), state)
     })
 }
 
@@ -4854,11 +4860,10 @@ pub extern "C" fn canvas_native_webgl_uniform3fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
-        canvas_webgl::webgl::canvas_native_webgl_uniform3fv(location, &value, state)
+        canvas_webgl::webgl::canvas_native_webgl_uniform3fv(location, value.as_slice(), state)
     })
 }
 
@@ -4885,11 +4890,10 @@ pub extern "C" fn canvas_native_webgl_uniform3iv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
-        canvas_webgl::webgl::canvas_native_webgl_uniform3iv(location, &value, state)
+        canvas_webgl::webgl::canvas_native_webgl_uniform3iv(location, value.as_slice(), state)
     })
 }
 
@@ -4917,11 +4921,10 @@ pub extern "C" fn canvas_native_webgl_uniform4fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
-        canvas_webgl::webgl::canvas_native_webgl_uniform4fv(location, &value, state)
+        canvas_webgl::webgl::canvas_native_webgl_uniform4fv(location, value.as_slice(), state)
     })
 }
 
@@ -4949,11 +4952,10 @@ pub extern "C" fn canvas_native_webgl_uniform4iv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
-        canvas_webgl::webgl::canvas_native_webgl_uniform4iv(location, &value, state)
+        canvas_webgl::webgl::canvas_native_webgl_uniform4iv(location, value.as_slice(), state)
     })
 }
 
@@ -4966,12 +4968,11 @@ pub extern "C" fn canvas_native_webgl_uniform_matrix2fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform_matrix2fv(
-            location, transpose, &value, state,
+            location, transpose, value.as_slice(), state,
         )
     })
 }
@@ -4985,12 +4986,11 @@ pub extern "C" fn canvas_native_webgl_uniform_matrix3fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform_matrix3fv(
-            location, transpose, &value, state,
+            location, transpose, value.as_slice(), state,
         )
     })
 }
@@ -5004,12 +5004,11 @@ pub extern "C" fn canvas_native_webgl_uniform_matrix4fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform_matrix4fv(
-            location, transpose, &value, state,
+            location, transpose, value.as_slice(), state,
         )
     })
 }
@@ -5047,11 +5046,10 @@ pub extern "C" fn canvas_native_webgl_vertex_attrib1fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
-        canvas_webgl::webgl::canvas_native_webgl_vertex_attrib1fv(index, &value, state)
+        canvas_webgl::webgl::canvas_native_webgl_vertex_attrib1fv(index, value.as_slice(), state)
     })
 }
 
@@ -5077,11 +5075,10 @@ pub extern "C" fn canvas_native_webgl_vertex_attrib2fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
-        canvas_webgl::webgl::canvas_native_webgl_vertex_attrib2fv(index, &value, state)
+        canvas_webgl::webgl::canvas_native_webgl_vertex_attrib2fv(index, value.as_slice(), state)
     })
 }
 
@@ -5108,11 +5105,10 @@ pub extern "C" fn canvas_native_webgl_vertex_attrib3fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
-        canvas_webgl::webgl::canvas_native_webgl_vertex_attrib3fv(index, &value, state)
+        canvas_webgl::webgl::canvas_native_webgl_vertex_attrib3fv(index, value.as_slice(), state)
     })
 }
 
@@ -5140,11 +5136,10 @@ pub extern "C" fn canvas_native_webgl_vertex_attrib4fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = copy_small(value, size);
     state.post(move |state| {
-        canvas_webgl::webgl::canvas_native_webgl_vertex_attrib4fv(index, &value, state)
+        canvas_webgl::webgl::canvas_native_webgl_vertex_attrib4fv(index, value.as_slice(), state)
     })
 }
 

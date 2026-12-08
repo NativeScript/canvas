@@ -72,6 +72,19 @@ async function webglKeepsDrawing(type: 'webgl' | 'webgl2') {
 	equal(glPixel(gl).join(','), '0,255,0,255');
 }
 
+/** Not inlined into a test: an async test's locals outlive its awaits, and so would the canvas. */
+function drawDetached(threaded: boolean, color: string, expected: [number, number, number, number]) {
+	const canvas = new Canvas();
+	canvas.width = 256;
+	canvas.height = 256;
+	const ctx = canvas.getContext('2d', { threaded }) as any;
+	ok(ctx, 'no 2d context');
+	ctx.fillStyle = color;
+	ctx.fillRect(0, 0, 8, 8);
+	pixelEqual(ctx, 4, 4, expected);
+	(canvas as any).disposeNativeView();
+}
+
 function renderFrame(device: any, ctx: any) {
 	const texture = ctx.getCurrentTexture();
 	ok(texture, 'no current texture');
@@ -387,5 +400,19 @@ export function registerLifecycleSpec() {
 			await wait(200);
 			await collect();
 		});
+
+		// Android: detached 2D canvases share one GL context, freed with the last of them.
+		for (const threaded of [true, false]) {
+			test(`a detached 2d canvas draws after every earlier one was collected (${threaded ? 'threaded' : 'direct'})`, async () => {
+				for (let i = 0; i < 3; i++) {
+					drawDetached(threaded, '#ff0000', [255, 0, 0, 255]);
+				}
+				for (let i = 0; i < 3; i++) {
+					await collect();
+					await wait(100);
+				}
+				drawDetached(threaded, '#00ff00', [0, 255, 0, 255]);
+			});
+		}
 	});
 }

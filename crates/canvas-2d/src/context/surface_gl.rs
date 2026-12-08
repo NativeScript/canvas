@@ -14,7 +14,7 @@ const RESOURCE_CACHE_LIMIT: usize = 32 << 20;
 pub enum GlContext {
     Owned(canvas_core::gpu::gl::GLContext),
     #[cfg(target_os = "android")]
-    Shared(std::rc::Rc<canvas_core::gpu::gl::GLContext>),
+    Shared(shared_offscreen::SharedGlRef),
 }
 
 #[cfg(feature = "gl")]
@@ -25,7 +25,7 @@ impl std::ops::Deref for GlContext {
         match self {
             Self::Owned(gl) => gl,
             #[cfg(target_os = "android")]
-            Self::Shared(gl) => gl,
+            Self::Shared(gl) => &gl.0,
         }
     }
 }
@@ -93,12 +93,36 @@ mod shared_offscreen {
         static LAST_PURGE: Cell<Option<Instant>> = const { Cell::new(None) };
     }
 
-    pub(super) fn get() -> Option<(Rc<GLContext>, gpu::DirectContext)> {
+    /// The last one dropped frees the thread's shared context and its Skia cache, so it must drop
+    /// after the canvas's surface and `DirectContext`.
+    pub struct SharedGlRef(pub(super) Rc<GLContext>);
+
+    impl Drop for SharedGlRef {
+        fn drop(&mut self) {
+            let shared = SHARED_GL.try_with(|cell| {
+                let mut slot = cell.borrow_mut();
+                let last = slot.as_ref().is_some_and(|shared| {
+                    Rc::ptr_eq(&shared.gl_context, &self.0) && Rc::strong_count(&self.0) == 2
+                });
+                if last {
+                    slot.take()
+                } else {
+                    None
+                }
+            });
+            drop(shared);
+        }
+    }
+
+    pub(super) fn get() -> Option<(SharedGlRef, gpu::DirectContext)> {
         SHARED_GL.with(|cell| {
             let mut slot = cell.borrow_mut();
             if let Some(shared) = slot.as_mut() {
                 if !shared.direct_context.abandoned() && shared.gl_context.make_current() {
-                    return Some((Rc::clone(&shared.gl_context), shared.direct_context.clone()));
+                    return Some((
+                        SharedGlRef(Rc::clone(&shared.gl_context)),
+                        shared.direct_context.clone(),
+                    ));
                 }
             }
             *slot = None;
@@ -130,7 +154,7 @@ mod shared_offscreen {
                 direct_context: direct_context.clone(),
                 gl_context: Rc::clone(&gl_context),
             });
-            Some((gl_context, direct_context))
+            Some((SharedGlRef(gl_context), direct_context))
         })
     }
 

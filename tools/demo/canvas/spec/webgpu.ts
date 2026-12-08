@@ -352,6 +352,112 @@ export function registerWebGPUSpec() {
 			arrayEqual(mapped, Array.from(source) as any);
 		});
 
+		async function readBytes(device: any, buffer: any, size: number) {
+			const readback = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+			const encoder = device.createCommandEncoder();
+			encoder.copyBufferToBuffer(buffer, 0, readback, 0, size);
+			device.queue.submit([encoder.finish()]);
+			await readback.mapAsync(GPUMapMode.READ);
+			const bytes = Array.from(new Uint8Array(readback.getMappedRange().slice(0)));
+			readback.unmap();
+			readback.destroy();
+			return bytes;
+		}
+
+		function makeTarget(device: any, size: number) {
+			return device.createBuffer({ size, usage: GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST });
+		}
+
+		test('writeBuffer offsets and sizes count elements for a TypedArray', async () => {
+			const { device } = await getDevice();
+			const target = makeTarget(device, 32);
+			device.queue.writeBuffer(target, 4, new Uint32Array([10, 11, 12, 13, 14, 15]), 2, 3);
+			const words = new Uint32Array(new Uint8Array(await readBytes(device, target, 32)).buffer);
+			arrayEqual(Array.from(words), [0, 12, 13, 14, 0, 0, 0, 0]);
+		});
+
+		test('writeBuffer offsets and sizes count bytes for an ArrayBuffer, DataView and Array', async () => {
+			const { device } = await getDevice();
+			const source = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+			const fromBuffer = makeTarget(device, 8);
+			device.queue.writeBuffer(fromBuffer, 0, source.buffer, 4, 8);
+			arrayEqual(await readBytes(device, fromBuffer, 8), [5, 6, 7, 8, 9, 10, 11, 12]);
+
+			const fromView = makeTarget(device, 8);
+			device.queue.writeBuffer(fromView, 0, new DataView(source.buffer, 2, 8), 4);
+			arrayEqual(await readBytes(device, fromView, 8), [7, 8, 9, 10, 0, 0, 0, 0]);
+
+			const fromArray = makeTarget(device, 8);
+			device.queue.writeBuffer(fromArray, 0, [21, 22, 23, 24, 25, 26, 27, 28] as any, 4);
+			arrayEqual(await readBytes(device, fromArray, 8), [25, 26, 27, 28, 0, 0, 0, 0]);
+		});
+
+		test('writeBuffer pads an unaligned size with zeros and clamps a size past the data', async () => {
+			const { device } = await getDevice();
+			const target = makeTarget(device, 16);
+			device.queue.writeBuffer(target, 0, new Uint8Array(16).fill(255));
+			device.queue.writeBuffer(target, 0, new Uint8Array([1, 2, 3]));
+			device.queue.writeBuffer(target, 8, new Uint8Array([4, 5, 6, 7]), 0, 100);
+			arrayEqual(await readBytes(device, target, 16), [1, 2, 3, 0, 255, 255, 255, 255, 4, 5, 6, 7, 255, 255, 255, 255]);
+		});
+
+		test('writeBuffer in a hot loop keeps every write in order', async () => {
+			const { device } = await getDevice();
+			const small = makeTarget(device, 64);
+			const large = makeTarget(device, 512);
+			const floats = new Float32Array(4);
+			const words = new Uint32Array(32);
+			const iterations = 20000;
+			for (let i = 0; i < iterations; i++) {
+				floats[0] = i;
+				floats[1] = i + 1;
+				floats[2] = i + 2;
+				floats[3] = i + 3;
+				device.queue.writeBuffer(small, (i & 3) * 16, floats);
+				words.fill(i);
+				device.queue.writeBuffer(large, (i & 3) * 128, words, 1, 30);
+			}
+			const smallFloats = Array.from(new Float32Array(new Uint8Array(await readBytes(device, small, 64)).buffer));
+			const expected: number[] = [];
+			for (let slot = 0; slot < 4; slot++) {
+				const last = iterations - 4 + slot;
+				expected.push(last, last + 1, last + 2, last + 3);
+			}
+			arrayEqual(smallFloats, expected);
+			const largeWords = Array.from(new Uint32Array(new Uint8Array(await readBytes(device, large, 512)).buffer));
+			for (let slot = 0; slot < 4; slot++) {
+				const last = iterations - 4 + slot;
+				const row = largeWords.slice(slot * 32, slot * 32 + 32);
+				arrayEqual(row, [...new Array(30).fill(last), 0, 0]);
+			}
+		});
+
+		test('copyBufferToBuffer copies a range between offsets, in a hot loop too', async () => {
+			const { device } = await getDevice();
+			const source = makeTarget(device, 64);
+			const target = makeTarget(device, 64);
+			const bytes = new Uint8Array(64);
+			for (let i = 0; i < 64; i++) {
+				bytes[i] = i;
+			}
+			device.queue.writeBuffer(source, 0, bytes);
+			const encoder = device.createCommandEncoder();
+			for (let i = 0; i < 5000; i++) {
+				encoder.copyBufferToBuffer(source, 8, target, 16, 8);
+			}
+			encoder.copyBufferToBuffer(source, 32, target, 40, 4);
+			device.queue.submit([encoder.finish()]);
+			const result = await readBytes(device, target, 64);
+			const expected = new Array(64).fill(0);
+			for (let i = 0; i < 8; i++) {
+				expected[16 + i] = 8 + i;
+			}
+			for (let i = 0; i < 4; i++) {
+				expected[40 + i] = 32 + i;
+			}
+			arrayEqual(result, expected);
+		});
+
 		test('a shader module compiles', async () => {
 			const { device } = await getDevice();
 			const module = device.createShaderModule({

@@ -157,6 +157,17 @@ pub(crate) fn timeline_of(sink: &ErrorSink) -> Arc<super::queue_thread::Timeline
     Arc::clone(&sink.lock().timeline)
 }
 
+/// `timeline_of` and `scopes_of` under one lock, for per-call paths.
+pub(crate) fn timeline_and_scopes_of(
+    sink: &ErrorSink,
+) -> (Arc<super::queue_thread::Timeline>, super::queue_thread::ScopeSnapshot) {
+    let sink = sink.lock();
+    (
+        Arc::clone(&sink.timeline),
+        super::queue_thread::ScopeSnapshot(sink.open_scopes.clone()),
+    )
+}
+
 /// The error scopes open now, for work queued now.
 pub(crate) fn scopes_of(sink: &ErrorSink) -> super::queue_thread::ScopeSnapshot {
     super::queue_thread::ScopeSnapshot(sink.lock().open_scopes.clone())

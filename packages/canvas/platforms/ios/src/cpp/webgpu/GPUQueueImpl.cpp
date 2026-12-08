@@ -74,9 +74,8 @@ v8::Local<v8::FunctionTemplate> GPUQueueImpl::GetCtor(v8::Isolate *isolate) {
             v8::FunctionTemplate::New(isolate, &SubmitWorkDone));
 
 
-    tmpl->Set(
-            ConvertToV8String(isolate, "writeBuffer"),
-            v8::FunctionTemplate::New(isolate, &WriteBuffer));
+    SetFastMethod(isolate, tmpl, "writeBuffer", WriteBuffer, &fast_write_buffer_,
+                  v8::Local<v8::Value>());
 
 
     tmpl->Set(
@@ -497,67 +496,62 @@ void GPUQueueImpl::SubmitWorkDone(const v8::FunctionCallbackInfo<v8::Value> &arg
 
 }
 
-void GPUQueueImpl::WriteBuffer(const v8::FunctionCallbackInfo<v8::Value> &args) {
-    auto *ptr = GetPointer(args.This());
-    if (ptr == nullptr) {
+v8::CFunction GPUQueueImpl::fast_write_buffer_(v8::CFunction::Make(GPUQueueImpl::FastWriteBuffer));
+
+// `data_offset` and `size` are bytes and are clamped to `data`; a negative size means the rest.
+static void WriteBufferBytes(GPUQueueImpl *queue, GPUBufferImpl *buffer, double buffer_offset,
+                             v8::Local<v8::Value> data, double data_offset, double size) {
+    auto write = [&](const uint8_t *bytes, size_t len) {
+        size_t offset = 0;
+        if (data_offset > 0) {
+            offset = data_offset >= static_cast<double>(len) ? len : static_cast<size_t>(data_offset);
+        }
+        size_t count = len - offset;
+        if (size >= 0 && size < static_cast<double>(count)) {
+            count = static_cast<size_t>(size);
+        }
+        if (count == 0) {
+            return;
+        }
+        canvas_native_webgpu_queue_write_buffer_size(
+                queue->GetGPUQueue(), buffer->GetGPUBuffer(),
+                buffer_offset > 0 ? static_cast<uint64_t>(buffer_offset) : 0,
+                bytes, len, offset, count);
+    };
+    if (data->IsArrayBufferView()) {
+        WithArrayBufferViewBytes(data.As<v8::ArrayBufferView>(), write);
+    } else if (data->IsArrayBuffer()) {
+        WithArrayBufferBytes(data.As<v8::ArrayBuffer>(), write);
+    }
+}
+
+void GPUQueueImpl::FastWriteBuffer(v8::Local<v8::Object> receiver_obj,
+                                   v8::Local<v8::Object> buffer_obj, double buffer_offset,
+                                   v8::Local<v8::Value> data, double data_offset, double size) {
+    auto *ptr = GetPointer(receiver_obj);
+    if (ptr == nullptr || GetNativeType(buffer_obj) != NativeType::GPUBuffer) {
         return;
     }
-
-    auto bufferValue = args[0];
-    if (bufferValue.IsEmpty() || !bufferValue->IsObject()) {
-        return;
-    }
-
-    auto buffer = GPUBufferImpl::GetPointer(bufferValue.As<v8::Object>());
+    auto buffer = GPUBufferImpl::GetPointer(buffer_obj);
     if (buffer == nullptr) {
         return;
     }
+    WriteBufferBytes(ptr, buffer, buffer_offset, data, data_offset, size);
+}
 
-    uint64_t bufferOffset = args[1]->IsNumber()
-                            ? static_cast<uint64_t>(args[1].As<v8::Number>()->Value())
-                            : 0;
-    uint64_t dataOffset = args[3]->IsNumber()
-                          ? static_cast<uint64_t>(args[3].As<v8::Number>()->Value())
-                          : 0;
-
-    auto sizeValue = args[4];
-    int64_t size = -1;
-    bool hasSize = false;
-    if (!sizeValue.IsEmpty() && sizeValue->IsNumber()) {
-        size = static_cast<int64_t>(sizeValue.As<v8::Number>()->Value());
-        hasSize = size >= 0;
-    }
-
-    auto dispatchWrite = [&](const uint8_t *data, size_t data_size) {
-        if (hasSize) {
-            canvas_native_webgpu_queue_write_buffer_size(
-                    ptr->GetGPUQueue(),
-                    buffer->GetGPUBuffer(),
-                    bufferOffset,
-                    data,
-                    data_size,
-                    dataOffset,
-                    static_cast<size_t>(size));
-        } else {
-            canvas_native_webgpu_queue_write_buffer(
-                    ptr->GetGPUQueue(),
-                    buffer->GetGPUBuffer(),
-                    bufferOffset,
-                    data,
-                    data_size,
-                    dataOffset);
-        }
-    };
-
-    auto dataArg = args[2];
-    if (dataArg.IsEmpty()) {
+void GPUQueueImpl::WriteBuffer(const v8::FunctionCallbackInfo<v8::Value> &args) {
+    auto *ptr = GetPointer(args.This());
+    if (ptr == nullptr || !args[0]->IsObject()) {
         return;
     }
-    if (dataArg->IsArrayBufferView()) {
-        WithArrayBufferViewBytes(dataArg.As<v8::ArrayBufferView>(), dispatchWrite);
-    } else if (dataArg->IsArrayBuffer()) {
-        WithArrayBufferBytes(dataArg.As<v8::ArrayBuffer>(), dispatchWrite);
+    auto buffer = GPUBufferImpl::GetPointer(args[0].As<v8::Object>());
+    if (buffer == nullptr) {
+        return;
     }
+    auto number = [&](int index, double fallback) {
+        return args[index]->IsNumber() ? args[index].As<v8::Number>()->Value() : fallback;
+    };
+    WriteBufferBytes(ptr, buffer, number(1, 0), args[2], number(3, 0), number(4, -1));
 }
 
 void GPUQueueImpl::WriteTexture(const v8::FunctionCallbackInfo<v8::Value> &args) {

@@ -47,6 +47,12 @@ public:
 
     static void WriteBuffer(const v8::FunctionCallbackInfo<v8::Value> &args);
 
+    static void FastWriteBuffer(v8::Local<v8::Object> receiver_obj,
+                                v8::Local<v8::Object> buffer_obj, double buffer_offset,
+                                v8::Local<v8::Value> data, double data_offset, double size);
+
+    static v8::CFunction fast_write_buffer_;
+
     static void WriteTexture(const v8::FunctionCallbackInfo<v8::Value> &args);
 
 

@@ -65,16 +65,7 @@ fn gl_interface() -> Option<Interface> {
 #[cfg(feature = "gl")]
 fn make_direct_context() -> Option<gpu::DirectContext> {
     let interface = gl_interface()?;
-    #[cfg(target_os = "android")]
-    {
-        let mut ctx = gpu::direct_contexts::make_gl(interface, None)?;
-        ctx.set_resource_cache_limit(RESOURCE_CACHE_LIMIT);
-        Some(ctx)
-    }
-    #[cfg(not(target_os = "android"))]
-    {
-        gpu::direct_contexts::make_gl(interface, None)
-    }
+    gpu::direct_contexts::make_gl(interface, None)
 }
 
 #[cfg(all(feature = "gl", target_os = "android"))]
@@ -131,7 +122,9 @@ mod shared_offscreen {
             if !gl_context.make_current() {
                 return None;
             }
-            let direct_context = make_direct_context()?;
+            // Shared by every offscreen canvas on the thread; on-screen canvases keep Skia's default.
+            let mut direct_context = make_direct_context()?;
+            direct_context.set_resource_cache_limit(RESOURCE_CACHE_LIMIT);
             let gl_context = Rc::new(gl_context);
             *slot = Some(SharedGl {
                 direct_context: direct_context.clone(),

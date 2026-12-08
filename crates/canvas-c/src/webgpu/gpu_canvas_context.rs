@@ -737,6 +737,7 @@ fn with_mapped_texture<R>(
     height: u32,
     f: impl FnOnce(&[u8], usize) -> R,
 ) -> Option<R> {
+    super::gpu_device::timeline_of(&device.error_sink).drain();
     let queue = &device.queue;
     let row_bytes = round_up_to_256(4 * width);
 

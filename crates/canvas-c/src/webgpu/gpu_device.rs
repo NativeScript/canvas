@@ -305,6 +305,7 @@ unsafe impl Send for CanvasGPUDevice {}
 impl Drop for CanvasGPUDevice {
     fn drop(&mut self) {
         if !std::thread::panicking() {
+            timeline_of(&self.error_sink).drain();
             // Still drain the device before releasing it; the release itself is
             // now the Arc going out of scope with this struct.
             if let Err(err) = self.device.poll(wgt::PollType::wait_indefinitely()) {

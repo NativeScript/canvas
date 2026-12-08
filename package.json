@@ -50,7 +50,7 @@
 		"@pixi-essentials/svg": "2.0.1",
 		"@pixi/devtools": "~2.0.1",
 		"@types/three": "0.183.0",
-		"@xmldom/xmldom": ">=0.8.12",
+		"@xmldom/xmldom": ">=0.8.15",
 		"babylonjs": "9.2.1",
 		"babylonjs-materials": "9.2.1",
 		"canvg": "^4.0.1",

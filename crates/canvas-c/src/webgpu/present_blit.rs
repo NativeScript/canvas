@@ -5,8 +5,6 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
-const MAX_CACHED_BIND_GROUPS: usize = 2;
-
 const PRESENT_WGSL: &str = r#"
 @group(0) @binding(0) var frame: texture_2d<f32>;
 
@@ -70,7 +68,9 @@ pub(crate) struct PresentBlit {
     bind_group_layout: Arc<wgpu_core::binding_model::BindGroupLayout>,
     pipeline_layout: Arc<wgpu_core::binding_model::PipelineLayout>,
     pipelines: HashMap<(wgt::TextureFormat, bool), Arc<wgpu_core::pipeline::RenderPipeline>>,
-    bind_groups: Vec<CachedBindGroup>,
+    /// One entry: the source is the context's drawing buffer, and the bind group keeps it alive,
+    /// so a stale entry would pin a replaced buffer.
+    bind_group: Option<CachedBindGroup>,
 }
 
 impl std::fmt::Debug for PresentBlit {
@@ -114,7 +114,7 @@ impl PresentBlit {
             bind_group_layout,
             pipeline_layout,
             pipelines: HashMap::new(),
-            bind_groups: Vec::new(),
+            bind_group: None,
         }
     }
 
@@ -181,21 +181,12 @@ impl PresentBlit {
         &mut self,
         source: &Arc<wgpu_core::resource::Texture>,
     ) -> Arc<wgpu_core::binding_model::BindGroup> {
-        if let Some(pos) = self.bind_groups.iter().position(|entry| {
-            entry.source.strong_count() > 0
-                && std::ptr::eq(entry.source.as_ptr(), Arc::as_ptr(source))
-        }) {
-            if pos > 0 {
-                self.bind_groups[..=pos].rotate_right(1);
+        if let Some(cached) = &self.bind_group {
+            if std::ptr::eq(cached.source.as_ptr(), Arc::as_ptr(source)) {
+                return Arc::clone(&cached.bind_group);
             }
-            return Arc::clone(&self.bind_groups[0].bind_group);
         }
-
-        self.bind_groups
-            .retain(|entry| entry.source.strong_count() > 0);
-        if self.bind_groups.len() >= MAX_CACHED_BIND_GROUPS {
-            self.bind_groups.truncate(MAX_CACHED_BIND_GROUPS - 1);
-        }
+        self.bind_group = None;
 
         let source_view = source.create_view(&wgpu_core::resource::TextureViewDescriptor {
             label: Some(Cow::Borrowed("PresentBlit:Source")),
@@ -213,13 +204,10 @@ impl PresentBlit {
                         ),
                     }]),
                 });
-        self.bind_groups.insert(
-            0,
-            CachedBindGroup {
-                source: Arc::downgrade(source),
-                bind_group: Arc::clone(&bind_group),
-            },
-        );
+        self.bind_group = Some(CachedBindGroup {
+            source: Arc::downgrade(source),
+            bind_group: Arc::clone(&bind_group),
+        });
         bind_group
     }
 

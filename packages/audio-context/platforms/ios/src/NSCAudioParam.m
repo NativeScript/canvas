@@ -91,6 +91,47 @@ static inline void NSCAudioParam_insertSorted(NSMutableArray<ParamEvent *> *even
     [events insertObject:ev atIndex:lo];
 }
 
+// The number of events at or before t.
+static NSUInteger CountAtOrBefore(NSArray<ParamEvent *> *events, double t) {
+    NSUInteger lo = 0, hi = events.count;
+    while (lo < hi) {
+        NSUInteger mid = (lo + hi) >> 1;
+        if (events[mid].time <= t) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
+// Folds the events before the last one at or before t into one set holding the value they
+// hand on, so values from t on are unchanged and the list only holds what is still ahead.
+static void DropPast(NSMutableArray<ParamEvent *> *events, double def, double t) {
+    NSUInteger last = CountAtOrBefore(events, t);
+    if (last < 3) return;
+    NSUInteger keep = last - 1;
+    double base = def;
+    for (NSUInteger k = 0; k < keep; k++) {
+        ParamEvent *e = events[k];
+        if (e.type == ParamEventTypeTarget && e.aux > 0.0) {
+            base = e.value + (base - e.value) * exp(-(events[k + 1].time - e.time) / e.aux);
+        } else {
+            base = e.value;
+        }
+    }
+    ParamEvent *held = events[keep - 1];
+    held.type = ParamEventTypeSet;
+    held.value = base;
+    held.aux = 0.0;
+    held.curve = nil;
+    [events removeObjectsInRange:NSMakeRange(0, keep - 1)];
+}
+
+// Nothing renders or reads before currentTime again, so the events behind it can go.
+- (void)insertLocked:(ParamEvent *)ev {
+    NSCAudioContext *context = _context;
+    if (context) DropPast(_events, _defaultValue, context.currentTime);
+    NSCAudioParam_insertSorted(_events, ev);
+}
+
 - (void)notifyScheduleChanged {
     void (^cb)(NSCAudioParam *) = self.onScheduleChanged;
     if (!cb) return;
@@ -110,7 +151,7 @@ static inline void NSCAudioParam_insertSorted(NSMutableArray<ParamEvent *> *even
 - (void)setValueAtTime:(NSNumber *)value :(NSNumber *)time {
     [_lock lock];
     ParamEvent *ev = [[ParamEvent alloc] initWithType:ParamEventTypeSet time:time.doubleValue value:value.doubleValue];
-    NSCAudioParam_insertSorted(_events, ev);
+    [self insertLocked:ev];
     _currentValueInternal = value.doubleValue;
     [_lock unlock];
     [self notifyScheduleChanged];
@@ -119,7 +160,7 @@ static inline void NSCAudioParam_insertSorted(NSMutableArray<ParamEvent *> *even
 - (void)linearRampToValueAtTime:(NSNumber *)value :(NSNumber *)time {
     [_lock lock];
     ParamEvent *ev = [[ParamEvent alloc] initWithType:ParamEventTypeLinearRamp time:time.doubleValue value:value.doubleValue];
-    NSCAudioParam_insertSorted(_events, ev);
+    [self insertLocked:ev];
     [_lock unlock];
     [self notifyScheduleChanged];
 }
@@ -127,7 +168,7 @@ static inline void NSCAudioParam_insertSorted(NSMutableArray<ParamEvent *> *even
 - (void)exponentialRampToValueAtTime:(NSNumber *)value :(NSNumber *)time {
     [_lock lock];
     ParamEvent *ev = [[ParamEvent alloc] initWithType:ParamEventTypeExpRamp time:time.doubleValue value:value.doubleValue];
-    NSCAudioParam_insertSorted(_events, ev);
+    [self insertLocked:ev];
     [_lock unlock];
     [self notifyScheduleChanged];
 }
@@ -136,7 +177,7 @@ static inline void NSCAudioParam_insertSorted(NSMutableArray<ParamEvent *> *even
     [_lock lock];
     ParamEvent *ev = [[ParamEvent alloc] initWithType:ParamEventTypeTarget time:startTime.doubleValue value:target.doubleValue];
     ev.aux = timeConstant.doubleValue;
-    NSCAudioParam_insertSorted(_events, ev);
+    [self insertLocked:ev];
     [_lock unlock];
     [self notifyScheduleChanged];
 }
@@ -148,10 +189,10 @@ static inline void NSCAudioParam_insertSorted(NSMutableArray<ParamEvent *> *even
     ParamEvent *ev = [[ParamEvent alloc] initWithType:ParamEventTypeCurve time:startTime.doubleValue value:v[values.length / sizeof(float) - 1]];
     ev.aux = duration.doubleValue;
     ev.curve = [values copy];
-    NSCAudioParam_insertSorted(_events, ev);
+    [self insertLocked:ev];
     // The curve's last value holds from its end, as a set would.
     ParamEvent *end = [[ParamEvent alloc] initWithType:ParamEventTypeSet time:startTime.doubleValue + duration.doubleValue value:ev.value];
-    NSCAudioParam_insertSorted(_events, end);
+    [self insertLocked:end];
     [_lock unlock];
     [self notifyScheduleChanged];
 }
@@ -188,7 +229,7 @@ static inline void NSCAudioParam_insertSorted(NSMutableArray<ParamEvent *> *even
     }];
     if (toRemove.count > 0) [_events removeObjectsAtIndexes:toRemove];
     ParamEventType held = cut == ParamEventTypeLinearRamp || cut == ParamEventTypeExpRamp ? cut : ParamEventTypeSet;
-    NSCAudioParam_insertSorted(_events, [[ParamEvent alloc] initWithType:held time:t value:hv]);
+    [self insertLocked:[[ParamEvent alloc] initWithType:held time:t value:hv]];
     [_lock unlock];
     [self notifyScheduleChanged];
 }
@@ -246,10 +287,7 @@ static BOOL AddInput(NSCParamInputBlock *in, int64_t first, NSInteger count, dou
     // Connected audio changes it every quantum.
     if (self.inputNode) return YES;
     [_lock lock];
-    BOOL has = NO;
-    for (ParamEvent *e in _events) {
-        if (e.time > t) { has = YES; break; }
-    }
+    BOOL has = _events.count > 0 && _events.lastObject.time > t;
     [_lock unlock];
     return has;
 }
@@ -354,10 +392,17 @@ static double EvaluateAt(const NSCParamEventSnapshot *e, NSUInteger count, doubl
     if (!outValues || frameCount <= 0) return NO;
     double startTime = byFrame ? start / sampleRate : start;
     
-    [_lock lock];
-    NSUInteger evtCount = _events.count;
     BOOL kRate = (_automationRate == nil) ? NO : [_automationRate isEqualToString:@"k-rate"];
+    double endTime = kRate ? startTime
+                           : (byFrame ? (start + (double)(frameCount - 1)) / sampleRate
+                                      : startTime + (double)(frameCount - 1) / sampleRate);
+
+    [_lock lock];
     double def = _defaultValue;
+    // By frame is the render clock, which only moves forward.
+    if (byFrame) DropPast(_events, def, startTime);
+    // A ramp ending past this range still needs its end event.
+    NSUInteger evtCount = MIN(_events.count, CountAtOrBefore(_events, endTime) + 1);
     if (evtCount == 0) {
         double cur = _currentValueInternal;
         [_lock unlock];

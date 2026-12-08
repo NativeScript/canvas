@@ -299,6 +299,42 @@ export function registerOffscreenCanvasSpec() {
 			ctx.drawImage(bitmap, 0, 0);
 			expectPixel(ctx, 4, 4, BLUE);
 		});
+
+		test('every canvas format draws and transfers', async () => {
+			const adapter = await navigator.gpu.requestAdapter();
+			const device = await adapter.requestDevice();
+			for (const format of ['bgra8unorm', 'rgba8unorm']) {
+				const canvas = new OffscreenCanvas(8, 8);
+				const context = canvas.getContext('webgpu') as any;
+				context.configure({ device, format, alphaMode: 'premultiplied' });
+				const encoder = device.createCommandEncoder();
+				const pass = encoder.beginRenderPass({
+					colorAttachments: [{ view: context.getCurrentTexture().createView(), clearValue: { r: 0, g: 0, b: 1, a: 1 }, loadOp: 'clear', storeOp: 'store' }],
+				});
+				pass.end();
+				device.queue.submit([encoder.finish()]);
+				const { ctx } = make2D(8, 8);
+				ctx.drawImage(canvas.transferToImageBitmap(), 0, 0);
+				const pixel = pixelAt(ctx, 4, 4);
+				ok(pixelNear(pixel, BLUE), `${format}: expected ${describePixel(BLUE)}, got ${describePixel(pixel)}`);
+			}
+		});
+
+		test('a transfer before the first frame is transparent and canvas-sized', async () => {
+			const adapter = await navigator.gpu.requestAdapter();
+			const device = await adapter.requestDevice();
+			const canvas = new OffscreenCanvas(8, 6);
+			const context = canvas.getContext('webgpu') as any;
+			context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat(), alphaMode: 'premultiplied' });
+			const bitmap = canvas.transferToImageBitmap();
+			equal(bitmap.width, 8, 'width');
+			equal(bitmap.height, 6, 'height');
+			const { ctx } = make2D(8, 6);
+			ctx.fillStyle = 'red';
+			ctx.fillRect(0, 0, 8, 6);
+			ctx.drawImage(bitmap, 0, 0);
+			expectPixel(ctx, 4, 3, [255, 0, 0, 255]);
+		});
 	});
 
 	suite('offscreen.transfer', () => {

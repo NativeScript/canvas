@@ -292,29 +292,6 @@ export function parseComputePipelineDescriptor(value: GPUComputePipelineDescript
 	return desc;
 }
 
-function handleUnsupportedPlatformFormat(fragment: GPUFragmentState, method: string) {
-	// falls back to platform supported format ... maybe this can be removed once frameworks use the getPreferredCanvasFormat
-	if (__ANDROID__) {
-		let hasBrga = false;
-		fragment.targets = fragment.targets.map((target) => {
-			switch (target?.format) {
-				case 'bgra8unorm':
-					target.format = 'rgba8unorm';
-					hasBrga = true;
-					break;
-				case 'bgra8unorm-srgb':
-					target.format = 'rgba8unorm-srgb';
-					hasBrga = true;
-					break;
-			}
-			return target;
-		});
-		if (hasBrga) {
-			console.warn(`GPUDevice:${method} using unsupported brga format falling back to rgba counterpart.`);
-		}
-	}
-}
-
 export function parseRenderPipelineDescriptor(value: GPURenderPipelineDescriptor, method: string) {
 	const desc: GPURenderPipelineDescriptor = { vertex: { module: value.vertex?.module?.[native_] }, layout: 'auto' };
 
@@ -349,8 +326,6 @@ export function parseRenderPipelineDescriptor(value: GPURenderPipelineDescriptor
 		if (value.fragment.entryPoint) {
 			desc.fragment.entryPoint = value.fragment.entryPoint;
 		}
-
-		handleUnsupportedPlatformFormat(desc.fragment, method);
 	}
 
 	if (value.depthStencil) {

@@ -43,6 +43,13 @@ pub struct SurfaceData {
     pending_failed: bool,
     /// The last presented frame's submission, until the GPU finishes it.
     presented_submission: Option<wgpu_core::SubmissionIndex>,
+    /// The page's view formats, for the textures it draws into.
+    view_formats: Vec<TextureFormat>,
+    /// The alpha mode the page configured.
+    requested_alpha: wgt::CompositeAlphaMode,
+    /// Opaque canvas on a surface that can't composite opaque: present drops alpha.
+    force_opaque: bool,
+    present_blit: Option<super::present_blit::PresentBlit>,
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -70,7 +77,7 @@ pub struct CanvasGPUCanvasContext {
     /// queue thread, so the page never waits on the swapchain.
     pub(crate) drawing: parking_lot::Mutex<Option<ReadBackTexture>>,
     /// Presents queued and not yet done; the page may run at most one frame ahead.
-    pub(crate) presents_queued: Arc<std::sync::atomic::AtomicUsize>,
+    pub(crate) presents_queued: Arc<PresentCount>,
     pub(crate) last_capabilities: parking_lot::Mutex<Option<SurfaceCapabilities>>,
     /// Android: the window `surface` was made for, held so its address can't pass to another window. Vulkan
     /// connects a window when it makes a surface for it, so a second surface on the same window fails with
@@ -84,6 +91,33 @@ pub struct CanvasGPUCanvasContext {
     /// Linux: frames go to the host's view instead of a surface.
     #[cfg(target_os = "linux")]
     pub(crate) linux: parking_lot::Mutex<Option<Arc<super::linux_frames::LinuxPresenter>>>,
+}
+
+/// Presents queued on the device timeline for one context.
+#[derive(Debug, Default)]
+pub(crate) struct PresentCount {
+    count: parking_lot::Mutex<usize>,
+    done: parking_lot::Condvar,
+}
+
+impl PresentCount {
+    fn queued(&self) {
+        *self.count.lock() += 1;
+    }
+
+    fn presented(&self) {
+        let mut count = self.count.lock();
+        *count -= 1;
+        self.done.notify_all();
+    }
+
+    /// Blocks until at most `limit` presents are queued.
+    fn wait_for_at_most(&self, limit: usize) {
+        let mut count = self.count.lock();
+        while *count > limit {
+            self.done.wait(&mut count);
+        }
+    }
 }
 
 /// A counted reference to an Android window. ANativeWindow is reference counted and thread-safe.
@@ -180,6 +214,23 @@ fn configure_surface(
     #[cfg(not(all(target_os = "windows", feature = "d3d")))]
     let _ = previous;
     surface.configure(device, config)
+}
+
+/// Fits `config` to what `surface` supports. The page's format, usage and alpha mode
+/// stay with the drawing buffer; present converts.
+fn fit_to_surface(
+    surface: &Arc<wgpu_core::instance::Surface>,
+    data: &mut SurfaceData,
+    config: &mut wgt::SurfaceConfiguration<Vec<wgt::TextureFormat>>,
+) {
+    let Ok(caps) = surface.get_capabilities(&data.device.adapter) else {
+        return;
+    };
+    config.format = super::present_blit::swapchain_format(data.texture_data.format, &caps.formats);
+    config.usage = (config.usage & caps.usages) | wgt::TextureUsages::RENDER_ATTACHMENT;
+    config.alpha_mode = negotiate_alpha_mode(data.requested_alpha, &caps.alpha_modes);
+    data.force_opaque = data.requested_alpha == wgt::CompositeAlphaMode::Opaque
+        && config.alpha_mode != wgt::CompositeAlphaMode::Opaque;
 }
 
 /// `false` while pending: not safe to configure yet, or it failed (retried, reported once).
@@ -336,7 +387,7 @@ fn offscreen_current_texture(context: &CanvasGPUCanvasContext) -> *const CanvasG
                     dimension: wgt::TextureDimension::D2,
                     format: data.format,
                     usage,
-                    view_formats: surface_data.previous_configuration.view_formats.clone(),
+                    view_formats: surface_data.view_formats.clone(),
                     texture_binding_view_dimension: None,
                 };
                 let texture = surface_data.device.device.create_texture(&desc);
@@ -527,13 +578,60 @@ fn to_data_url(
     quality: u32,
     is_bgra: bool,
 ) -> Option<String> {
-    let (texture_id, width, height) = {
-        let drawing = context.drawing.lock();
-        let read_back_texture_lock = context.read_back_texture.lock();
-        let texture = drawing.as_ref().or(read_back_texture_lock.as_ref())?;
-        (Arc::clone(&texture.texture), texture.data.size.width, texture.data.size.height)
-    };
+    let (texture_id, width, height) = last_frame(context)?;
     to_data_url_with_texture(context, device, texture_id, width, height, format, quality, is_bgra)
+}
+
+/// Makes `read_back` a texture of the canvas's size and format, if it isn't one.
+fn ensure_read_back(read_back: &mut Option<ReadBackTexture>, data: &SurfaceData) {
+    let wanted = data.texture_data;
+    if read_back
+        .as_ref()
+        .is_some_and(|frame| frame.data.size == wanted.size && frame.data.format == wanted.format)
+    {
+        return;
+    }
+    let usage = wgt::TextureUsages::COPY_SRC | wgt::TextureUsages::COPY_DST;
+    let texture = data.device.device.create_texture(&wgt::TextureDescriptor {
+        label: Some(Cow::Borrowed("ContextReadBack")),
+        size: wanted.size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgt::TextureDimension::D2,
+        format: wanted.format,
+        usage,
+        view_formats: vec![],
+        texture_binding_view_dimension: None,
+    });
+    *read_back = Some(ReadBackTexture {
+        texture,
+        data: TextureData { usage, ..wanted },
+    });
+}
+
+/// The last frame: the drawing buffer, else the presented copy. Before any frame
+/// that is a blank texture of the canvas's size, made here.
+pub(crate) fn last_frame(
+    context: &CanvasGPUCanvasContext,
+) -> Option<(Arc<wgpu_core::resource::Texture>, u32, u32)> {
+    if let Some(drawing) = context.drawing.lock().as_ref() {
+        return Some((
+            Arc::clone(&drawing.texture),
+            drawing.data.size.width,
+            drawing.data.size.height,
+        ));
+    }
+    let mut read_back = context.read_back_texture.lock();
+    if read_back.is_none() {
+        ensure_read_back(&mut read_back, context.data.lock().as_ref()?);
+    }
+    read_back.as_ref().map(|frame| {
+        (
+            Arc::clone(&frame.texture),
+            frame.data.size.width,
+            frame.data.size.height,
+        )
+    })
 }
 
 fn round_up_to_256(value: u32) -> u32 {
@@ -713,12 +811,7 @@ pub(crate) fn read_rgba8(context: &CanvasGPUCanvasContext) -> Option<(u32, u32, 
     let current = context.current_texture.lock().as_ref().map(Arc::clone);
     let (texture, width, height) = match current {
         Some(current) => (Arc::clone(&current.texture), current.width, current.height),
-        None => {
-            let drawing = context.drawing.lock();
-            let read_back = context.read_back_texture.lock();
-            let read_back = drawing.as_ref().or(read_back.as_ref())?;
-            (Arc::clone(&read_back.texture), read_back.data.size.width, read_back.data.size.height)
-        }
+        None => last_frame(context)?,
     };
 
     let pixels = with_mapped_texture(&device, texture, width, height, |bytes, row_bytes| {
@@ -802,39 +895,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_resize_offscreen(
     data.previous_configuration.width = width;
     data.previous_configuration.height = height;
 
-    #[cfg(not(any(target_os = "android", target_os = "linux")))]
-    let format = wgt::TextureFormat::Bgra8Unorm;
-    #[cfg(target_os = "android")]
-    let format = wgt::TextureFormat::Rgba8Unorm;
-    #[cfg(target_os = "linux")]
-    let format = data.texture_data.format;
-    let desc = wgt::TextureDescriptor {
-        label: Some(Cow::Borrowed("ContextReadBack")),
-        size: wgt::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgt::TextureDimension::D2,
-        format,
-        usage: wgt::TextureUsages::COPY_SRC | wgt::TextureUsages::COPY_DST,
-        view_formats: vec![],
-        texture_binding_view_dimension: None,
-    };
-    let texture_data = TextureData {
-        usage: desc.usage,
-        dimension: desc.dimension,
-        size: desc.size,
-        format: desc.format,
-        mip_level_count: desc.mip_level_count,
-        sample_count: desc.sample_count,
-    };
-    *context.read_back_texture.lock() = Some(ReadBackTexture {
-        texture: data.device.device.create_texture(&desc),
-        data: texture_data,
-    });
+    context.read_back_texture.lock().take();
 }
 
 #[cfg(any(target_os = "android"))]
@@ -973,54 +1034,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_resize(
                 new_config.width = width;
                 new_config.height = height;
 
-                let mut read_back_texture_lock = context.read_back_texture.lock();
-                read_back_texture_lock.take();
-
-                let (read_back, texture_data) = {
-                    #[cfg(not(target_os = "android"))]
-                    let format = wgt::TextureFormat::Bgra8Unorm;
-
-                    #[cfg(any(target_os = "android"))]
-                    let format = wgt::TextureFormat::Rgba8Unorm;
-
-                    let desc = wgt::TextureDescriptor {
-                        label: Some(Cow::Borrowed("ContextReadBack")),
-                        size: wgt::Extent3d {
-                            width,
-                            height,
-                            depth_or_array_layers: 1,
-                        },
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: wgt::TextureDimension::D2,
-                        format,
-                        usage: wgt::TextureUsages::from_bits_truncate(
-                            wgt::TextureUsages::COPY_SRC.bits()
-                                | wgt::TextureUsages::COPY_DST.bits(),
-                        ),
-                        view_formats: vec![],
-                        texture_binding_view_dimension: None,
-                    };
-                    let texture_data = TextureData {
-                        usage: desc.usage,
-                        dimension: desc.dimension,
-                        size: desc.size,
-                        format: desc.format,
-                        mip_level_count: desc.mip_level_count,
-                        sample_count: desc.sample_count,
-                    };
-                    (
-                        surface_data.device.device.create_texture(&desc),
-                        texture_data,
-                    )
-                };
-
-                {
-                    *read_back_texture_lock = Some(ReadBackTexture {
-                        texture: read_back,
-                        data: texture_data,
-                    });
-                }
+                context.read_back_texture.lock().take();
 
                 let held_frame = held_frame.filter(|_| {
                     surface_id
@@ -1030,6 +1044,8 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_resize(
                 if held_frame.is_some() {
                     new_config.usage |= wgt::TextureUsages::COPY_DST;
                 }
+
+                fit_to_surface(&surface_id, surface_data, &mut new_config);
 
                 if let Err(cause) =
                     surface_id.configure(&surface_data.device.device, &new_config)
@@ -1211,34 +1227,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_resize_swap_chain_panel(
     new_config.width = width;
     new_config.height = height;
 
-    // The toDataURL read-back texture follows the drawing buffer.
-    let desc = wgt::TextureDescriptor {
-        label: Some(Cow::Borrowed("ContextReadBack")),
-        size: wgt::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgt::TextureDimension::D2,
-        format: surface_data.texture_data.format,
-        usage: wgt::TextureUsages::COPY_SRC | wgt::TextureUsages::COPY_DST,
-        view_formats: vec![],
-        texture_binding_view_dimension: None,
-    };
-    let texture_data = TextureData {
-        usage: desc.usage,
-        dimension: desc.dimension,
-        size: desc.size,
-        format: desc.format,
-        mip_level_count: desc.mip_level_count,
-        sample_count: desc.sample_count,
-    };
-    *context.read_back_texture.lock() = Some(ReadBackTexture {
-        texture: surface_data.device.device.create_texture(&desc),
-        data: texture_data,
-    });
+    context.read_back_texture.lock().take();
 
     surface_data.pending_configuration = Some(new_config);
 }
@@ -1334,56 +1323,9 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_resize_uiview(
                 new_config.width = width;
                 new_config.height = height;
 
-                let mut read_back_texture_lock = context.read_back_texture.lock();
-                read_back_texture_lock.take();
+                context.read_back_texture.lock().take();
 
-                let (read_back, texture_data) = {
-                    #[cfg(not(target_os = "android"))]
-                    let format = wgt::TextureFormat::Bgra8Unorm;
-
-                    #[cfg(any(target_os = "android"))]
-                    let format = wgt::TextureFormat::Rgba8Unorm;
-
-                    let desc = wgt::TextureDescriptor {
-                        label: Some(Cow::Borrowed("ContextReadBack")),
-                        size: wgt::Extent3d {
-                            width,
-                            height,
-                            depth_or_array_layers: 1,
-                        },
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: wgt::TextureDimension::D2,
-                        format,
-                        usage: wgt::TextureUsages::from_bits_truncate(
-                            wgt::TextureUsages::COPY_SRC.bits()
-                                | wgt::TextureUsages::COPY_DST.bits(),
-                        ),
-                        view_formats: vec![],
-                        texture_binding_view_dimension: None,
-                    };
-
-                    let texture_data = TextureData {
-                        usage: desc.usage,
-                        dimension: desc.dimension,
-                        size: desc.size,
-                        format: desc.format,
-                        mip_level_count: desc.mip_level_count,
-                        sample_count: desc.sample_count,
-                    };
-
-                    (
-                        surface_data.device.device.create_texture(&desc),
-                        texture_data,
-                    )
-                };
-
-                {
-                    *read_back_texture_lock = Some(ReadBackTexture {
-                        texture: read_back,
-                        data: texture_data,
-                    });
-                }
+                fit_to_surface(&surface_id, surface_data, &mut new_config);
 
                 if let Err(cause) =
                     surface_id.configure(&surface_data.device.device, &new_config)
@@ -1492,55 +1434,9 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_resize_nsview(
                 new_config.width = width;
                 new_config.height = height;
 
-                let mut read_back_texture_lock = context.read_back_texture.lock();
-                read_back_texture_lock.take();
+                context.read_back_texture.lock().take();
 
-                let (read_back, texture_data) = {
-                    #[cfg(not(target_os = "android"))]
-                    let format = wgt::TextureFormat::Bgra8Unorm;
-
-                    #[cfg(any(target_os = "android"))]
-                    let format = wgt::TextureFormat::Rgba8Unorm;
-
-                    let desc = wgt::TextureDescriptor {
-                        label: Some(Cow::Borrowed("ContextReadBack")),
-                        size: wgt::Extent3d {
-                            width,
-                            height,
-                            depth_or_array_layers: 1,
-                        },
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: wgt::TextureDimension::D2,
-                        format,
-                        usage: wgt::TextureUsages::from_bits_truncate(
-                            wgt::TextureUsages::COPY_SRC.bits()
-                                | wgt::TextureUsages::COPY_DST.bits(),
-                        ),
-                        view_formats: vec![],
-                        texture_binding_view_dimension: None,
-                    };
-                    let texture_data = TextureData {
-                        usage: desc.usage,
-                        dimension: desc.dimension,
-                        size: desc.size,
-                        format: desc.format,
-                        mip_level_count: desc.mip_level_count,
-                        sample_count: desc.sample_count,
-                    };
-
-                    (
-                        surface_data.device.device.create_texture(&desc),
-                        texture_data,
-                    )
-                };
-
-                {
-                    *read_back_texture_lock = Some(ReadBackTexture {
-                        texture: read_back,
-                        data: texture_data,
-                    });
-                }
+                fit_to_surface(&surface_id, surface_data, &mut new_config);
 
                 if let Err(cause) =
                     surface_id.configure(&surface_data.device.device, &new_config)
@@ -1597,55 +1493,9 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_resize_layer(
                 new_config.width = width;
                 new_config.height = height;
 
-                let mut read_back_texture_lock = context.read_back_texture.lock();
-                read_back_texture_lock.take();
+                context.read_back_texture.lock().take();
 
-                let (read_back, texture_data) = {
-                    #[cfg(not(target_os = "android"))]
-                    let format = wgt::TextureFormat::Bgra8Unorm;
-
-                    #[cfg(any(target_os = "android"))]
-                    let format = wgt::TextureFormat::Rgba8Unorm;
-
-                    let desc = wgt::TextureDescriptor {
-                        label: Some(Cow::Borrowed("ContextReadBack")),
-                        size: wgt::Extent3d {
-                            width,
-                            height,
-                            depth_or_array_layers: 1,
-                        },
-                        mip_level_count: 1,
-                        sample_count: 1,
-                        dimension: wgt::TextureDimension::D2,
-                        format,
-                        usage: wgt::TextureUsages::from_bits_truncate(
-                            wgt::TextureUsages::COPY_SRC.bits()
-                                | wgt::TextureUsages::COPY_DST.bits(),
-                        ),
-                        view_formats: vec![],
-                        texture_binding_view_dimension: None,
-                    };
-                    let texture_data = TextureData {
-                        usage: desc.usage,
-                        dimension: desc.dimension,
-                        size: desc.size,
-                        format: desc.format,
-                        mip_level_count: desc.mip_level_count,
-                        sample_count: desc.sample_count,
-                    };
-
-                    (
-                        surface_data.device.device.create_texture(&desc),
-                        texture_data,
-                    )
-                };
-
-                {
-                    *read_back_texture_lock = Some(ReadBackTexture {
-                        texture: read_back,
-                        data: texture_data,
-                    });
-                }
+                fit_to_surface(&surface_id, surface_data, &mut new_config);
 
                 if let Err(cause) =
                     surface_id.configure(&surface_data.device.device, &new_config)
@@ -1781,10 +1631,13 @@ fn negotiate_alpha_mode(
         .or_else(|| supported.contains(&Mode::Opaque).then_some(Mode::Opaque))
         .unwrap_or(supported[0]);
 
-    log::warn!(
-        "webgpu: alpha mode {requested:?} is not supported by this surface \
-         (supported: {supported:?}); using {chosen:?}"
-    );
+    // An opaque canvas is honoured at present instead.
+    if requested != Mode::Opaque {
+        log::warn!(
+            "webgpu: alpha mode {requested:?} is not supported by this surface \
+             (supported: {supported:?}); using {chosen:?}"
+        );
+    }
 
     chosen
 }
@@ -1832,6 +1685,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_configure(
             format = value.into();
         }
     }
+    let format = super::gpu_device::storage_format(&device_ref.device, format);
 
     let usage = wgt::TextureUsages::from_bits_truncate(config.usage);
 
@@ -1843,77 +1697,42 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_configure(
         (view_data.width, view_data.height)
     };
 
+    // The page draws into a texture of its own format and usage; the swapchain only
+    // receives the frame, so it takes what the surface has.
+    let capabilities =
+        surface_capabilities(&context, surface_id.as_ref(), &device_ref.adapter).ok();
+    let requested_alpha: wgt::CompositeAlphaMode = config.alphaMode.into();
+    let (surface_format, surface_usage, alpha_mode) = match capabilities.as_ref() {
+        Some(caps) => (
+            super::present_blit::swapchain_format(format, &caps.formats),
+            (wgt::TextureUsages::COPY_DST & caps.usages) | wgt::TextureUsages::RENDER_ATTACHMENT,
+            negotiate_alpha_mode(requested_alpha, &caps.alpha_modes),
+        ),
+        None => (
+            format,
+            wgt::TextureUsages::COPY_DST | wgt::TextureUsages::RENDER_ATTACHMENT,
+            requested_alpha,
+        ),
+    };
+    let force_opaque = requested_alpha == wgt::CompositeAlphaMode::Opaque
+        && alpha_mode != wgt::CompositeAlphaMode::Opaque;
+    let page_view_formats = view_formats;
+
     let config = wgt::SurfaceConfiguration::<Vec<TextureFormat>> {
         desired_maximum_frame_latency: 2,
-        usage,
-        format,
+        usage: surface_usage,
+        format: surface_format,
         width,
         height,
         present_mode: config.presentMode.into(),
-        alpha_mode: match surface_capabilities(&context, surface_id.as_ref(), &device_ref.adapter) {
-            Ok(caps) => negotiate_alpha_mode(config.alphaMode.into(), &caps.alpha_modes),
-            // No capabilities to check against: let configure validate it.
-            Err(_) => config.alphaMode.into(),
-        },
+        alpha_mode,
         // Auto is wgpu 30's default and reproduces the pre-30 behaviour: sRGB,
         // or extended-sRGB-linear for fp16 surfaces that support it.
         color_space: wgt::SurfaceColorSpace::Auto,
-        view_formats,
+        view_formats: vec![],
     };
 
-    let mut read_back_texture_lock = context.read_back_texture.lock();
-    read_back_texture_lock.take();
-
-    let (read_back, texture_data) = {
-        #[cfg(not(any(target_os = "android", target_os = "linux")))]
-        let format = wgt::TextureFormat::Bgra8Unorm;
-
-        #[cfg(any(target_os = "android"))]
-        let format = wgt::TextureFormat::Rgba8Unorm;
-
-        // Linux: frames are copied into it as they are, whatever the page configured.
-        #[cfg(target_os = "linux")]
-        let format = config.format;
-
-        let desc = wgt::TextureDescriptor {
-            label: Some(Cow::Borrowed("ContextReadBack")),
-            size: wgt::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgt::TextureDimension::D2,
-            format,
-            usage: wgt::TextureUsages::from_bits_truncate(
-                wgt::TextureUsages::COPY_SRC.bits() | wgt::TextureUsages::COPY_DST.bits(),
-            ),
-            view_formats: vec![],
-            texture_binding_view_dimension: None,
-        };
-
-        let texture_data = TextureData {
-            usage: desc.usage,
-            dimension: desc.dimension,
-            size: desc.size,
-            format: desc.format,
-            mip_level_count: desc.mip_level_count,
-            sample_count: desc.sample_count,
-        };
-
-        (
-            device_id.create_texture(&desc),
-            texture_data,
-        )
-    };
-
-    {
-        *read_back_texture_lock = Some(ReadBackTexture {
-            texture: read_back,
-            data: texture_data,
-        });
-    }
+    context.read_back_texture.lock().take();
 
     let (presented_submission, previous) = context
         .data
@@ -1961,6 +1780,10 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_configure(
             pending_failed: false,
             presented_submission,
             previous_configuration: config,
+            view_formats: page_view_formats,
+            requested_alpha,
+            force_opaque,
+            present_blit: None,
         });
         {
             let mut current_texture = context.current_texture.lock();
@@ -2167,16 +1990,12 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_present_surface(
         .map(|data| super::gpu_device::timeline_of(&data.error_sink));
     let drawing = is_drawing_buffer(&context, &texture);
     if drawing {
-        context
-            .presents_queued
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        context.presents_queued.queued();
     }
     let present = move || {
         if drawing {
             present_drawing_buffer(&context, &texture);
-            context
-                .presents_queued
-                .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+            context.presents_queued.presented();
         } else {
             present_now(&context, &texture);
         }
@@ -2197,7 +2016,8 @@ fn drawing_current_texture(context: &CanvasGPUCanvasContext) -> Option<*const Ca
         let data_guard = context.data.lock();
         let surface_data = data_guard.as_ref()?;
         let data = surface_data.texture_data;
-        let usage = data.usage | wgt::TextureUsages::COPY_SRC;
+        // Present copies it, or draws it when the swapchain differs.
+        let usage = data.usage | wgt::TextureUsages::COPY_SRC | wgt::TextureUsages::TEXTURE_BINDING;
         let mut drawing = context.drawing.lock();
         let texture = match drawing.as_ref() {
             Some(drawing)
@@ -2216,7 +2036,7 @@ fn drawing_current_texture(context: &CanvasGPUCanvasContext) -> Option<*const Ca
                     dimension: wgt::TextureDimension::D2,
                     format: data.format,
                     usage,
-                    view_formats: surface_data.previous_configuration.view_formats.clone(),
+                    view_formats: surface_data.view_formats.clone(),
                     texture_binding_view_dimension: None,
                 };
                 let texture = surface_data.device.device.create_texture(&desc);
@@ -2230,15 +2050,10 @@ fn drawing_current_texture(context: &CanvasGPUCanvasContext) -> Option<*const Ca
         (texture, TextureData { usage, ..data }, surface_data.error_sink.clone())
     };
 
+    // At most one frame ahead of the queue thread: wait for the older present
+    // only, so this frame records while the queue thread presents the last one.
+    context.presents_queued.wait_for_at_most(1);
     let timeline = super::gpu_device::timeline_of(&error_sink);
-    // At most one frame ahead of the queue thread.
-    if context
-        .presents_queued
-        .load(std::sync::atomic::Ordering::Acquire)
-        > 1
-    {
-        timeline.drain();
-    }
     // A new frame starts transparent black: after the last frame's work, in order.
     let discard = Arc::clone(&texture);
     timeline.get().record(Box::new(move || discard.discard_contents()));
@@ -2332,7 +2147,22 @@ fn present_drawing_buffer(context: &CanvasGPUCanvasContext, texture: &CanvasGPUT
         let encoder = device.create_command_encoder(&wgt::CommandEncoderDescriptor {
             label: wgpu_core::Label::from(Cow::Borrowed("PresentDrawingBuffer")),
         });
-        encoder.copy_texture_to_texture(&copy(Arc::clone(&texture.texture)), &copy(target), &size);
+        let source_format = texture.texture.descriptor().format;
+        let target_format = target.descriptor().format;
+        if super::present_blit::needs_blit(source_format, target_format, data.force_opaque) {
+            super::present_blit::PresentBlit::for_device(&mut data.present_blit, device).record(
+                &encoder,
+                &texture.texture,
+                &target,
+                data.force_opaque,
+            );
+        } else {
+            encoder.copy_texture_to_texture(
+                &copy(Arc::clone(&texture.texture)),
+                &copy(target),
+                &size,
+            );
+        }
         let id = encoder.finish(&wgt::CommandBufferDescriptor { label: None });
         data.presented_submission = data.device.queue.queue.id.submit(&[id]);
     }
@@ -2346,8 +2176,13 @@ fn present_now(context: &CanvasGPUCanvasContext, texture: &CanvasGPUTexture) {
     let surface_id = context.surface.lock();
 
     {
-        let lock = context.read_back_texture.lock();
+        let mut lock = context.read_back_texture.lock();
         let mut surface_lock = context.data.lock();
+        // Keeps a presented frame readable. Made on first use: contexts with a drawing
+        // buffer read that instead and never come here.
+        if let Some(data) = surface_lock.as_ref() {
+            ensure_read_back(&mut lock, data);
+        }
         if let (Some(dst_texture), Some(data)) = (lock.as_ref(), surface_lock.as_mut()) {
             let texture_extent = wgt::Extent3d {
                 width: dst_texture.data.size.width,

@@ -86,43 +86,6 @@ export class GPUCanvasContext implements CanvasRenderingContext {
 				opts.presentMode = capabilities.presentModes.includes('fifo') ? 'fifo' : capabilities.presentModes[0];
 			}
 
-			if (!options.alphaMode) {
-				opts.alphaMode = capabilities.alphaModes[0];
-			} else {
-				if (!capabilities.alphaModes.includes(options.alphaMode) && (options.alphaMode === 'opaque' || options.alphaMode === 'premultiplied')) {
-					if (__APPLE__ && options.alphaMode === 'premultiplied') {
-						let index = capabilities.alphaModes.indexOf('premultiplied');
-						if (index === -1) {
-							index = capabilities.alphaModes.indexOf('postmultiplied');
-						}
-						if (index === -1) {
-							index = 0;
-						}
-
-						opts.alphaMode = capabilities.alphaModes[index];
-					} else {
-						opts.alphaMode = capabilities.alphaModes[0];
-					}
-					console.warn(`GPUCanvasContext: configure alphaMode ${options.alphaMode} unsupported falling back to ${opts.alphaMode}`);
-				}
-			}
-
-			if (__ANDROID__ && !capabilities.format.includes(options.format) && (options.format === 'bgra8unorm' || options.format === 'bgra8unorm-srgb')) {
-				opts.format = capabilities.format[0];
-				// fallback to rgba8unorm ... Android 🤪
-				if (opts.format === 'rgba8unorm-srgb') {
-					opts.format = 'rgba8unorm';
-				}
-				console.warn(`GPUCanvasContext: configure format ${options.format} unsupported falling back to ${opts.format}`);
-			}
-
-			if (__APPLE__ && !capabilities.format.includes(options.format)) {
-				opts.format = capabilities.format.filter((value) => {
-					return value.indexOf('srgb') === -1;
-				})[0];
-				console.warn(`GPUCanvasContext: configure format ${options.format} unsupported falling back to ${opts.format}`);
-			}
-
 			// always force copy_src and copy_dst
 			switch (typeof opts.usage) {
 				case 'number':

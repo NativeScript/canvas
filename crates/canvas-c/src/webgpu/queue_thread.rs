@@ -198,6 +198,11 @@ impl QueueThread {
         self.deliver_to_js();
     }
 
+    /// Whether `post_to_js` reaches the JS thread without it calling back in.
+    pub(crate) fn has_js_loop(&self) -> bool {
+        self.poster.is_some()
+    }
+
     /// Runs `task` on the JS thread.
     pub(crate) fn post_to_js(&self, task: Job) {
         if std::thread::current().id() == self.js_thread {

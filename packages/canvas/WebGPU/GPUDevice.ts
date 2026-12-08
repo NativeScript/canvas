@@ -334,24 +334,6 @@ export class GPUDevice extends EventTarget {
 			depthOrArrayLayers: sizeIsArray ? (descriptor.size[2] ?? 1) : ((<GPUExtent3DDict>descriptor.size)?.depthOrArrayLayers ?? 1),
 		};
 
-		let hasBrga = false;
-		if (__ANDROID__) {
-			switch (opts.format) {
-				case 'bgra8unorm':
-					opts.format = 'rgba8unorm';
-					hasBrga = true;
-					break;
-				case 'bgra8unorm-srgb':
-					opts.format = 'rgba8unorm-srgb';
-					hasBrga = true;
-					break;
-			}
-
-			if (hasBrga) {
-				console.warn(`GPUDevice:createTexture using unsupported brga format falling back to rgba counterpart.`);
-			}
-		}
-
 		return GPUTexture.fromNative(this.native.createTexture(opts));
 	}
 

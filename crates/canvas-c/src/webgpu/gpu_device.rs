@@ -554,31 +554,32 @@ pub unsafe extern "C" fn canvas_native_webgpu_device_set_lost_callback(
     // ));
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn canvas_native_webgpu_device_pop_error_scope(
-    device: *const CanvasGPUDevice,
-    callback: Option<unsafe extern "C" fn(CanvasGPUErrorType, *mut c_char, *mut c_void)>,
-    userdata: *mut ::std::os::raw::c_void,
+/// The format a texture is stored in. wgpu's GL backend uploads BGRA through an
+/// extension many GLES drivers lack, so BGRA is kept as RGBA there.
+pub(crate) fn storage_format(
+    device: &wgpu_core::device::Device,
+    format: wgt::TextureFormat,
+) -> wgt::TextureFormat {
+    if device.backend() != wgt::Backend::Gl {
+        return format;
+    }
+    match format {
+        wgt::TextureFormat::Bgra8Unorm => wgt::TextureFormat::Rgba8Unorm,
+        wgt::TextureFormat::Bgra8UnormSrgb => wgt::TextureFormat::Rgba8UnormSrgb,
+        format => format,
+    }
+}
+
+type PopErrorScopeCallback = unsafe extern "C" fn(CanvasGPUErrorType, *mut c_char, *mut c_void);
+
+unsafe fn report_popped(
+    callback: Option<PopErrorScopeCallback>,
+    userdata: *mut c_void,
+    popped: Option<wgt::error::Error>,
 ) {
-    let device = &*device;
-
-    let report = |typ: CanvasGPUErrorType, msg: *mut c_char| {
-        if let Some(callback) = callback {
-            callback(typ, msg, userdata);
-        }
+    let Some(callback) = callback else {
+        return;
     };
-
-    // Errors from work queued inside the scope have to have been reported.
-    let timeline = timeline_of(&device.error_sink);
-    timeline.drain();
-    let slot = device.error_sink.lock().open_scopes.pop();
-
-    // An empty stack is a JS-visible OperationError; wgpu signals it as Err.
-    let popped = match device.device.pop_error_scope() {
-        Ok(scope) => scope.or_else(|| slot.and_then(|slot| slot.take())),
-        Err(_) => return report(CanvasGPUErrorType::None, std::ptr::null_mut()),
-    };
-
     match popped {
         Some(error) => {
             let typ = match error {
@@ -587,12 +588,51 @@ pub unsafe extern "C" fn canvas_native_webgpu_device_pop_error_scope(
                 _ => CanvasGPUErrorType::Internal,
             };
             let msg = error.to_string().replace('\0', "<NUL>");
-            let msg = CString::new(msg)
-                .unwrap_or_else(|_| CString::new("webgpu error").unwrap());
-            report(typ, msg.into_raw());
+            let msg = CString::new(msg).unwrap_or_else(|_| CString::new("webgpu error").unwrap());
+            callback(typ, msg.into_raw(), userdata);
         }
-        None => report(CanvasGPUErrorType::None, std::ptr::null_mut()),
+        None => callback(CanvasGPUErrorType::None, std::ptr::null_mut(), userdata),
     }
+}
+
+/// Calls `callback` with the scope's error: at once on hosts without a JS loop,
+/// else from the JS loop once the work queued inside the scope has run.
+#[no_mangle]
+pub unsafe extern "C" fn canvas_native_webgpu_device_pop_error_scope(
+    device: *const CanvasGPUDevice,
+    callback: Option<unsafe extern "C" fn(CanvasGPUErrorType, *mut c_char, *mut c_void)>,
+    userdata: *mut ::std::os::raw::c_void,
+) {
+    let device = &*device;
+
+    let slot = device.error_sink.lock().open_scopes.pop();
+
+    // An empty stack is a JS-visible OperationError; wgpu signals it as Err.
+    // An error raised on the JS thread itself comes first.
+    let (now, slot) = match device.device.pop_error_scope() {
+        Ok(Some(error)) => (Some(error), None),
+        Ok(None) => (None, slot),
+        Err(_) => (None, None),
+    };
+
+    let timeline = timeline_of(&device.error_sink);
+    let thread = timeline.get();
+    if !thread.has_js_loop() {
+        if slot.is_some() {
+            timeline.drain();
+        }
+        return report_popped(callback, userdata, now.or_else(|| slot.and_then(|slot| slot.take())));
+    }
+
+    // Every answer goes through the queue so pops resolve in call order.
+    let userdata = userdata as usize;
+    let reply = Arc::clone(&timeline);
+    thread.enqueue(Box::new(move || {
+        let error = now.or_else(|| slot.and_then(|slot| slot.take()));
+        reply.get().post_to_js(Box::new(move || unsafe {
+            report_popped(callback, userdata as *mut c_void, error)
+        }));
+    }));
 }
 
 #[no_mangle]
@@ -1466,6 +1506,11 @@ unsafe fn create_render_pipeline(
     mut descriptor: RenderPipelineDescriptor,
 ) -> Arc<wgpu_core::pipeline::RenderPipeline> {
     descriptor.cache = device.pipeline_cache.as_ref().map(|cache| cache.get());
+    if let Some(fragment) = descriptor.fragment.as_mut() {
+        for target in fragment.targets.to_mut().iter_mut().flatten() {
+            target.format = storage_format(&device.device, target.format);
+        }
+    }
     // wgpu takes the general (mesh-or-vertex) form now; RenderPipelineDescriptor
     // converts into it.
     let pipeline = device.device.create_render_pipeline(descriptor.into());
@@ -1620,7 +1665,7 @@ pub extern "C" fn canvas_native_webgpu_device_create_texture(
 
     let desc = wgpu_core::resource::TextureDescriptor {
         label,
-        format: descriptor.format.into(),
+        format: storage_format(&device.device, descriptor.format.into()),
         size: wgt::Extent3d {
             width: descriptor.width,
             height: descriptor.height,

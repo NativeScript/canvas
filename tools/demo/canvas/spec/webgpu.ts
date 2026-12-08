@@ -281,6 +281,44 @@ export function registerWebGPUSpec() {
 			const [r, g, b, a] = pixelAt(c2d, canvas.width >> 1, canvas.height >> 1);
 			ok(r > 247 && g < 8 && b < 8 && a > 247, `expected red, got [${r}, ${g}, ${b}, ${a}]`);
 		});
+
+		test('every canvas format and alpha mode presents without errors', async () => {
+			const { device } = await getDevice();
+			const canvas = surfaceCanvas() as any;
+			const ctx = canvas.getContext('webgpu') as any;
+			const errors: string[] = [];
+			const onError = (event: any) => errors.push(String(event?.error?.message ?? event?.error));
+			device.addEventListener('uncapturederror', onError);
+			try {
+				for (const format of ['bgra8unorm', 'rgba8unorm', 'rgba16float']) {
+					for (const alphaMode of ['opaque', 'premultiplied']) {
+						ctx.configure({ device, format, alphaMode });
+						equal(ctx.getCurrentTexture().format, format, `${format} ${alphaMode}: getCurrentTexture().format`);
+						await animate(4, () => clearTo(device, ctx, { r: 1, g: 0.5, b: 0, a: 1 }));
+					}
+				}
+			} finally {
+				device.removeEventListener('uncapturederror', onError);
+			}
+			equal(errors.length, 0, `uncaptured errors: ${errors.join(' | ')}`);
+		});
+
+		test('an rgba8unorm canvas reads back in channel order', async () => {
+			const { device } = await getDevice();
+			const canvas = surfaceCanvas() as any;
+			const ctx = canvas.getContext('webgpu') as any;
+			ctx.configure({ device, format: 'rgba8unorm', alphaMode: 'opaque' });
+			await animate(3, () => clearTo(device, ctx, { r: 1, g: 0.5, b: 0, a: 1 }));
+			clearTo(device, ctx, { r: 1, g: 0.5, b: 0, a: 1 });
+			const url: string = canvas.toDataURL('image/png');
+			const [, buffer] = (global as any).CanvasModule.__base64Decode(url.substring(url.indexOf(',') + 1));
+			const asset = new ImageAsset();
+			ok(asset.loadFromEncodedBytesSync(new Uint8Array(buffer)), 'the data URL did not decode');
+			const { ctx: c2d } = make2D(canvas.width, canvas.height);
+			c2d.drawImage(asset, 0, 0);
+			const [r, g, b, a] = pixelAt(c2d, canvas.width >> 1, canvas.height >> 1);
+			ok(r > 247 && g > 120 && g < 136 && b < 8 && a > 247, `expected orange, got [${r}, ${g}, ${b}, ${a}]`);
+		});
 	});
 
 	suite('webgpu.device', () => {
@@ -437,6 +475,68 @@ export function registerWebGPUSpec() {
 			}
 			const error = await device.popErrorScope();
 			ok(error, 'a validation error was expected from an unknown entry point');
+		});
+
+		test('unmap aborts a pending mapAsync and the buffer maps again', async () => {
+			const { device } = await getDevice();
+			const buffer = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+			const pending = buffer.mapAsync(GPUMapMode.READ);
+			buffer.unmap();
+			await rejects(pending, 'unmap must abort the pending mapAsync');
+			await buffer.mapAsync(GPUMapMode.READ);
+			equal(buffer.mapState, 'mapped', 'mapState');
+			buffer.unmap();
+			buffer.destroy();
+		});
+
+		test('submitting a destroyed buffer reports into the open scope', async () => {
+			const { device } = await getDevice();
+			const source = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_SRC });
+			const target = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST });
+			source.destroy();
+			device.pushErrorScope('validation');
+			const encoder = device.createCommandEncoder();
+			encoder.copyBufferToBuffer(source, 0, target, 0, 16);
+			device.queue.submit([encoder.finish()]);
+			const error = await device.popErrorScope();
+			ok(error, 'a validation error was expected from a destroyed buffer');
+			target.destroy();
+		});
+
+		test('nested popErrorScope calls resolve in call order', async () => {
+			const { device } = await getDevice();
+			const order: string[] = [];
+			const source = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_SRC });
+			const target = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST });
+			source.destroy();
+
+			device.pushErrorScope('validation');
+			device.pushErrorScope('validation');
+			// Raised on the queue: the inner scope's answer follows the submit.
+			const encoder = device.createCommandEncoder();
+			encoder.copyBufferToBuffer(source, 0, target, 0, 16);
+			device.queue.submit([encoder.finish()]);
+			const inner = device.popErrorScope().then((error) => {
+				order.push('inner');
+				return error;
+			});
+			// Raised during the call itself.
+			try {
+				device.createRenderPipeline({
+					layout: 'auto',
+					vertex: { module: device.createShaderModule({ code: `@vertex fn vs() -> @builtin(position) vec4f { return vec4f(0.0); }` }), entryPoint: 'nope' },
+				});
+			} catch (e) {}
+			const outer = device.popErrorScope().then((error) => {
+				order.push('outer');
+				return error;
+			});
+
+			const [innerError, outerError] = await Promise.all([inner, outer]);
+			arrayEqual(order as any, ['inner', 'outer'] as any);
+			ok(innerError, 'inner scope: destroyed buffer');
+			ok(outerError, 'outer scope: unknown entry point');
+			target.destroy();
 		});
 	});
 

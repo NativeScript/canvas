@@ -11,17 +11,46 @@ use std::time::Duration;
 
 type Job = Box<dyn FnOnce() + Send>;
 
+const BATCH_FLUSH_AT: usize = 64;
+
 struct Worker {
-    queue: Mutex<VecDeque<Job>>,
+    queue: Mutex<VecDeque<Vec<Job>>>,
     signal: Condvar,
 }
 
 impl Worker {
-    fn push(&self, job: Job) {
+    fn push_batch(&self, jobs: Vec<Job>) {
+        if jobs.is_empty() {
+            return;
+        }
         if let Ok(mut queue) = self.queue.lock() {
-            queue.push_back(job);
+            queue.push_back(jobs);
         }
         self.signal.notify_one();
+    }
+}
+
+struct Batch(RefCell<Vec<Job>>);
+
+impl Batch {
+    const fn new() -> Self {
+        Self(RefCell::new(Vec::new()))
+    }
+}
+
+impl Drop for Batch {
+    fn drop(&mut self) {
+        let jobs = std::mem::take(self.0.get_mut());
+        if jobs.is_empty() {
+            return;
+        }
+        if let Some(worker) = worker() {
+            worker.push_batch(jobs);
+        } else {
+            for job in jobs {
+                job();
+            }
+        }
     }
 }
 
@@ -37,6 +66,7 @@ thread_local! {
     static ON_GL_THREAD: Cell<bool> = const { Cell::new(false) };
     /// Work tried again until it's done (`retry`), by key.
     static RETRIES: RefCell<Vec<(usize, Box<dyn FnMut() -> bool>)>> = const { RefCell::new(Vec::new()) };
+    static BATCH: Batch = const { Batch::new() };
 }
 
 /// How soon an idle thread tries its retries again.
@@ -86,8 +116,9 @@ fn raise_priority() {
 fn run(worker: Arc<Worker>) {
     raise_priority();
     ON_GL_THREAD.with(|on| on.set(true));
+    let mut batches: Vec<Vec<Job>> = Vec::new();
     loop {
-        let jobs: Vec<Job> = {
+        {
             let Ok(mut queue) = worker.queue.lock() else {
                 return;
             };
@@ -108,10 +139,12 @@ fn run(worker: Arc<Worker>) {
                     break;
                 }
             }
-            queue.drain(..).collect()
-        };
-        for job in jobs {
-            job();
+            batches.extend(queue.drain(..));
+        }
+        for batch in batches.drain(..) {
+            for job in batch {
+                job();
+            }
         }
         run_retries();
     }
@@ -152,6 +185,37 @@ pub(crate) fn on_gl_thread() -> bool {
     ON_GL_THREAD.with(|on| on.get())
 }
 
+fn take_batch() -> Vec<Job> {
+    BATCH.with(|batch| std::mem::take(&mut *batch.0.borrow_mut()))
+}
+
+fn push_and_flush(worker: &Worker, job: Job) {
+    let mut jobs = take_batch();
+    if jobs.is_empty() {
+        jobs.reserve_exact(1);
+    }
+    jobs.push(job);
+    worker.push_batch(jobs);
+}
+
+pub(crate) fn flush() {
+    if on_gl_thread() {
+        return;
+    }
+    let jobs = take_batch();
+    if jobs.is_empty() {
+        return;
+    }
+    match worker() {
+        Some(worker) => worker.push_batch(jobs),
+        None => {
+            for job in jobs {
+                job();
+            }
+        }
+    }
+}
+
 /// Queues `job` behind every earlier one. On the GL thread itself (a job calling back into the
 /// FFI) it runs at once: it belongs to the job that is running.
 pub(crate) fn post(job: impl FnOnce() + Send + 'static) {
@@ -159,8 +223,30 @@ pub(crate) fn post(job: impl FnOnce() + Send + 'static) {
         job();
         return;
     }
+    let Some(worker) = worker() else {
+        job();
+        return;
+    };
+    let full = BATCH.with(|batch| {
+        let mut batch = batch.0.borrow_mut();
+        if batch.is_empty() {
+            batch.reserve_exact(BATCH_FLUSH_AT);
+        }
+        batch.push(Box::new(job));
+        (batch.len() >= BATCH_FLUSH_AT).then(|| std::mem::take(&mut *batch))
+    });
+    if let Some(jobs) = full {
+        worker.push_batch(jobs);
+    }
+}
+
+pub(crate) fn post_and_flush(job: impl FnOnce() + Send + 'static) {
+    if on_gl_thread() {
+        job();
+        return;
+    }
     match worker() {
-        Some(worker) => worker.push(Box::new(job)),
+        Some(worker) => push_and_flush(&worker, Box::new(job)),
         None => job(),
     }
 }
@@ -189,7 +275,7 @@ pub(crate) fn sync<R>(f: impl FnOnce() -> R) -> R {
     // SAFETY: `recv` below doesn't return until the job has run and dropped its captures, so the
     // borrows it holds outlive it, and AssertSend covers the thread hop.
     let job: Job = unsafe { std::mem::transmute::<Box<dyn FnOnce() + '_>, Job>(job) };
-    worker.push(job);
+    push_and_flush(&worker, job);
     match rx.recv() {
         Ok(value) => value.0,
         // The job was dropped without running: only if it panicked.
@@ -238,4 +324,134 @@ pub extern "C" fn canvas_native_canvases_behind() -> u32 {
 #[no_mangle]
 pub extern "C" fn canvas_native_canvases_behind_address() -> *const u32 {
     behind_counter().as_ptr()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicUsize;
+
+    use super::*;
+
+    #[test]
+    fn buffers_until_threshold_and_flushes_in_fifo_order() {
+        let (tx, rx) = mpsc::channel();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let count = Arc::new(AtomicUsize::new(0));
+        let order_worker = Arc::clone(&order);
+        let count_worker = Arc::clone(&count);
+
+        std::thread::spawn(move || {
+            for i in 0..BATCH_FLUSH_AT - 1 {
+                let order = Arc::clone(&order_worker);
+                let count = Arc::clone(&count_worker);
+                post(move || {
+                    order.lock().unwrap().push(i);
+                    count.fetch_add(1, Ordering::SeqCst);
+                });
+            }
+            assert_eq!(count_worker.load(Ordering::SeqCst), 0);
+
+            let order = Arc::clone(&order_worker);
+            let count = Arc::clone(&count_worker);
+            let tx_first = tx.clone();
+            post(move || {
+                order.lock().unwrap().push(BATCH_FLUSH_AT - 1);
+                count.fetch_add(1, Ordering::SeqCst);
+                let _ = tx_first.send(());
+            });
+            rx.recv_timeout(Duration::from_secs(2))
+                .expect("batch should flush automatically at BATCH_FLUSH_AT");
+            assert_eq!(count_worker.load(Ordering::SeqCst), BATCH_FLUSH_AT);
+
+            let order = Arc::clone(&order_worker);
+            let count = Arc::clone(&count_worker);
+            post(move || {
+                order.lock().unwrap().push(BATCH_FLUSH_AT);
+                count.fetch_add(1, Ordering::SeqCst);
+                let _ = tx.send(());
+            });
+            flush();
+            rx.recv_timeout(Duration::from_secs(2))
+                .expect("flush should deliver trailing jobs immediately");
+        })
+        .join()
+        .unwrap();
+
+        let recorded = order.lock().unwrap().clone();
+        assert_eq!(recorded, (0..=BATCH_FLUSH_AT).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn post_and_flush_delivers_trailing_jobs_immediately() {
+        let (tx, rx) = mpsc::channel();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let order_worker = Arc::clone(&order);
+
+        std::thread::spawn(move || {
+            for i in 0..5 {
+                let order = Arc::clone(&order_worker);
+                post(move || order.lock().unwrap().push(i));
+            }
+            let order = Arc::clone(&order_worker);
+            post_and_flush(move || {
+                order.lock().unwrap().push(5);
+                let _ = tx.send(());
+            });
+            rx.recv_timeout(Duration::from_secs(2))
+                .expect("post_and_flush should flush immediately");
+        })
+        .join()
+        .unwrap();
+
+        assert_eq!(*order.lock().unwrap(), vec![0, 1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn sync_flushes_pending_batch_in_order() {
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let order_worker = Arc::clone(&order);
+
+        std::thread::spawn(move || {
+            for i in 0..4 {
+                let order = Arc::clone(&order_worker);
+                post(move || order.lock().unwrap().push(i));
+            }
+            let len = sync(|| {
+                let mut guard = order_worker.lock().unwrap();
+                guard.push(4);
+                guard.len()
+            });
+            assert_eq!(len, 5);
+        })
+        .join()
+        .unwrap();
+
+        assert_eq!(*order.lock().unwrap(), vec![0, 1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn exiting_thread_flushes_remaining_batch() {
+        let (tx, rx) = mpsc::channel();
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let order_worker = Arc::clone(&order);
+
+        std::thread::spawn(move || {
+            for i in 0..3 {
+                let order = Arc::clone(&order_worker);
+                let tx = (i == 2).then(|| tx.clone());
+                post(move || {
+                    order.lock().unwrap().push(i);
+                    if let Some(tx) = tx {
+                        let _ = tx.send(());
+                    }
+                });
+            }
+        })
+        .join()
+        .unwrap();
+
+        rx.recv_timeout(Duration::from_secs(2))
+            .expect("Batch::drop should flush on thread exit");
+        assert_eq!(*order.lock().unwrap(), vec![0, 1, 2]);
+    }
 }

@@ -3,7 +3,9 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
+
+const MAX_CACHED_BIND_GROUPS: usize = 2;
 
 const PRESENT_WGSL: &str = r#"
 @group(0) @binding(0) var frame: texture_2d<f32>;
@@ -57,10 +59,18 @@ pub(crate) fn swapchain_format(
         .unwrap_or(supported[0])
 }
 
+struct CachedBindGroup {
+    source: Weak<wgpu_core::resource::Texture>,
+    bind_group: Arc<wgpu_core::binding_model::BindGroup>,
+}
+
 pub(crate) struct PresentBlit {
     device: Arc<wgpu_core::device::Device>,
     shader: Arc<wgpu_core::pipeline::ShaderModule>,
+    bind_group_layout: Arc<wgpu_core::binding_model::BindGroupLayout>,
+    pipeline_layout: Arc<wgpu_core::binding_model::PipelineLayout>,
     pipelines: HashMap<(wgt::TextureFormat, bool), Arc<wgpu_core::pipeline::RenderPipeline>>,
+    bind_groups: Vec<CachedBindGroup>,
 }
 
 impl std::fmt::Debug for PresentBlit {
@@ -78,10 +88,33 @@ impl PresentBlit {
             },
             wgpu_core::pipeline::ShaderModuleSource::Wgsl(Cow::Borrowed(PRESENT_WGSL)),
         );
+        let bind_group_layout =
+            device.create_bind_group_layout(&wgpu_core::binding_model::BindGroupLayoutDescriptor {
+                label: Some(Cow::Borrowed("PresentBlit:BindGroupLayout")),
+                entries: Cow::Borrowed(&[wgt::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgt::ShaderStages::FRAGMENT,
+                    ty: wgt::BindingType::Texture {
+                        sample_type: wgt::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgt::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                }]),
+            });
+        let pipeline_layout =
+            device.create_pipeline_layout(&wgpu_core::binding_model::PipelineLayoutDescriptor {
+                label: Some(Cow::Borrowed("PresentBlit:PipelineLayout")),
+                bind_group_layouts: Cow::Borrowed(&[Some(Arc::clone(&bind_group_layout))]),
+                immediate_size: 0,
+            });
         PresentBlit {
             device: Arc::clone(device),
             shader,
+            bind_group_layout,
+            pipeline_layout,
             pipelines: HashMap::new(),
+            bind_groups: Vec::new(),
         }
     }
 
@@ -109,7 +142,7 @@ impl PresentBlit {
         }
         let descriptor = wgpu_core::pipeline::RenderPipelineDescriptor {
             label: Some(Cow::Borrowed("PresentBlit:Pipeline")),
-            layout: None,
+            layout: Some(Arc::clone(&self.pipeline_layout)),
             vertex: wgpu_core::pipeline::VertexState {
                 stage: wgpu_core::pipeline::ProgrammableStageDescriptor {
                     module: Arc::clone(&self.shader),
@@ -144,7 +177,52 @@ impl PresentBlit {
         pipeline
     }
 
-    /// Draws `source` over all of `target`.
+    fn bind_group(
+        &mut self,
+        source: &Arc<wgpu_core::resource::Texture>,
+    ) -> Arc<wgpu_core::binding_model::BindGroup> {
+        if let Some(pos) = self.bind_groups.iter().position(|entry| {
+            entry.source.strong_count() > 0
+                && std::ptr::eq(entry.source.as_ptr(), Arc::as_ptr(source))
+        }) {
+            if pos > 0 {
+                self.bind_groups[..=pos].rotate_right(1);
+            }
+            return Arc::clone(&self.bind_groups[0].bind_group);
+        }
+
+        self.bind_groups
+            .retain(|entry| entry.source.strong_count() > 0);
+        if self.bind_groups.len() >= MAX_CACHED_BIND_GROUPS {
+            self.bind_groups.truncate(MAX_CACHED_BIND_GROUPS - 1);
+        }
+
+        let source_view = source.create_view(&wgpu_core::resource::TextureViewDescriptor {
+            label: Some(Cow::Borrowed("PresentBlit:Source")),
+            ..Default::default()
+        });
+        let bind_group =
+            self.device
+                .create_bind_group(&wgpu_core::binding_model::BindGroupDescriptor {
+                    label: Some(Cow::Borrowed("PresentBlit:BindGroup")),
+                    layout: Arc::clone(&self.bind_group_layout),
+                    entries: Cow::Owned(vec![wgpu_core::binding_model::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu_core::binding_model::BindingResource::TextureView(
+                            source_view,
+                        ),
+                    }]),
+                });
+        self.bind_groups.insert(
+            0,
+            CachedBindGroup {
+                source: Arc::downgrade(source),
+                bind_group: Arc::clone(&bind_group),
+            },
+        );
+        bind_group
+    }
+
     pub(crate) fn record(
         &mut self,
         encoder: &Arc<wgpu_core::command::CommandEncoder>,
@@ -154,26 +232,24 @@ impl PresentBlit {
     ) {
         let format = target.descriptor().format;
         let pipeline = self.pipeline(format, opaque);
-        let source_view = source.create_view(&wgpu_core::resource::TextureViewDescriptor {
-            label: Some(Cow::Borrowed("PresentBlit:Source")),
-            ..Default::default()
-        });
+        let bind_group = self.bind_group(source);
         let target_view = target.create_view(&wgpu_core::resource::TextureViewDescriptor {
             label: Some(Cow::Borrowed("PresentBlit:Target")),
             ..Default::default()
         });
-        let bind_group =
-            self.device
-                .create_bind_group(&wgpu_core::binding_model::BindGroupDescriptor {
-                    label: Some(Cow::Borrowed("PresentBlit:BindGroup")),
-                    layout: pipeline.get_bind_group_layout(0),
-                    entries: Cow::Owned(vec![wgpu_core::binding_model::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu_core::binding_model::BindingResource::TextureView(
-                            source_view,
-                        ),
-                    }]),
-                });
+        let source_size = source.descriptor().size;
+        let target_size = target.descriptor().size;
+        let width = source_size.width.min(target_size.width);
+        let height = source_size.height.min(target_size.height);
+        let load_op = if source_size.width >= target_size.width
+            && source_size.height >= target_size.height
+        {
+            // SAFETY: Scissor covers all of `target` and the full-screen triangle
+            // overwrites every pixel before `StoreOp::Store` (`blend: None`).
+            wgpu_core::command::LoadOp::DontCare(unsafe { wgt::LoadOpDontCare::enabled() })
+        } else {
+            wgpu_core::command::LoadOp::Clear(wgt::Color::TRANSPARENT)
+        };
 
         let mut pass =
             encoder.begin_render_pass(wgpu_core::command::ResolvedRenderPassDescriptor {
@@ -183,7 +259,7 @@ impl PresentBlit {
                         view: target_view,
                         depth_slice: None,
                         resolve_target: None,
-                        load_op: wgpu_core::command::LoadOp::Clear(wgt::Color::TRANSPARENT),
+                        load_op,
                         store_op: wgpu_core::command::StoreOp::Store,
                     },
                 )]),
@@ -192,16 +268,6 @@ impl PresentBlit {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-        let width = source
-            .descriptor()
-            .size
-            .width
-            .min(target.descriptor().size.width);
-        let height = source
-            .descriptor()
-            .size
-            .height
-            .min(target.descriptor().size.height);
         pass.set_scissor_rect(0, 0, width, height);
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, Some(bind_group), &[]);

@@ -5,7 +5,7 @@
 # (or pick the tag under "Use workflow from"). The tag must match packages/canvas/package.json.
 #
 # Every native artifact build-native.yml produces (Android AARs, iOS/visionOS/tvOS
-# xcframeworks, Windows and Linux Node-API modules) is built from the tag and placed before
+# xcframeworks, Windows, Xbox and Linux Node-API modules) is built from the tag and placed before
 # packaging, replacing any committed copy, so npm ships what CI built from the tagged
 # sources. The committed binaries are only what local development uses; the xcframeworks
 # are not committed at all. canvas-polyfill's async-release.aar is the one native artifact
@@ -191,6 +191,10 @@ jobs:
                 [ -f "dist/packages/$f" ] || { echo "error: dist/packages/$f missing" >&2; exit 1; }
               done
             done
+          done
+          for module in canvas/canvasnative canvas-svg/canvassvg audio-context/audiocontext canvas-media/canvasmedia canvas-gamepad/canvasgamepad; do
+            f="${module%%/*}/platforms/xbox/x64/${module##*/}.node"
+            [ -f "dist/packages/$f" ] || { echo "error: dist/packages/$f missing" >&2; exit 1; }
           done
           echo "ok: every package ships its native artifacts"
 

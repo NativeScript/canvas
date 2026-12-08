@@ -55,5 +55,14 @@ for arch in x64 arm64; do
     done
 done
 
+# <pkg>-xbox-x64: the module (+ ANGLE DLLs for canvas); platforms/xbox keeps its notices.
+for module in $MODULES; do
+    pkg=${module%%/*}
+    need "$pkg-xbox-x64/${module##*/}.node"
+    rm -rf "$pkg/platforms/xbox/x64"
+    mkdir -p "$pkg/platforms/xbox/x64"
+    cp "$ARTIFACTS/$pkg-xbox-x64"/* "$pkg/platforms/xbox/x64/"
+done
+
 echo "placed:"
 git -C "$ROOT" status --short --untracked-files=all -- packages | sed 's/^/  /'

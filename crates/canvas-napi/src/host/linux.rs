@@ -770,6 +770,8 @@ pub struct NSCCanvas {
   /// Set once transferred to an OffscreenCanvas (`transferToOffscreenSurface`).
   offscreen: *const canvas_c::offscreen::CanvasOffscreenSurface,
   offscreen_view: u64,
+  threaded_2d: bool,
+  threaded_webgl: bool,
 }
 
 type OffscreenListener<'a> = napi::bindgen_prelude::Function<
@@ -856,6 +858,8 @@ impl NSCCanvas {
       presenter: None,
       offscreen: std::ptr::null(),
       offscreen_view: 0,
+      threaded_2d: false,
+      threaded_webgl: false,
     })
   }
 
@@ -951,6 +955,28 @@ impl NSCCanvas {
   #[napi(getter)]
   pub fn drawing_buffer_height(&self) -> u32 {
     self.surface_height()
+  }
+
+  /// Rasterize a 2D context made after this on the shared render thread.
+  #[napi(getter, js_name = "threaded2D")]
+  pub fn threaded_2d(&self) -> bool {
+    self.threaded_2d
+  }
+
+  #[napi(setter, js_name = "threaded2D")]
+  pub fn set_threaded_2d(&mut self, threaded: bool) {
+    self.threaded_2d = threaded;
+  }
+
+  /// Run a WebGL context made after this on the shared WebGL thread.
+  #[napi(getter, js_name = "threadedWebGL")]
+  pub fn threaded_webgl(&self) -> bool {
+    self.threaded_webgl
+  }
+
+  #[napi(setter, js_name = "threadedWebGL")]
+  pub fn set_threaded_webgl(&mut self, threaded: bool) {
+    self.threaded_webgl = threaded;
   }
 
   /// Hands the view to an OffscreenCanvas: whatever thread renders its context shows frames
@@ -1139,6 +1165,26 @@ impl NSCCanvas {
     };
     let (width, height) = (self.surface_width as f32, self.surface_height as f32);
     let density = self.density();
+    if self.threaded_2d && !will_read_frequently {
+      let (id, hook) = thread_presenter(&self.view);
+      let context = canvas_c::canvas_native_context_create_gl_threaded(
+        width,
+        height,
+        density,
+        alpha,
+        font_color,
+        density * 96.,
+        0,
+        color_space,
+        hook,
+      );
+      if !context.is_null() {
+        self.offscreen_view = id;
+        self.context = Context::TwoD(context);
+        return Ok((context as usize).to_string());
+      }
+      drop_offscreen_view(id);
+    }
     // willReadFrequently asks for a CPU canvas: readbacks are a copy, not a GPU round trip.
     let mut context = if will_read_frequently {
       std::ptr::null_mut()
@@ -1214,7 +1260,12 @@ impl NSCCanvas {
     } else {
       1
     };
-    let state = canvas_c::canvas_native_webgl_create_no_window(
+    let create = if self.threaded_webgl {
+      canvas_c::canvas_native_webgl_create_no_window_threaded
+    } else {
+      canvas_c::canvas_native_webgl_create_no_window
+    };
+    let state = create(
       self.surface_width as i32,
       self.surface_height as i32,
       version,
@@ -1234,6 +1285,13 @@ impl NSCCanvas {
       return Err(Error::from_reason(
         "WebGL is unavailable: no GLES context could be created on EGL",
       ));
+    }
+    if unsafe { &*state }.is_threaded() {
+      let (id, hook) = thread_presenter(&self.view);
+      canvas_c::canvas_native_webgl_set_present_hook(unsafe { &*state }, hook);
+      self.offscreen_view = id;
+      self.context = Context::WebGL(state);
+      return Ok(());
     }
     let egl_context = canvas_c::canvas_native_webgl_get_egl_context(state);
     self.attach(Context::WebGL(state), egl_context, true);
@@ -1548,13 +1606,9 @@ fn forget_image(image: usize) {
   }
 }
 
-/// UI thread: a surface whose contexts' frames show in `view`.
-fn create_offscreen_surface(
-  view: &CanvasView,
-  width: u32,
-  height: u32,
-  density: f32,
-) -> (u64, *const canvas_c::offscreen::CanvasOffscreenSurface) {
+/// UI thread: registers `view` and returns its id and a hook that shows it the frames of a context
+/// rendered on another thread. `drop_offscreen_view(id)` unregisters it.
+fn thread_presenter(view: &CanvasView) -> (u64, canvas_core::gpu::gl::PresentHook) {
   let id = NEXT_VIEW.fetch_add(1, Ordering::Relaxed);
   OFFSCREEN_VIEWS.with(|views| views.borrow_mut().insert(id, view.downgrade()));
   let presenter = Arc::new(OffscreenPresenter {
@@ -1563,8 +1617,17 @@ fn create_offscreen_surface(
     slots: Mutex::new(Vec::new()),
     frames: AtomicU64::new(0),
   });
-  let hook: canvas_core::gpu::gl::PresentHook =
-    Arc::new(move |width, height| presenter.present(width, height));
+  (id, Arc::new(move |width, height| presenter.present(width, height)))
+}
+
+/// UI thread: a surface whose contexts' frames show in `view`.
+fn create_offscreen_surface(
+  view: &CanvasView,
+  width: u32,
+  height: u32,
+  density: f32,
+) -> (u64, *const canvas_c::offscreen::CanvasOffscreenSurface) {
+  let (id, hook) = thread_presenter(view);
   let surface = canvas_c::offscreen::canvas_native_offscreen_surface_create_linux(
     width,
     height,

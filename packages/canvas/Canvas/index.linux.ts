@@ -258,6 +258,11 @@ function warp(lock: X11Lock, to: [number, number]): [number, number] {
 }
 
 export class Canvas extends NapiCanvas {
+	/** Default for `getContext('2d', { threaded })`: rasterize on a shared render thread. */
+	static threaded2D = true;
+	/** Default for `getContext('webgl' | 'webgl2', { threaded })`: run the context on the shared WebGL thread. */
+	static threadedWebGL = true;
+
 	private _widget: any;
 	private _ignoreTouchEvents = false;
 	private _controllers: any[] = [];

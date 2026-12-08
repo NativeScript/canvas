@@ -28,11 +28,7 @@ pub(super) fn hook_2d(context: &CanvasRenderingContext2D, hook: PresentHook) {
 }
 
 pub(super) fn hook_webgl(state: &WebGLState, hook: PresentHook) {
-    if state.is_threaded() {
-        state.post(move |inner| inner.gl_context().set_present_hook(Some(hook)));
-    } else {
-        state.get_inner().gl_context().set_present_hook(Some(hook));
-    }
+    crate::webgl::canvas_native_webgl_set_present_hook(state, hook);
 }
 
 /// UI thread. `hook(width, height)` gets every frame of the context made on the surface.

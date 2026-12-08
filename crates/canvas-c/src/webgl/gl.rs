@@ -2706,6 +2706,16 @@ pub extern "C" fn canvas_native_webgl_get_egl_context(
     unsafe { &*state }.get_inner().gl_context().egl_context()
 }
 
+/// Linux: `hook(width, height)` gets every frame, on the thread that renders the context.
+#[cfg(target_os = "linux")]
+pub fn canvas_native_webgl_set_present_hook(state: &WebGLState, hook: canvas_core::gpu::gl::PresentHook) {
+    if state.is_threaded() {
+        state.post(move |inner| inner.gl_context().set_present_hook(Some(hook)));
+    } else {
+        state.get_inner().gl_context().set_present_hook(Some(hook));
+    }
+}
+
 /// Ends a frame: presents it where the context is on screen (Windows panels), else flushes.
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_present(state: *mut WebGLState) -> bool {

@@ -39,10 +39,10 @@ export declare class Canvas extends CanvasBase {
 
 	static useSurface: boolean;
 
-	/** Default for `getContext('2d', { threaded })`: rasterize on a shared render thread (Android, iOS, Windows). */
+	/** Default for `getContext('2d', { threaded })`: rasterize on a shared render thread (Android, iOS, Windows, Linux). */
 	static threaded2D: boolean;
 
-	/** Default for `getContext('webgl' | 'webgl2', { threaded })`: run the context on a shared WebGL thread (Android, iOS, Windows). */
+	/** Default for `getContext('webgl' | 'webgl2', { threaded })`: run the context on a shared WebGL thread (Android, iOS, Windows, Linux). */
 	static threadedWebGL: boolean;
 
 	surfaceOnTop: boolean;

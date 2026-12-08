@@ -446,7 +446,9 @@ jobs:
       fail-fast: false
       matrix:
         # `build`: build-napi.sh's TARGET. Xbox builds its own Skia (skia_enable_winuwp), which
-        # the Skia cache cannot tell apart from the desktop x64 one, so it skips that cache.
+        # the Skia cache cannot tell apart from the desktop x64 one, so it skips that cache. Its
+        # target dir stays in the workspace: on cargo's drive, ninja's relative paths to the Skia
+        # checkout pass MAX_PATH.
         include:
           - os: Windows
             platform: windows
@@ -466,8 +468,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      CARGO_TARGET_DIR_XBOX: C:\cx
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/native-cache
@@ -571,7 +571,6 @@ jobs:
         shell: bash
     env:
       MODULE_DIR: packages/${{ matrix.module.name }}/platforms/${{ matrix.platform }}/${{ matrix.arch }}
-      CARGO_TARGET_DIR_XBOX: C:\cx
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/native-cache

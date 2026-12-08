@@ -1,7 +1,7 @@
 use crate::buffers::U32Buffer;
 use crate::c2d::CanvasRenderingContext2D;
 use crate::image_asset::ImageAsset;
-use crate::webgl::gl::{WebGLActiveInfo, WebGLResult, WebGLState};
+use crate::webgl::gl::{SmallSlice, WebGLActiveInfo, WebGLResult, WebGLState};
 use crate::ImageData;
 use canvas_webgl::utils;
 use canvas_webgl::utils::gl::bytes_per_pixel;
@@ -179,12 +179,14 @@ pub extern "C" fn canvas_native_webgl2_clear_bufferfv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let values = unsafe { std::slice::from_raw_parts(values, size) };
     let state = unsafe { &*state };
-    let values = values.to_vec();
+    let values = SmallSlice::<f32, 16>::from_raw(values, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_clear_bufferfv(
-            buffer, drawbuffer, &values, state,
+            buffer,
+            drawbuffer,
+            values.as_slice(),
+            state,
         )
     })
 }
@@ -198,12 +200,14 @@ pub extern "C" fn canvas_native_webgl2_clear_bufferiv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let values = unsafe { std::slice::from_raw_parts(values, size) };
     let state = unsafe { &*state };
-    let values = values.to_vec();
+    let values = SmallSlice::<i32, 16>::from_raw(values, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_clear_bufferiv(
-            buffer, drawbuffer, &values, state,
+            buffer,
+            drawbuffer,
+            values.as_slice(),
+            state,
         )
     })
 }
@@ -217,12 +221,14 @@ pub extern "C" fn canvas_native_webgl2_clear_bufferuiv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let values = unsafe { std::slice::from_raw_parts(values, size) };
     let state = unsafe { &*state };
-    let values = values.to_vec();
+    let values = SmallSlice::<u32, 16>::from_raw(values, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_clear_bufferuiv(
-            buffer, drawbuffer, &values, state,
+            buffer,
+            drawbuffer,
+            values.as_slice(),
+            state,
         )
     })
 }
@@ -1629,11 +1635,10 @@ pub extern "C" fn canvas_native_webgl2_uniform1uiv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
     let state = unsafe { &*state };
-    let data = data.to_vec();
+    let data = SmallSlice::<u32, 16>::from_raw(data, size);
     state.post(move |state| {
-        canvas_webgl::webgl2::canvas_native_webgl2_uniform1uiv(location, &data, state)
+        canvas_webgl::webgl2::canvas_native_webgl2_uniform1uiv(location, data.as_slice(), state)
     })
 }
 
@@ -1659,11 +1664,10 @@ pub extern "C" fn canvas_native_webgl2_uniform2uiv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
     let state = unsafe { &*state };
-    let data = data.to_vec();
+    let data = SmallSlice::<u32, 16>::from_raw(data, size);
     state.post(move |state| {
-        canvas_webgl::webgl2::canvas_native_webgl2_uniform2uiv(location, &data, state)
+        canvas_webgl::webgl2::canvas_native_webgl2_uniform2uiv(location, data.as_slice(), state)
     })
 }
 
@@ -1690,11 +1694,10 @@ pub extern "C" fn canvas_native_webgl2_uniform3uiv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
     let state = unsafe { &*state };
-    let data = data.to_vec();
+    let data = SmallSlice::<u32, 16>::from_raw(data, size);
     state.post(move |state| {
-        canvas_webgl::webgl2::canvas_native_webgl2_uniform3uiv(location, &data, state)
+        canvas_webgl::webgl2::canvas_native_webgl2_uniform3uiv(location, data.as_slice(), state)
     })
 }
 
@@ -1722,11 +1725,10 @@ pub extern "C" fn canvas_native_webgl2_uniform4uiv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
     let state = unsafe { &*state };
-    let data = data.to_vec();
+    let data = SmallSlice::<u32, 16>::from_raw(data, size);
     state.post(move |state| {
-        canvas_webgl::webgl2::canvas_native_webgl2_uniform4uiv(location, &data, state)
+        canvas_webgl::webgl2::canvas_native_webgl2_uniform4uiv(location, data.as_slice(), state)
     })
 }
 
@@ -1758,12 +1760,14 @@ pub extern "C" fn canvas_native_webgl2_uniform_matrix2x3fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
     let state = unsafe { &*state };
-    let data = data.to_vec();
+    let data = SmallSlice::<f32, 16>::from_raw(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform_matrix2x3fv(
-            location, transpose, &data, state,
+            location,
+            transpose,
+            data.as_slice(),
+            state,
         )
     })
 }
@@ -1777,12 +1781,14 @@ pub extern "C" fn canvas_native_webgl2_uniform_matrix2x4fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
     let state = unsafe { &*state };
-    let data = data.to_vec();
+    let data = SmallSlice::<f32, 16>::from_raw(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform_matrix2x4fv(
-            location, transpose, &data, state,
+            location,
+            transpose,
+            data.as_slice(),
+            state,
         )
     })
 }
@@ -1796,12 +1802,14 @@ pub extern "C" fn canvas_native_webgl2_uniform_matrix3x2fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
     let state = unsafe { &*state };
-    let data = data.to_vec();
+    let data = SmallSlice::<f32, 16>::from_raw(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform_matrix3x2fv(
-            location, transpose, &data, state,
+            location,
+            transpose,
+            data.as_slice(),
+            state,
         )
     })
 }
@@ -1815,12 +1823,14 @@ pub extern "C" fn canvas_native_webgl2_uniform_matrix3x4fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
     let state = unsafe { &*state };
-    let data = data.to_vec();
+    let data = SmallSlice::<f32, 16>::from_raw(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform_matrix3x4fv(
-            location, transpose, &data, state,
+            location,
+            transpose,
+            data.as_slice(),
+            state,
         )
     })
 }
@@ -1834,12 +1844,14 @@ pub extern "C" fn canvas_native_webgl2_uniform_matrix4x2fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
     let state = unsafe { &*state };
-    let data = data.to_vec();
+    let data = SmallSlice::<f32, 16>::from_raw(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform_matrix4x2fv(
-            location, transpose, &data, state,
+            location,
+            transpose,
+            data.as_slice(),
+            state,
         )
     })
 }
@@ -1853,12 +1865,14 @@ pub extern "C" fn canvas_native_webgl2_uniform_matrix4x3fv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
     let state = unsafe { &*state };
-    let data = data.to_vec();
+    let data = SmallSlice::<f32, 16>::from_raw(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform_matrix4x3fv(
-            location, transpose, &data, state,
+            location,
+            transpose,
+            data.as_slice(),
+            state,
         )
     })
 }
@@ -1918,11 +1932,10 @@ pub extern "C" fn canvas_native_webgl2_vertex_attrib_i4iv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = SmallSlice::<i32, 16>::from_raw(value, size);
     state.post(move |state| {
-        canvas_webgl::webgl2::canvas_native_webgl2_vertex_attrib_i4iv(index, &value, state)
+        canvas_webgl::webgl2::canvas_native_webgl2_vertex_attrib_i4iv(index, value.as_slice(), state)
     })
 }
 
@@ -1950,11 +1963,14 @@ pub extern "C" fn canvas_native_webgl2_vertex_attrib_i4uiv(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let value = unsafe { std::slice::from_raw_parts(value, size) };
     let state = unsafe { &*state };
-    let value = value.to_vec();
+    let value = SmallSlice::<u32, 16>::from_raw(value, size);
     state.post(move |state| {
-        canvas_webgl::webgl2::canvas_native_webgl2_vertex_attrib_i4uiv(index, &value, state)
+        canvas_webgl::webgl2::canvas_native_webgl2_vertex_attrib_i4uiv(
+            index,
+            value.as_slice(),
+            state,
+        )
     })
 }
 

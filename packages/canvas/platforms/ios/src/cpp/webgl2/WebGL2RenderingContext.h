@@ -333,40 +333,18 @@ public:
             return;
         }
 
-        if (values->IsFloat32Array()) {
-            auto buf = values.As<v8::Float32Array>();
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<float *>((void *) data_ptr);
-
-            canvas_native_webgl2_clear_bufferfv(
-                    buffer,
-                    drawbuffer,
-                    data,
-                    size,
-                    ptr->GetState()
-            );
-        } else if (values->IsArray()) {
-            auto array = values.As<v8::Array>();
-            auto len = array->Length();
-            std::vector<float> buf;
-            buf.resize(len);
-
-            auto copied = v8_helpers::TryToCopyAndConvertArrayToCppBufferFloat(
-                    array, buf.data(), len);
-
-            if (copied) {
-                canvas_native_webgl2_clear_bufferfv(
-                        buffer,
-                        drawbuffer,
-                        buf.data(),
-                        buf.size(),
-                        ptr->GetState()
-                );
-            }
-        }
+        WithUniformValues<float>(
+                values, values->IsFloat32Array(),
+                v8_helpers::TryToCopyAndConvertArrayToCppBufferFloat,
+                [&](const float *data, size_t size) {
+                    canvas_native_webgl2_clear_bufferfv(
+                            buffer,
+                            drawbuffer,
+                            data,
+                            size,
+                            ptr->GetState()
+                    );
+                });
     }
 
 
@@ -380,40 +358,18 @@ public:
             return;
         }
 
-        if (values->IsInt32Array()) {
-            auto buf = values.As<v8::Int32Array>();
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<int32_t *>((void *) data_ptr);
-
-            canvas_native_webgl2_clear_bufferiv(
-                    buffer,
-                    drawbuffer,
-                    data,
-                    size,
-                    ptr->GetState()
-            );
-        } else if (values->IsArray()) {
-            auto array = values.As<v8::Array>();
-            auto len = array->Length();
-            std::vector<int32_t> buf;
-            buf.resize(len);
-
-            auto copied = v8_helpers::TryToCopyAndConvertArrayToCppBufferInt32(
-                    array, buf.data(), len);
-
-            if (copied) {
-                canvas_native_webgl2_clear_bufferiv(
-                        buffer,
-                        drawbuffer,
-                        buf.data(),
-                        buf.size(),
-                        ptr->GetState()
-                );
-            }
-        }
+        WithUniformValues<int32_t>(
+                values, values->IsInt32Array(),
+                v8_helpers::TryToCopyAndConvertArrayToCppBufferInt32,
+                [&](const int32_t *data, size_t size) {
+                    canvas_native_webgl2_clear_bufferiv(
+                            buffer,
+                            drawbuffer,
+                            data,
+                            size,
+                            ptr->GetState()
+                    );
+                });
     }
 
 
@@ -429,40 +385,18 @@ public:
             return;
         }
 
-        if (values->IsUint32Array()) {
-            auto buf = values.As<v8::Uint32Array>();
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<uint32_t *>((void *) data_ptr);
-
-            canvas_native_webgl2_clear_bufferuiv(
-                    buffer,
-                    drawbuffer,
-                    data,
-                    size,
-                    ptr->GetState()
-            );
-        } else if (values->IsArray()) {
-            auto array = values.As<v8::Array>();
-            auto len = array->Length();
-            std::vector<uint32_t> buf;
-            buf.resize(len);
-
-            auto copied = v8_helpers::TryToCopyAndConvertArrayToCppBufferUint32(
-                    array, buf.data(), len);
-
-            if (copied) {
-                canvas_native_webgl2_clear_bufferuiv(
-                        buffer,
-                        drawbuffer,
-                        buf.data(),
-                        buf.size(),
-                        ptr->GetState()
-                );
-            }
-        }
+        WithUniformValues<uint32_t>(
+                values, values->IsUint32Array(),
+                v8_helpers::TryToCopyAndConvertArrayToCppBufferUint32,
+                [&](const uint32_t *data, size_t size) {
+                    canvas_native_webgl2_clear_bufferuiv(
+                            buffer,
+                            drawbuffer,
+                            data,
+                            size,
+                            ptr->GetState()
+                    );
+                });
     }
 
 
@@ -1138,28 +1072,21 @@ public:
     FastUniform1uiv(v8::Local<v8::Object> receiver_obj, v8::Local<v8::Object> location_obj,
                     v8::Local<v8::Value> value) {
         WebGLRenderingContext *ptr = GetPointer(receiver_obj);
-        if (ptr == nullptr) {
+        if (ptr == nullptr || GetNativeType(location_obj) != NativeType::WebGLUniformLocation) {
             return;
         }
 
         auto location = WebGLUniformLocation::GetPointer(location_obj);
-
         if (location != nullptr) {
-            if (!value->IsUint32Array()) {
-                return;
-            }
-
-            auto buf = value.As<v8::Uint32Array>();
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<uint32_t *>((void *) data_ptr);
-
-            canvas_native_webgl2_uniform1uiv(
-                    location->GetUniformLocation(),
-                    data, size,
-                    ptr->GetState());
+            WithUniformValues<uint32_t>(
+                    value, value->IsUint32Array(),
+                    v8_helpers::TryToCopyAndConvertArrayToCppBufferUint32,
+                    [&](const uint32_t *data, size_t size) {
+                        canvas_native_webgl2_uniform1uiv(
+                                location->GetUniformLocation(),
+                                data, size,
+                                ptr->GetState());
+                    });
         }
     }
 
@@ -1197,28 +1124,21 @@ public:
     FastUniform2uiv(v8::Local<v8::Object> receiver_obj, v8::Local<v8::Object> location_obj,
                     v8::Local<v8::Value> value) {
         WebGLRenderingContext *ptr = GetPointer(receiver_obj);
-        if (ptr == nullptr) {
+        if (ptr == nullptr || GetNativeType(location_obj) != NativeType::WebGLUniformLocation) {
             return;
         }
 
         auto location = WebGLUniformLocation::GetPointer(location_obj);
-
         if (location != nullptr) {
-            if (!value->IsUint32Array()) {
-                return;
-            }
-
-            auto buf = value.As<v8::Uint32Array>();
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<uint32_t *>((void *) data_ptr);
-
-            canvas_native_webgl2_uniform2uiv(
-                    location->GetUniformLocation(),
-                    data, size,
-                    ptr->GetState());
+            WithUniformValues<uint32_t>(
+                    value, value->IsUint32Array(),
+                    v8_helpers::TryToCopyAndConvertArrayToCppBufferUint32,
+                    [&](const uint32_t *data, size_t size) {
+                        canvas_native_webgl2_uniform2uiv(
+                                location->GetUniformLocation(),
+                                data, size,
+                                ptr->GetState());
+                    });
         }
     }
 
@@ -1256,28 +1176,21 @@ public:
     FastUniform3uiv(v8::Local<v8::Object> receiver_obj, v8::Local<v8::Object> location_obj,
                     v8::Local<v8::Value> value) {
         WebGLRenderingContext *ptr = GetPointer(receiver_obj);
-        if (ptr == nullptr) {
+        if (ptr == nullptr || GetNativeType(location_obj) != NativeType::WebGLUniformLocation) {
             return;
         }
 
         auto location = WebGLUniformLocation::GetPointer(location_obj);
-
         if (location != nullptr) {
-            if (!value->IsUint32Array()) {
-                return;
-            }
-
-            auto buf = value.As<v8::Uint32Array>();
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<uint32_t *>((void *) data_ptr);
-
-            canvas_native_webgl2_uniform3uiv(
-                    location->GetUniformLocation(),
-                    data, size,
-                    ptr->GetState());
+            WithUniformValues<uint32_t>(
+                    value, value->IsUint32Array(),
+                    v8_helpers::TryToCopyAndConvertArrayToCppBufferUint32,
+                    [&](const uint32_t *data, size_t size) {
+                        canvas_native_webgl2_uniform3uiv(
+                                location->GetUniformLocation(),
+                                data, size,
+                                ptr->GetState());
+                    });
         }
     }
 
@@ -1316,28 +1229,21 @@ public:
     FastUniform4uiv(v8::Local<v8::Object> receiver_obj, v8::Local<v8::Object> location_obj,
                     v8::Local<v8::Value> value) {
         WebGLRenderingContext *ptr = GetPointer(receiver_obj);
-        if (ptr == nullptr) {
+        if (ptr == nullptr || GetNativeType(location_obj) != NativeType::WebGLUniformLocation) {
             return;
         }
 
         auto location = WebGLUniformLocation::GetPointer(location_obj);
-
         if (location != nullptr) {
-            if (!value->IsUint32Array()) {
-                return;
-            }
-
-            auto buf = value.As<v8::Uint32Array>();
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<uint32_t *>((void *) data_ptr);
-
-            canvas_native_webgl2_uniform4uiv(
-                    location->GetUniformLocation(),
-                    data, size,
-                    ptr->GetState());
+            WithUniformValues<uint32_t>(
+                    value, value->IsUint32Array(),
+                    v8_helpers::TryToCopyAndConvertArrayToCppBufferUint32,
+                    [&](const uint32_t *data, size_t size) {
+                        canvas_native_webgl2_uniform4uiv(
+                                location->GetUniformLocation(),
+                                data, size,
+                                ptr->GetState());
+                    });
         }
     }
 
@@ -1376,48 +1282,24 @@ public:
     FastUniformMatrix2x3fv(v8::Local<v8::Object> receiver_obj, v8::Local<v8::Object> location_obj,
                            bool transpose, v8::Local<v8::Value> data_value) {
         WebGL2RenderingContext *ptr = GetPointer(receiver_obj);
-        if (ptr == nullptr) {
+        if (ptr == nullptr || GetNativeType(location_obj) != NativeType::WebGLUniformLocation) {
             return;
         }
 
-        auto type = GetNativeType(location_obj);
-        if (type == NativeType::WebGLUniformLocation) {
-            auto location = WebGLUniformLocation::GetPointer(location_obj);
-
-            if (data_value->IsFloat32Array()) {
-                auto buf = data_value.As<v8::Float32Array>();
-                auto array = buf->Buffer();
-                auto offset = buf->ByteOffset();
-                auto size = buf->Length();
-                auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-                auto data = static_cast<float *>((void *) data_ptr);
-
-                canvas_native_webgl2_uniform_matrix2x3fv(
-                        location->GetUniformLocation(),
-                        transpose,
-                        data, size,
-                        ptr->GetState()
-                );
-            } else if (data_value->IsArray()) {
-                auto array = data_value.As<v8::Array>();
-                auto len = array->Length();
-                std::vector<float> buf;
-                buf.resize(len);
-
-                auto copied = v8_helpers::TryToCopyAndConvertArrayToCppBufferFloat(
-                        array, buf.data(), len);
-
-                if (copied) {
-                    canvas_native_webgl2_uniform_matrix2x3fv(
-                            location->GetUniformLocation(),
-                            transpose,
-                            buf.data(), buf.size(),
-                            ptr->GetState()
-                    );
-                }
-            }
+        auto location = WebGLUniformLocation::GetPointer(location_obj);
+        if (location != nullptr) {
+            WithUniformValues<float>(
+                    data_value, data_value->IsFloat32Array(),
+                    v8_helpers::TryToCopyAndConvertArrayToCppBufferFloat,
+                    [&](const float *data, size_t size) {
+                        canvas_native_webgl2_uniform_matrix2x3fv(
+                                location->GetUniformLocation(),
+                                transpose,
+                                data, size,
+                                ptr->GetState()
+                        );
+                    });
         }
-
     }
 
 
@@ -1428,48 +1310,24 @@ public:
     FastUniformMatrix2x4fv(v8::Local<v8::Object> receiver_obj, v8::Local<v8::Object> location_obj,
                            bool transpose, v8::Local<v8::Value> data_value) {
         WebGL2RenderingContext *ptr = GetPointer(receiver_obj);
-        if (ptr == nullptr) {
+        if (ptr == nullptr || GetNativeType(location_obj) != NativeType::WebGLUniformLocation) {
             return;
         }
 
-        auto type = GetNativeType(location_obj);
-        if (type == NativeType::WebGLUniformLocation) {
-            auto location = WebGLUniformLocation::GetPointer(location_obj);
-
-            if (data_value->IsFloat32Array()) {
-                auto buf = data_value.As<v8::Float32Array>();
-                auto array = buf->Buffer();
-                auto offset = buf->ByteOffset();
-                auto size = buf->Length();
-                auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-                auto data = static_cast<float *>((void *) data_ptr);
-
-                canvas_native_webgl2_uniform_matrix2x4fv(
-                        location->GetUniformLocation(),
-                        transpose,
-                        data, size,
-                        ptr->GetState()
-                );
-            } else if (data_value->IsArray()) {
-                auto array = data_value.As<v8::Array>();
-                auto len = array->Length();
-                std::vector<float> buf;
-                buf.resize(len);
-
-                auto copied = v8_helpers::TryToCopyAndConvertArrayToCppBufferFloat(
-                        array, buf.data(), len);
-
-                if (copied) {
-                    canvas_native_webgl2_uniform_matrix2x4fv(
-                            location->GetUniformLocation(),
-                            transpose,
-                            buf.data(), buf.size(),
-                            ptr->GetState()
-                    );
-                }
-            }
+        auto location = WebGLUniformLocation::GetPointer(location_obj);
+        if (location != nullptr) {
+            WithUniformValues<float>(
+                    data_value, data_value->IsFloat32Array(),
+                    v8_helpers::TryToCopyAndConvertArrayToCppBufferFloat,
+                    [&](const float *data, size_t size) {
+                        canvas_native_webgl2_uniform_matrix2x4fv(
+                                location->GetUniformLocation(),
+                                transpose,
+                                data, size,
+                                ptr->GetState()
+                        );
+                    });
         }
-
     }
 
 
@@ -1480,48 +1338,24 @@ public:
     FastUniformMatrix3x2fv(v8::Local<v8::Object> receiver_obj, v8::Local<v8::Object> location_obj,
                            bool transpose, v8::Local<v8::Value> data_value) {
         WebGL2RenderingContext *ptr = GetPointer(receiver_obj);
-        if (ptr == nullptr) {
+        if (ptr == nullptr || GetNativeType(location_obj) != NativeType::WebGLUniformLocation) {
             return;
         }
 
-        auto type = GetNativeType(location_obj);
-        if (type == NativeType::WebGLUniformLocation) {
-            auto location = WebGLUniformLocation::GetPointer(location_obj);
-
-            if (data_value->IsFloat32Array()) {
-                auto buf = data_value.As<v8::Float32Array>();
-                auto array = buf->Buffer();
-                auto offset = buf->ByteOffset();
-                auto size = buf->Length();
-                auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-                auto data = static_cast<float *>((void *) data_ptr);
-
-                canvas_native_webgl2_uniform_matrix3x2fv(
-                        location->GetUniformLocation(),
-                        transpose,
-                        data, size,
-                        ptr->GetState()
-                );
-            } else if (data_value->IsArray()) {
-                auto array = data_value.As<v8::Array>();
-                auto len = array->Length();
-                std::vector<float> buf;
-                buf.resize(len);
-
-                auto copied = v8_helpers::TryToCopyAndConvertArrayToCppBufferFloat(
-                        array, buf.data(), len);
-
-                if (copied) {
-                    canvas_native_webgl2_uniform_matrix3x2fv(
-                            location->GetUniformLocation(),
-                            transpose,
-                            buf.data(), buf.size(),
-                            ptr->GetState()
-                    );
-                }
-            }
+        auto location = WebGLUniformLocation::GetPointer(location_obj);
+        if (location != nullptr) {
+            WithUniformValues<float>(
+                    data_value, data_value->IsFloat32Array(),
+                    v8_helpers::TryToCopyAndConvertArrayToCppBufferFloat,
+                    [&](const float *data, size_t size) {
+                        canvas_native_webgl2_uniform_matrix3x2fv(
+                                location->GetUniformLocation(),
+                                transpose,
+                                data, size,
+                                ptr->GetState()
+                        );
+                    });
         }
-
     }
 
 
@@ -1532,48 +1366,24 @@ public:
     FastUniformMatrix3x4fv(v8::Local<v8::Object> receiver_obj, v8::Local<v8::Object> location_obj,
                            bool transpose, v8::Local<v8::Value> data_value) {
         WebGL2RenderingContext *ptr = GetPointer(receiver_obj);
-        if (ptr == nullptr) {
+        if (ptr == nullptr || GetNativeType(location_obj) != NativeType::WebGLUniformLocation) {
             return;
         }
 
-        auto type = GetNativeType(location_obj);
-        if (type == NativeType::WebGLUniformLocation) {
-            auto location = WebGLUniformLocation::GetPointer(location_obj);
-
-            if (data_value->IsFloat32Array()) {
-                auto buf = data_value.As<v8::Float32Array>();
-                auto array = buf->Buffer();
-                auto offset = buf->ByteOffset();
-                auto size = buf->Length();
-                auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-                auto data = static_cast<float *>((void *) data_ptr);
-
-                canvas_native_webgl2_uniform_matrix3x4fv(
-                        location->GetUniformLocation(),
-                        transpose,
-                        data, size,
-                        ptr->GetState()
-                );
-            } else if (data_value->IsArray()) {
-                auto array = data_value.As<v8::Array>();
-                auto len = array->Length();
-                std::vector<float> buf;
-                buf.resize(len);
-
-                auto copied = v8_helpers::TryToCopyAndConvertArrayToCppBufferFloat(
-                        array, buf.data(), len);
-
-                if (copied) {
-                    canvas_native_webgl2_uniform_matrix3x4fv(
-                            location->GetUniformLocation(),
-                            transpose,
-                            buf.data(), buf.size(),
-                            ptr->GetState()
-                    );
-                }
-            }
+        auto location = WebGLUniformLocation::GetPointer(location_obj);
+        if (location != nullptr) {
+            WithUniformValues<float>(
+                    data_value, data_value->IsFloat32Array(),
+                    v8_helpers::TryToCopyAndConvertArrayToCppBufferFloat,
+                    [&](const float *data, size_t size) {
+                        canvas_native_webgl2_uniform_matrix3x4fv(
+                                location->GetUniformLocation(),
+                                transpose,
+                                data, size,
+                                ptr->GetState()
+                        );
+                    });
         }
-
     }
 
 
@@ -1584,48 +1394,24 @@ public:
     FastUniformMatrix4x2fv(v8::Local<v8::Object> receiver_obj, v8::Local<v8::Object> location_obj,
                            bool transpose, v8::Local<v8::Value> data_value) {
         WebGL2RenderingContext *ptr = GetPointer(receiver_obj);
-        if (ptr == nullptr) {
+        if (ptr == nullptr || GetNativeType(location_obj) != NativeType::WebGLUniformLocation) {
             return;
         }
 
-        auto type = GetNativeType(location_obj);
-        if (type == NativeType::WebGLUniformLocation) {
-            auto location = WebGLUniformLocation::GetPointer(location_obj);
-
-            if (data_value->IsFloat32Array()) {
-                auto buf = data_value.As<v8::Float32Array>();
-                auto array = buf->Buffer();
-                auto offset = buf->ByteOffset();
-                auto size = buf->Length();
-                auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-                auto data = static_cast<float *>((void *) data_ptr);
-
-                canvas_native_webgl2_uniform_matrix4x2fv(
-                        location->GetUniformLocation(),
-                        transpose,
-                        data, size,
-                        ptr->GetState()
-                );
-            } else if (data_value->IsArray()) {
-                auto array = data_value.As<v8::Array>();
-                auto len = array->Length();
-                std::vector<float> buf;
-                buf.resize(len);
-
-                auto copied = v8_helpers::TryToCopyAndConvertArrayToCppBufferFloat(
-                        array, buf.data(), len);
-
-                if (copied) {
-                    canvas_native_webgl2_uniform_matrix4x2fv(
-                            location->GetUniformLocation(),
-                            transpose,
-                            buf.data(), buf.size(),
-                            ptr->GetState()
-                    );
-                }
-            }
+        auto location = WebGLUniformLocation::GetPointer(location_obj);
+        if (location != nullptr) {
+            WithUniformValues<float>(
+                    data_value, data_value->IsFloat32Array(),
+                    v8_helpers::TryToCopyAndConvertArrayToCppBufferFloat,
+                    [&](const float *data, size_t size) {
+                        canvas_native_webgl2_uniform_matrix4x2fv(
+                                location->GetUniformLocation(),
+                                transpose,
+                                data, size,
+                                ptr->GetState()
+                        );
+                    });
         }
-
     }
 
 
@@ -1636,48 +1422,24 @@ public:
     FastUniformMatrix4x3fv(v8::Local<v8::Object> receiver_obj, v8::Local<v8::Object> location_obj,
                            bool transpose, v8::Local<v8::Value> data_value) {
         WebGL2RenderingContext *ptr = GetPointer(receiver_obj);
-        if (ptr == nullptr) {
+        if (ptr == nullptr || GetNativeType(location_obj) != NativeType::WebGLUniformLocation) {
             return;
         }
 
-        auto type = GetNativeType(location_obj);
-        if (type == NativeType::WebGLUniformLocation) {
-            auto location = WebGLUniformLocation::GetPointer(location_obj);
-
-            if (data_value->IsFloat32Array()) {
-                auto buf = data_value.As<v8::Float32Array>();
-                auto array = buf->Buffer();
-                auto offset = buf->ByteOffset();
-                auto size = buf->Length();
-                auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-                auto data = static_cast<float *>((void *) data_ptr);
-
-                canvas_native_webgl2_uniform_matrix4x3fv(
-                        location->GetUniformLocation(),
-                        transpose,
-                        data, size,
-                        ptr->GetState()
-                );
-            } else if (data_value->IsArray()) {
-                auto array = data_value.As<v8::Array>();
-                auto len = array->Length();
-                std::vector<float> buf;
-                buf.resize(len);
-
-                auto copied = v8_helpers::TryToCopyAndConvertArrayToCppBufferFloat(
-                        array, buf.data(), len);
-
-                if (copied) {
-                    canvas_native_webgl2_uniform_matrix4x3fv(
-                            location->GetUniformLocation(),
-                            transpose,
-                            buf.data(), buf.size(),
-                            ptr->GetState()
-                    );
-                }
-            }
+        auto location = WebGLUniformLocation::GetPointer(location_obj);
+        if (location != nullptr) {
+            WithUniformValues<float>(
+                    data_value, data_value->IsFloat32Array(),
+                    v8_helpers::TryToCopyAndConvertArrayToCppBufferFloat,
+                    [&](const float *data, size_t size) {
+                        canvas_native_webgl2_uniform_matrix4x3fv(
+                                location->GetUniformLocation(),
+                                transpose,
+                                data, size,
+                                ptr->GetState()
+                        );
+                    });
         }
-
     }
 
 
@@ -1745,37 +1507,16 @@ public:
             return;
         }
 
-        if (data_value->IsInt32Array()) {
-            auto buf = data_value.As<v8::Int32Array>();
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<int32_t *>((void *) data_ptr);
-
-            canvas_native_webgl2_vertex_attrib_i4iv(
-                    index,
-                    data, size,
-                    ptr->GetState()
-            );
-        } else if (data_value->IsArray()) {
-            auto array = data_value.As<v8::Array>();
-            auto len = array->Length();
-            std::vector<int32_t> buf;
-            buf.resize(len);
-
-            auto copied = v8_helpers::TryToCopyAndConvertArrayToCppBufferInt32(
-                    array, buf.data(), len);
-
-            if (copied) {
-                canvas_native_webgl2_vertex_attrib_i4iv(
-                        index,
-                        buf.data(), buf.size(),
-                        ptr->GetState()
-                );
-            }
-        }
-
+        WithUniformValues<int32_t>(
+                data_value, data_value->IsInt32Array(),
+                v8_helpers::TryToCopyAndConvertArrayToCppBufferInt32,
+                [&](const int32_t *data, size_t size) {
+                    canvas_native_webgl2_vertex_attrib_i4iv(
+                            index,
+                            data, size,
+                            ptr->GetState()
+                    );
+                });
     }
 
 
@@ -1813,37 +1554,16 @@ public:
             return;
         }
 
-        if (data_value->IsUint32Array()) {
-            auto buf = data_value.As<v8::Uint32Array>();
-            auto array = buf->Buffer();
-            auto offset = buf->ByteOffset();
-            auto size = buf->Length();
-            auto data_ptr = static_cast<uint8_t *>(array->GetBackingStore()->Data()) + offset;
-            auto data = static_cast<uint32_t *>((void *) data_ptr);
-
-            canvas_native_webgl2_vertex_attrib_i4uiv(
-                    index,
-                    data, size,
-                    ptr->GetState()
-            );
-        } else if (data_value->IsArray()) {
-            auto array = data_value.As<v8::Array>();
-            auto len = array->Length();
-            std::vector<uint32_t> buf;
-            buf.resize(len);
-
-            auto copied = v8_helpers::TryToCopyAndConvertArrayToCppBufferUint32(
-                    array, buf.data(), len);
-
-            if (copied) {
-                canvas_native_webgl2_vertex_attrib_i4uiv(
-                        index,
-                        buf.data(), buf.size(),
-                        ptr->GetState()
-                );
-            }
-        }
-
+        WithUniformValues<uint32_t>(
+                data_value, data_value->IsUint32Array(),
+                v8_helpers::TryToCopyAndConvertArrayToCppBufferUint32,
+                [&](const uint32_t *data, size_t size) {
+                    canvas_native_webgl2_vertex_attrib_i4uiv(
+                            index,
+                            data, size,
+                            ptr->GetState()
+                    );
+                });
     }
 
 

@@ -41,6 +41,9 @@ opt-level = 3
 [profile.release.package.canvas-webgl]
 opt-level = 3
 
+[profile.release.package.canvas-c]
+opt-level = 3
+
 [profile.release.package.skia-safe]
 opt-level = 3
 

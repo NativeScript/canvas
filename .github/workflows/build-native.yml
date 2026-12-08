@@ -12,6 +12,8 @@
 #   canvas-windows-<arch>  canvasnative.node + ANGLE DLLs        packages/canvas/platforms/windows/<arch>/
 #   <module>-windows-      canvassvg.node, audiocontext.node,    packages/<module>/platforms/windows/<arch>/
 #     <arch>               canvasmedia.node, canvasgamepad.node
+#   <package>-xbox-x64     the same modules built for Xbox       packages/<package>/platforms/xbox/x64/
+#                          (UWP), + ANGLE DLLs for canvas
 #   linux-<arch>           every package's .node                 packages/<package>/platforms/linux/lib/<arch>/
 #                          (tree rooted at packages/)
 #
@@ -41,6 +43,7 @@
 #            (.github/actions/setup-windows-native). arm64 is cross-compiled; the x64 jobs also
 #            run the Node-API test suites on the shipped modules (on WARP: runners have no GPU;
 #            audio renders offline and on the 'none' sink: they have no audio device either).
+#            Xbox (`make xbox`, build-napi.sh xbox) is a leg of the same jobs, built but not tested.
 #
 # Each job restores its output from .github/actions/native-cache, and skips the build when the files
 # it lists as `inputs` are unchanged. The jobs that build Skia also keep its built libraries per
@@ -437,26 +440,41 @@ jobs:
           if-no-files-found: error
 
   canvas-windows:
-    name: Canvas Windows (${{ matrix.arch }})
+    name: Canvas ${{ matrix.os }} (${{ matrix.arch }})
     runs-on: windows-2025
     strategy:
       fail-fast: false
       matrix:
+        # `build`: build-napi.sh's TARGET. Xbox builds its own Skia (skia_enable_winuwp), which
+        # the Skia cache cannot tell apart from the desktop x64 one, so it skips that cache.
         include:
-          - arch: x64
+          - os: Windows
+            platform: windows
+            arch: x64
             target: x86_64-pc-windows-msvc
-          - arch: arm64
+            build: x86_64-pc-windows-msvc
+          - os: Windows
+            platform: windows
+            arch: arm64
             target: aarch64-pc-windows-msvc
+            build: aarch64-pc-windows-msvc
+          - os: Xbox
+            platform: xbox
+            arch: x64
+            target: x86_64-pc-windows-msvc
+            build: xbox
     defaults:
       run:
         shell: bash
+    env:
+      CARGO_TARGET_DIR_XBOX: C:\cx
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/native-cache
         id: cache
         with:
-          name: canvas-windows-${{ matrix.arch }}
-          path: packages/canvas/platforms/windows/${{ matrix.arch }}/
+          name: canvas-${{ matrix.platform }}-${{ matrix.arch }}
+          path: packages/canvas/platforms/${{ matrix.platform }}/${{ matrix.arch }}/
           inputs: >-
             Cargo.toml .cargo
             crates :!crates/canvas-svg* :!crates/canvas-android :!crates/canvas-ios
@@ -467,38 +485,38 @@ jobs:
         with:
           target: ${{ matrix.target }}
       - uses: ./.github/actions/skia-cache
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.platform == 'windows'
         with:
           name: canvas-windows-${{ matrix.arch }}
       - uses: actions/setup-node@v4
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.platform == 'windows'
         with:
           node-version: '22'
       - name: Build canvasnative.node (and fetch ANGLE)
         if: steps.cache.outputs.cache-hit != 'true'
-        run: ./tools/scripts/build-napi.sh ${{ matrix.target }} release-napi
+        run: ./tools/scripts/build-napi.sh ${{ matrix.build }} release-napi
       # arm64 is cross-compiled, so only x64 runs them. The runners have no GPU: D3D12 and ANGLE
       # fall back to WARP, and the WebGPU suites skip without an adapter.
       # Saved right after the Rust build, so a later failing step cannot drop the cache.
       - uses: ./.github/actions/skia-cache
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.platform == 'windows'
         with:
           name: canvas-windows-${{ matrix.arch }}
           save: 'true'
       - name: Node-API tests
-        if: steps.cache.outputs.cache-hit != 'true' && matrix.arch == 'x64'
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.platform == 'windows' && matrix.arch == 'x64'
         env:
           CANVAS_NAPI_ADDON: ${{ github.workspace }}\packages\canvas\platforms\windows\x64\canvasnative.node
         run: node --expose-gc --test "crates/canvas-napi/__test__/*.test.mjs"
       - uses: actions/upload-artifact@v4
         with:
-          name: canvas-windows-${{ matrix.arch }}
-          path: packages/canvas/platforms/windows/${{ matrix.arch }}/
+          name: canvas-${{ matrix.platform }}-${{ matrix.arch }}
+          path: packages/canvas/platforms/${{ matrix.platform }}/${{ matrix.arch }}/
           if-no-files-found: error
 
   # The Node-API modules other than canvasnative.node: one entry per module.
   napi-windows:
-    name: ${{ matrix.module.name }} Windows (${{ matrix.arch }})
+    name: ${{ matrix.module.name }} ${{ matrix.os }} (${{ matrix.arch }})
     runs-on: windows-2025
     strategy:
       fail-fast: false
@@ -527,23 +545,39 @@ jobs:
             crate: canvas-gamepad-napi
             file: canvasgamepad.node
             sources: crates/canvas-gamepad-napi
-        arch: [x64, arm64]
+        slot: [windows-x64, windows-arm64, xbox-x64]
+        # `build`: build-napi.sh's TARGET; Xbox skips the Skia cache, as in canvas-windows.
         include:
-          - arch: x64
+          - slot: windows-x64
+            os: Windows
+            platform: windows
+            arch: x64
             target: x86_64-pc-windows-msvc
-          - arch: arm64
+            build: x86_64-pc-windows-msvc
+          - slot: windows-arm64
+            os: Windows
+            platform: windows
+            arch: arm64
             target: aarch64-pc-windows-msvc
+            build: aarch64-pc-windows-msvc
+          - slot: xbox-x64
+            os: Xbox
+            platform: xbox
+            arch: x64
+            target: x86_64-pc-windows-msvc
+            build: xbox
     defaults:
       run:
         shell: bash
     env:
-      MODULE_DIR: packages/${{ matrix.module.name }}/platforms/windows/${{ matrix.arch }}
+      MODULE_DIR: packages/${{ matrix.module.name }}/platforms/${{ matrix.platform }}/${{ matrix.arch }}
+      CARGO_TARGET_DIR_XBOX: C:\cx
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/native-cache
         id: cache
         with:
-          name: ${{ matrix.module.name }}-windows-${{ matrix.arch }}
+          name: ${{ matrix.module.name }}-${{ matrix.slot }}
           path: ${{ env.MODULE_DIR }}/${{ matrix.module.file }}
           inputs: >-
             Cargo.toml .cargo crates/vendor tools/scripts/build-napi.sh ${{ matrix.module.sources }}
@@ -552,33 +586,33 @@ jobs:
         with:
           target: ${{ matrix.target }}
       - uses: ./.github/actions/skia-cache
-        if: steps.cache.outputs.cache-hit != 'true' && matrix.module.skia
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.module.skia && matrix.platform == 'windows'
         with:
           name: ${{ matrix.module.name }}-windows-${{ matrix.arch }}
       - uses: actions/setup-node@v4
-        if: steps.cache.outputs.cache-hit != 'true' && matrix.arch == 'x64' && matrix.module.addon-env
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.slot == 'windows-x64' && matrix.module.addon-env
         with:
           node-version: '22'
       - name: Build ${{ matrix.module.file }}
         if: steps.cache.outputs.cache-hit != 'true'
-        run: ./tools/scripts/build-napi.sh ${{ matrix.target }} release-napi ${{ matrix.module.crate }}
+        run: ./tools/scripts/build-napi.sh ${{ matrix.build }} release-napi ${{ matrix.module.crate }}
       # arm64 is cross-compiled, so only x64 runs them. The timeout bounds a test process that
       # hangs on exit (an addon releasing Media Foundation / D3D objects during process shutdown).
       # Saved right after the Rust build, so a later failing step cannot drop the cache.
       - uses: ./.github/actions/skia-cache
-        if: steps.cache.outputs.cache-hit != 'true' && matrix.module.skia
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.module.skia && matrix.platform == 'windows'
         with:
           name: ${{ matrix.module.name }}-windows-${{ matrix.arch }}
           save: 'true'
       - name: Node-API tests
-        if: steps.cache.outputs.cache-hit != 'true' && matrix.arch == 'x64' && matrix.module.addon-env
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.slot == 'windows-x64' && matrix.module.addon-env
         timeout-minutes: 5
         run: |
           export ${{ matrix.module.addon-env }}="$(cygpath -w "$PWD/$MODULE_DIR/${{ matrix.module.file }}")"
           node --expose-gc --test "crates/${{ matrix.module.crate }}/__test__/*.test.mjs"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.module.name }}-windows-${{ matrix.arch }}
+          name: ${{ matrix.module.name }}-${{ matrix.slot }}
           path: ${{ env.MODULE_DIR }}/
           if-no-files-found: error
 

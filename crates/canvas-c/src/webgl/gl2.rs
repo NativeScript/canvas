@@ -1,7 +1,7 @@
 use crate::buffers::U32Buffer;
 use crate::c2d::CanvasRenderingContext2D;
 use crate::image_asset::ImageAsset;
-use crate::webgl::gl::{SmallSlice, WebGLActiveInfo, WebGLResult, WebGLState};
+use crate::webgl::gl::{copy_small, WebGLActiveInfo, WebGLResult, WebGLState};
 use crate::ImageData;
 use canvas_webgl::utils;
 use canvas_webgl::utils::gl::bytes_per_pixel;
@@ -180,7 +180,7 @@ pub extern "C" fn canvas_native_webgl2_clear_bufferfv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let values = SmallSlice::<f32, 16>::from_raw(values, size);
+    let values = copy_small(values, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_clear_bufferfv(
             buffer,
@@ -201,7 +201,7 @@ pub extern "C" fn canvas_native_webgl2_clear_bufferiv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let values = SmallSlice::<i32, 16>::from_raw(values, size);
+    let values = copy_small(values, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_clear_bufferiv(
             buffer,
@@ -222,7 +222,7 @@ pub extern "C" fn canvas_native_webgl2_clear_bufferuiv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let values = SmallSlice::<u32, 16>::from_raw(values, size);
+    let values = copy_small(values, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_clear_bufferuiv(
             buffer,
@@ -1636,7 +1636,7 @@ pub extern "C" fn canvas_native_webgl2_uniform1uiv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let data = SmallSlice::<u32, 16>::from_raw(data, size);
+    let data = copy_small(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform1uiv(location, data.as_slice(), state)
     })
@@ -1665,7 +1665,7 @@ pub extern "C" fn canvas_native_webgl2_uniform2uiv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let data = SmallSlice::<u32, 16>::from_raw(data, size);
+    let data = copy_small(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform2uiv(location, data.as_slice(), state)
     })
@@ -1695,7 +1695,7 @@ pub extern "C" fn canvas_native_webgl2_uniform3uiv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let data = SmallSlice::<u32, 16>::from_raw(data, size);
+    let data = copy_small(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform3uiv(location, data.as_slice(), state)
     })
@@ -1726,7 +1726,7 @@ pub extern "C" fn canvas_native_webgl2_uniform4uiv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let data = SmallSlice::<u32, 16>::from_raw(data, size);
+    let data = copy_small(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform4uiv(location, data.as_slice(), state)
     })
@@ -1761,7 +1761,7 @@ pub extern "C" fn canvas_native_webgl2_uniform_matrix2x3fv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let data = SmallSlice::<f32, 16>::from_raw(data, size);
+    let data = copy_small(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform_matrix2x3fv(
             location,
@@ -1782,7 +1782,7 @@ pub extern "C" fn canvas_native_webgl2_uniform_matrix2x4fv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let data = SmallSlice::<f32, 16>::from_raw(data, size);
+    let data = copy_small(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform_matrix2x4fv(
             location,
@@ -1803,7 +1803,7 @@ pub extern "C" fn canvas_native_webgl2_uniform_matrix3x2fv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let data = SmallSlice::<f32, 16>::from_raw(data, size);
+    let data = copy_small(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform_matrix3x2fv(
             location,
@@ -1824,7 +1824,7 @@ pub extern "C" fn canvas_native_webgl2_uniform_matrix3x4fv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let data = SmallSlice::<f32, 16>::from_raw(data, size);
+    let data = copy_small(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform_matrix3x4fv(
             location,
@@ -1845,7 +1845,7 @@ pub extern "C" fn canvas_native_webgl2_uniform_matrix4x2fv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let data = SmallSlice::<f32, 16>::from_raw(data, size);
+    let data = copy_small(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform_matrix4x2fv(
             location,
@@ -1866,7 +1866,7 @@ pub extern "C" fn canvas_native_webgl2_uniform_matrix4x3fv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let data = SmallSlice::<f32, 16>::from_raw(data, size);
+    let data = copy_small(data, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_uniform_matrix4x3fv(
             location,
@@ -1933,7 +1933,7 @@ pub extern "C" fn canvas_native_webgl2_vertex_attrib_i4iv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let value = SmallSlice::<i32, 16>::from_raw(value, size);
+    let value = copy_small(value, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_vertex_attrib_i4iv(index, value.as_slice(), state)
     })
@@ -1964,7 +1964,7 @@ pub extern "C" fn canvas_native_webgl2_vertex_attrib_i4uiv(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    let value = SmallSlice::<u32, 16>::from_raw(value, size);
+    let value = copy_small(value, size);
     state.post(move |state| {
         canvas_webgl::webgl2::canvas_native_webgl2_vertex_attrib_i4uiv(
             index,

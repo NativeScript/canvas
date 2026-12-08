@@ -1050,9 +1050,8 @@ struct ExtPtr<T>(*const T);
 // see `ext_post`.
 unsafe impl<T> Send for ExtPtr<T> {}
 
-/// Queues an extension call behind its context's earlier calls. The JS wrapper keeps the extension
-/// alive while its context lives, and the context is destroyed on the WebGL thread after queued
-/// jobs, so the extension outlives the job.
+/// Queues an extension call behind its context's earlier calls. The extension outlives the job
+/// because `ext_drop` frees it behind the same queue.
 fn ext_post<T: 'static>(threaded: bool, ext: &T, f: impl FnOnce(&T) + Send + 'static) {
     if !threaded {
         return f(ext);
@@ -1061,6 +1060,20 @@ fn ext_post<T: 'static>(threaded: bool, ext: &T, f: impl FnOnce(&T) + Send + 'st
     crate::webgl::thread::post(move || {
         let ext = ext;
         f(unsafe { &*ext.0 })
+    });
+}
+
+/// Frees an extension that `ext_post` may still reference. On a threaded context the drop is queued
+/// behind the extension's pending calls; JS can finalize it while those calls are still batched.
+fn ext_drop<T: 'static>(value: *mut T, threaded: bool) {
+    if !threaded {
+        drop(unsafe { Box::from_raw(value) });
+        return;
+    }
+    let ext = ExtPtr(value as *const T);
+    crate::webgl::thread::post(move || {
+        let ext = ext;
+        drop(unsafe { Box::from_raw(ext.0 as *mut T) })
     });
 }
 
@@ -1157,7 +1170,8 @@ pub extern "C" fn canvas_native_webgl_EXT_disjoint_timer_query_destroy(
     if value.is_null() {
         return;
     }
-    let _ = unsafe { Box::from_raw(value) };
+    let threaded = unsafe { (*value).1 };
+    ext_drop(value, threaded);
 }
 
 #[allow(non_camel_case_types)]
@@ -1385,7 +1399,8 @@ pub extern "C" fn canvas_native_webgl_WEBGL_lose_context_destroy(value: *mut WEB
     if value.is_null() {
         return;
     }
-    let _ = unsafe { Box::from_raw(value) };
+    let threaded = unsafe { (*value).1 };
+    ext_drop(value, threaded);
 }
 
 #[allow(non_camel_case_types)]
@@ -1398,7 +1413,8 @@ pub extern "C" fn canvas_native_webgl_ANGLE_instanced_arrays_destroy(
     if value.is_null() {
         return;
     }
-    let _ = unsafe { Box::from_raw(value) };
+    let threaded = unsafe { (*value).1 };
+    ext_drop(value, threaded);
 }
 
 #[allow(non_camel_case_types)]

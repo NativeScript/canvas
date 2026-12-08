@@ -258,79 +258,16 @@ export class GPUQueue {
 		});
 	}
 
-	private alignTo4(n: number) {
-		return (n + 3) & ~3;
-	}
-
 	writeBuffer(buffer: GPUBuffer, bufferOffset: number, data: BufferSource | Array<number>, dataOffset: number = 0, size?: number) {
 		if (!data) return;
-
-		// WebGPU spec: when `data` is a TypedArray, `dataOffset` and `size` are in
-		// elements. When `data` is an ArrayBuffer or DataView, they are in bytes.
-		// Native expects bytes — so we normalize here.
-		if (dataOffset < 0) dataOffset = 0;
-
-		if (Array.isArray(data)) {
-			const u8 = new Uint8Array(data);
-			const availableBytes = Math.max(0, u8.byteLength - dataOffset);
-			let writeBytes = size === undefined ? availableBytes : size;
-			if (writeBytes < 0) writeBytes = 0;
-			if (writeBytes > availableBytes) writeBytes = availableBytes;
-			if (writeBytes === 0) return;
-
-			const needsPad = (bufferOffset & 3) !== 0 || (writeBytes & 3) !== 0;
-			if (needsPad) {
-				const padded = new Uint8Array(this.alignTo4(writeBytes));
-				padded.set(u8.subarray(dataOffset, dataOffset + writeBytes));
-				this[native_].writeBuffer(buffer?.[native_], bufferOffset ?? 0, padded, 0, padded.byteLength);
-			} else {
-				this[native_].writeBuffer(buffer?.[native_], bufferOffset ?? 0, u8, dataOffset, writeBytes);
-			}
-			return;
-		}
-
-		if (data instanceof ArrayBuffer) {
-			const availableBytes = Math.max(0, data.byteLength - dataOffset);
-			let writeBytes = size === undefined ? availableBytes : size;
-			if (writeBytes < 0) writeBytes = 0;
-			if (writeBytes > availableBytes) writeBytes = availableBytes;
-			if (writeBytes === 0) return;
-
-			const needsPad = (bufferOffset & 3) !== 0 || (writeBytes & 3) !== 0;
-			if (needsPad) {
-				const padded = new Uint8Array(this.alignTo4(writeBytes));
-				padded.set(new Uint8Array(data, dataOffset, writeBytes));
-				this[native_].writeBuffer(buffer?.[native_], bufferOffset ?? 0, padded, 0, padded.byteLength);
-			} else {
-				this[native_].writeBuffer(buffer?.[native_], bufferOffset ?? 0, data, dataOffset, writeBytes);
-			}
-			return;
-		}
-
-		const view = data as ArrayBufferView;
-		if (!ArrayBuffer.isView(view)) return;
-
-		const isTyped = !(view instanceof DataView);
-		const elemSize = isTyped ? ((view as any).BYTES_PER_ELEMENT ?? 1) : 1;
-
-		const dataByteOffset = dataOffset * elemSize;
-		const availableBytes = Math.max(0, view.byteLength - dataByteOffset);
-		let writeBytes = size === undefined ? availableBytes : size * elemSize;
-		if (writeBytes < 0) writeBytes = 0;
-		if (writeBytes > availableBytes) writeBytes = availableBytes;
-
-		if (writeBytes === 0) return;
-
-		// wgpu requires 4-byte alignment of bufferOffset and total size.
-		const needsPad = (bufferOffset & 3) !== 0 || (writeBytes & 3) !== 0;
-		if (needsPad) {
-			const u8 = new Uint8Array(view.buffer, view.byteOffset + dataByteOffset, writeBytes);
-			const padded = new Uint8Array(this.alignTo4(writeBytes));
-			padded.set(u8);
-			this[native_].writeBuffer(buffer?.[native_], bufferOffset ?? 0, padded, 0, padded.byteLength);
-		} else {
-			this[native_].writeBuffer(buffer?.[native_], bufferOffset ?? 0, view, dataByteOffset, writeBytes);
-		}
+		// TypedArray offsets and sizes are in elements, the rest in bytes. Native takes bytes and pads the size to 4.
+		const source = Array.isArray(data) ? new Uint8Array(data) : data;
+		const elemSize = (source as any).BYTES_PER_ELEMENT ?? 1;
+		const byteOffset = (dataOffset > 0 ? dataOffset : 0) * elemSize;
+		const available = source.byteLength - byteOffset;
+		const byteSize = size === undefined ? available : Math.min(size * elemSize, available);
+		if (!(byteSize > 0)) return;
+		this[native_].writeBuffer(buffer?.[native_], bufferOffset ?? 0, source, byteOffset, byteSize);
 	}
 
 	writeTexture(destination: GPUImageCopyTexture, data: BufferSource, dataLayout: GPUImageDataLayout, size: GPUExtent3D) {

@@ -999,8 +999,8 @@ unsafe fn write_buffer_size(
     let payload = WritePayload::from_aligned(data);
 
     let target = Arc::clone(&queue.queue);
-    let scopes = super::gpu_device::scopes_of(&queue.error_sink);
-    super::gpu_device::timeline_of(&queue.error_sink)
+    let (timeline, scopes) = super::gpu_device::timeline_and_scopes_of(&queue.error_sink);
+    timeline
         .get()
         .record(Box::new(move || {
             super::queue_thread::with_scopes(&scopes, || {

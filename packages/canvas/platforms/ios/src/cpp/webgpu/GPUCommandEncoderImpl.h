@@ -13,6 +13,7 @@
 class GPUCommandEncoderImpl : ObjectWrapperImpl {
 public:
     static v8::CFunction fast_destroy_;
+    static v8::CFunction fast_copy_buffer_to_buffer_;
 
     static void FastDestroy(v8::Local<v8::Object> receiver_obj);
 
@@ -52,6 +53,11 @@ public:
     static void ClearBuffer(const v8::FunctionCallbackInfo<v8::Value> &args);
 
     static void CopyBufferToBuffer(const v8::FunctionCallbackInfo<v8::Value> &args);
+
+    static void FastCopyBufferToBuffer(v8::Local<v8::Object> receiver_obj,
+                                       v8::Local<v8::Object> source_obj, double source_offset,
+                                       v8::Local<v8::Object> destination_obj,
+                                       double destination_offset, double size);
 
     static void CopyBufferToTexture(const v8::FunctionCallbackInfo<v8::Value> &args);
 

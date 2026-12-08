@@ -82,9 +82,8 @@ v8::Local<v8::FunctionTemplate> GPUCommandEncoderImpl::GetCtor(v8::Isolate *isol
 						ConvertToV8String(isolate, "clearBuffer"),
 						v8::FunctionTemplate::New(isolate, &ClearBuffer));
 	
-	tmpl->Set(
-						ConvertToV8String(isolate, "copyBufferToBuffer"),
-						v8::FunctionTemplate::New(isolate, &CopyBufferToBuffer));
+	SetFastMethod(isolate, tmpl, "copyBufferToBuffer", CopyBufferToBuffer,
+				  &fast_copy_buffer_to_buffer_, v8::Local<v8::Value>());
 	
 	tmpl->Set(
 						ConvertToV8String(isolate, "copyBufferToTexture"),
@@ -685,6 +684,29 @@ void GPUCommandEncoderImpl::ClearBuffer(const v8::FunctionCallbackInfo<v8::Value
 	
 	canvas_native_webgpu_command_encoder_clear_buffer(ptr->GetEncoder(), buffer, offset, size);
 	
+}
+
+v8::CFunction GPUCommandEncoderImpl::fast_copy_buffer_to_buffer_ = v8::CFunction::Make(
+		GPUCommandEncoderImpl::FastCopyBufferToBuffer);
+
+void GPUCommandEncoderImpl::FastCopyBufferToBuffer(v8::Local<v8::Object> receiver_obj,
+												   v8::Local<v8::Object> source_obj,
+												   double source_offset,
+												   v8::Local<v8::Object> destination_obj,
+												   double destination_offset, double size) {
+	auto ptr = GetPointer(receiver_obj);
+	if (ptr == nullptr || GetNativeType(source_obj) != NativeType::GPUBuffer ||
+		GetNativeType(destination_obj) != NativeType::GPUBuffer) {
+		return;
+	}
+	auto src = GPUBufferImpl::GetPointer(source_obj);
+	auto dst = GPUBufferImpl::GetPointer(destination_obj);
+	if (src == nullptr || dst == nullptr) {
+		return;
+	}
+	canvas_native_webgpu_command_encoder_copy_buffer_to_buffer(
+			ptr->GetEncoder(), src->GetGPUBuffer(), (int64_t) source_offset,
+			dst->GetGPUBuffer(), (int64_t) destination_offset, (int64_t) size);
 }
 
 void GPUCommandEncoderImpl::CopyBufferToBuffer(const v8::FunctionCallbackInfo<v8::Value> &args) {

@@ -5,7 +5,8 @@
 //! Callbacks into JS go through the JS thread's loop where there is one (Android,
 //! Apple), else wait for the JS thread's next call into WebGPU.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, OnceLock};
 
 use crate::thread_poster::ThreadPoster;
@@ -105,7 +106,12 @@ pub(crate) struct QueueThread {
     js_thread: std::thread::ThreadId,
     /// Callbacks for the JS thread when it has no loop to post to.
     for_js: parking_lot::Mutex<Vec<Job>>,
-    worker: OnceLock<std::thread::ThreadId>,
+    has_for_js: AtomicBool,
+}
+
+thread_local! {
+    /// Address of the `QueueThread` this thread works for; cheaper than comparing thread ids per call.
+    static WORKER_OF: Cell<usize> = const { Cell::new(0) };
 }
 
 impl QueueThread {
@@ -117,12 +123,12 @@ impl QueueThread {
             poster: ThreadPoster::for_current_thread(),
             js_thread: std::thread::current().id(),
             for_js: parking_lot::Mutex::new(Vec::new()),
-            worker: OnceLock::new(),
+            has_for_js: AtomicBool::new(false),
         }
     }
 
     fn on_worker(&self) -> bool {
-        self.worker.get() == Some(&std::thread::current().id())
+        WORKER_OF.with(|owner| owner.get() == self as *const QueueThread as usize)
     }
 
     /// Runs `job` after everything queued before it, without waking the queue
@@ -161,9 +167,11 @@ impl QueueThread {
         let sender = sender.get_or_insert_with(|| {
             let (tx, rx) = mpsc::channel::<Job>();
             let pending = Arc::clone(&self.pending);
-            let handle = std::thread::Builder::new()
+            let owner = self as *const QueueThread as usize;
+            std::thread::Builder::new()
                 .name("webgpu-queue".into())
                 .spawn(move || {
+                    WORKER_OF.with(|cell| cell.set(owner));
                     raise_priority();
                     while let Ok(job) = rx.recv() {
                         job();
@@ -175,7 +183,6 @@ impl QueueThread {
                     }
                 })
                 .expect("webgpu queue thread");
-            let _ = self.worker.set(handle.thread().id());
             tx
         });
         if let Err(mpsc::SendError(job)) = sender.send(job) {
@@ -211,13 +218,16 @@ impl QueueThread {
             poster.post(task);
         } else {
             self.for_js.lock().push(task);
+            self.has_for_js.store(true, Ordering::Release);
         }
     }
 
     fn deliver_to_js(&self) {
-        if std::thread::current().id() != self.js_thread {
+        if !self.has_for_js.load(Ordering::Acquire) || std::thread::current().id() != self.js_thread
+        {
             return;
         }
+        self.has_for_js.store(false, Ordering::Release);
         let tasks = std::mem::take(&mut *self.for_js.lock());
         for task in tasks {
             task();

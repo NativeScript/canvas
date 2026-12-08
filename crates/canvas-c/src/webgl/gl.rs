@@ -290,6 +290,7 @@ pub struct WebGLState {
     /// A present found the context lost (threaded only: an unthreaded one is asked directly).
     lost: AtomicBool,
     behind: crate::webgl::thread::Behind,
+    owner_thread: std::thread::ThreadId,
     /// What the calling thread last set with pixelStorei (`UNPACK_*` bits below) and whether it
     /// is WebGL 2, so uploads can be planned without waiting for a threaded context.
     unpack: std::sync::atomic::AtomicU8,
@@ -361,17 +362,37 @@ impl WebGLState {
         unsafe { &mut *self.inner.get() }
     }
 
-    /// Runs `f` against the context. A threaded context queues it behind earlier calls and
-    /// returns at once, so it must own what it uses: copy anything borrowed from the caller.
-    pub fn post(&self, f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState) + Send + 'static) {
+    fn post_impl(
+        &self,
+        flush: bool,
+        f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState) + Send + 'static,
+    ) {
         if !self.threaded {
             return f(self.inner_mut());
         }
         let state = StatePtr(self);
-        crate::webgl::thread::post(move || {
+        let job = move || {
             let state = state;
             f(unsafe { &*state.0 }.inner_mut())
-        });
+        };
+        if flush || self.owner_thread != std::thread::current().id() {
+            crate::webgl::thread::post_and_flush(job);
+        } else {
+            crate::webgl::thread::post(job);
+        }
+    }
+
+    /// Runs `f` against the context. A threaded context queues it behind earlier calls and
+    /// returns at once, so it must own what it uses: copy anything borrowed from the caller.
+    pub fn post(&self, f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState) + Send + 'static) {
+        self.post_impl(false, f);
+    }
+
+    fn post_and_flush(
+        &self,
+        f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState) + Send + 'static,
+    ) {
+        self.post_impl(true, f);
     }
 
     #[cfg(any(target_os = "linux", target_os = "android", all(target_os = "windows", feature = "d3d")))]
@@ -428,7 +449,7 @@ impl WebGLState {
         }
         crate::webgl::thread::frame_queued(self.behind, self.in_flight.fetch_add(1, Ordering::AcqRel));
         let state = StatePtr(self);
-        crate::webgl::thread::post(move || {
+        crate::webgl::thread::post_and_flush(move || {
             let state = state;
             let this = unsafe { &*state.0 };
             if !this.detaching.load(Ordering::Acquire) {
@@ -487,10 +508,12 @@ impl WebGLState {
             return create().map_or(std::ptr::null_mut(), |state| Box::into_raw(Box::new(state)));
         }
         let behind = crate::webgl::thread::behind_counter();
+        let owner_thread = std::thread::current().id();
         crate::webgl::thread::sync(|| {
             create().map_or(std::ptr::null_mut(), |mut state| {
                 state.threaded = true;
                 state.behind = behind;
+                state.owner_thread = owner_thread;
                 Box::into_raw(Box::new(state))
             })
         })
@@ -510,14 +533,18 @@ pub extern "C" fn canvas_native_webgl_state_destroy(state: *mut WebGLState) {
     if state.is_null() {
         return;
     }
+    let threaded = unsafe { &*state }.threaded;
+    if threaded {
+        crate::webgl::thread::flush();
+    }
     if unsafe { &*state }.refs.fetch_sub(1, Ordering::AcqRel) != 1 {
         return;
     }
-    if unsafe { &*state }.threaded {
+    if threaded {
         // Queued after every job that uses it. Not waited on: a view lets go of its window first
         // (the no-surface update, which does wait), so nothing depends on this having run.
         let state = StatePtr(state);
-        crate::webgl::thread::post(move || {
+        crate::webgl::thread::post_and_flush(move || {
             let state = state;
             crate::webgl::thread::cancel_retry(state.0 as usize);
             let _ = unsafe { Box::from_raw(state.0 as *mut WebGLState) };
@@ -543,6 +570,7 @@ impl WebGLState {
             detaching: AtomicBool::new(false),
             lost: AtomicBool::new(false),
             behind: crate::webgl::thread::behind_counter(),
+            owner_thread: std::thread::current().id(),
             #[cfg(target_os = "windows")]
             xaml: ShownXaml::default(),
         }
@@ -1032,9 +1060,8 @@ struct ExtPtr<T>(*const T);
 // see `ext_post`.
 unsafe impl<T> Send for ExtPtr<T> {}
 
-/// Queues an extension call behind its context's earlier calls. The JS wrapper keeps the extension
-/// alive while its context lives, and the context is destroyed on the WebGL thread after queued
-/// jobs, so the extension outlives the job.
+/// Queues an extension call behind its context's earlier calls. The extension outlives the job
+/// because `ext_drop` frees it behind the same queue.
 fn ext_post<T: 'static>(threaded: bool, ext: &T, f: impl FnOnce(&T) + Send + 'static) {
     if !threaded {
         return f(ext);
@@ -1043,6 +1070,20 @@ fn ext_post<T: 'static>(threaded: bool, ext: &T, f: impl FnOnce(&T) + Send + 'st
     crate::webgl::thread::post(move || {
         let ext = ext;
         f(unsafe { &*ext.0 })
+    });
+}
+
+/// Frees an extension that `ext_post` may still reference. On a threaded context the drop is queued
+/// behind the extension's pending calls; JS can finalize it while those calls are still batched.
+fn ext_drop<T: 'static>(value: *mut T, threaded: bool) {
+    if !threaded {
+        drop(unsafe { Box::from_raw(value) });
+        return;
+    }
+    let ext = ExtPtr(value as *const T);
+    crate::webgl::thread::post(move || {
+        let ext = ext;
+        drop(unsafe { Box::from_raw(ext.0 as *mut T) })
     });
 }
 
@@ -1139,7 +1180,8 @@ pub extern "C" fn canvas_native_webgl_EXT_disjoint_timer_query_destroy(
     if value.is_null() {
         return;
     }
-    let _ = unsafe { Box::from_raw(value) };
+    let threaded = unsafe { (*value).1 };
+    ext_drop(value, threaded);
 }
 
 #[allow(non_camel_case_types)]
@@ -1367,7 +1409,8 @@ pub extern "C" fn canvas_native_webgl_WEBGL_lose_context_destroy(value: *mut WEB
     if value.is_null() {
         return;
     }
-    let _ = unsafe { Box::from_raw(value) };
+    let threaded = unsafe { (*value).1 };
+    ext_drop(value, threaded);
 }
 
 #[allow(non_camel_case_types)]
@@ -1380,7 +1423,8 @@ pub extern "C" fn canvas_native_webgl_ANGLE_instanced_arrays_destroy(
     if value.is_null() {
         return;
     }
-    let _ = unsafe { Box::from_raw(value) };
+    let threaded = unsafe { (*value).1 };
+    ext_drop(value, threaded);
 }
 
 #[allow(non_camel_case_types)]
@@ -2542,7 +2586,7 @@ pub(crate) unsafe fn attach_swap_chain_panel_threaded(state: &WebGLState, panel:
 /// UI thread.
 #[cfg(target_os = "windows")]
 pub(crate) fn detach_view_threaded(state: &WebGLState) {
-    state.post(|inner| inner.detach_view());
+    state.post_and_flush(|inner| inner.detach_view());
     state.show_xaml(None);
 }
 
@@ -3577,7 +3621,7 @@ pub extern "C" fn canvas_native_webgl_finish(state: *mut WebGLState) {
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_flush(state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_flush(state))
+    state.post_and_flush(move |state| canvas_webgl::webgl::canvas_native_webgl_flush(state))
 }
 
 #[no_mangle]

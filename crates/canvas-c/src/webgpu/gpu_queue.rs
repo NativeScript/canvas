@@ -898,6 +898,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_queue_on_submitted_work_done(
     super::gpu_device::timeline_of(&queue.error_sink)
         .get()
         .enqueue(Box::new(move || {
+            super::queue_thread::flush_pending_submit();
             target.id.on_submitted_work_done(done);
             // The closure only runs when the device is polled; without a frame loop
             // (compute-only, headless) nothing else would.
@@ -937,8 +938,37 @@ pub unsafe extern "C" fn canvas_native_webgpu_queue_submit(
                 .iter()
                 .map(|buffer| buffer.command_buffer())
                 .collect::<Vec<_>>();
-            super::queue_thread::with_scopes(&scopes, || target.id.submit(&command_buffers));
+            super::queue_thread::defer_submit(Arc::clone(&target.id), scopes, command_buffers);
         }));
+}
+
+enum WritePayload {
+    Inline([u8; 128], u8),
+    Heap(Vec<u8>),
+}
+
+impl WritePayload {
+    fn from_aligned(data: &[u8]) -> Self {
+        const ALIGNMENT: usize = wgt::COPY_BUFFER_ALIGNMENT as usize;
+        let aligned_len = (data.len() + ALIGNMENT - 1) & !(ALIGNMENT - 1);
+        if aligned_len <= 128 {
+            let mut inline = [0u8; 128];
+            inline[..data.len()].copy_from_slice(data);
+            Self::Inline(inline, aligned_len as u8)
+        } else {
+            let mut bytes = Vec::with_capacity(aligned_len);
+            bytes.extend_from_slice(data);
+            bytes.resize(aligned_len, 0);
+            Self::Heap(bytes)
+        }
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Inline(bytes, len) => &bytes[..*len as usize],
+            Self::Heap(bytes) => bytes.as_slice(),
+        }
+    }
 }
 
 unsafe fn write_buffer_size(
@@ -967,19 +997,20 @@ unsafe fn write_buffer_size(
     };
 
     // The page may reuse `data` once this returns, so the queue thread gets a copy.
-    const ALIGNMENT: usize = wgt::COPY_BUFFER_ALIGNMENT as usize;
-    let aligned_len = (data.len() + ALIGNMENT - 1) & !(ALIGNMENT - 1);
-    let mut bytes = Vec::with_capacity(aligned_len);
-    bytes.extend_from_slice(data);
-    bytes.resize(aligned_len, 0);
+    let payload = WritePayload::from_aligned(data);
 
     let target = Arc::clone(&queue.queue);
     let scopes = super::gpu_device::scopes_of(&queue.error_sink);
     super::gpu_device::timeline_of(&queue.error_sink)
         .get()
         .record(Box::new(move || {
+            // `wgpu-core` executes `pending_writes` ahead of the next `Queue::submit`, so flush
+            // any deferred submits before staging this write.
+            super::queue_thread::flush_pending_submit();
             super::queue_thread::with_scopes(&scopes, || {
-                target.id.write_buffer(buffer_id, buffer_offset, &bytes)
+                target
+                    .id
+                    .write_buffer(buffer_id, buffer_offset, payload.as_slice())
             });
         }));
 }
@@ -1068,6 +1099,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_queue_write_texture(
     super::gpu_device::timeline_of(&queue.error_sink)
         .get()
         .record(Box::new(move || {
+            super::queue_thread::flush_pending_submit();
             super::queue_thread::with_scopes(&scopes, || {
                 target.id.write_texture(destination, &bytes, &data_layout, &size)
             });
@@ -1137,5 +1169,29 @@ mod tests {
         assert_eq!(upload[3], 0xFFu8);
         // Second pixel
         assert_eq!(upload[4], 20u8);
+    }
+
+    #[test]
+    fn write_payload_inlines_up_to_128_bytes_with_alignment() {
+        let empty = WritePayload::from_aligned(&[]);
+        assert!(matches!(empty, WritePayload::Inline(_, 0)));
+        assert_eq!(empty.as_slice(), &[]);
+
+        let small = [1u8, 2, 3, 4, 5];
+        let small_payload = WritePayload::from_aligned(&small);
+        assert!(matches!(small_payload, WritePayload::Inline(_, 8)));
+        assert_eq!(small_payload.as_slice(), &[1, 2, 3, 4, 5, 0, 0, 0]);
+
+        let boundary = [0x5Au8; 128];
+        let boundary_payload = WritePayload::from_aligned(&boundary);
+        assert!(matches!(boundary_payload, WritePayload::Inline(_, 128)));
+        assert_eq!(boundary_payload.as_slice(), &boundary);
+
+        let large = [0x33u8; 129];
+        let large_payload = WritePayload::from_aligned(&large);
+        assert!(matches!(large_payload, WritePayload::Heap(_)));
+        assert_eq!(large_payload.as_slice().len(), 132);
+        assert_eq!(&large_payload.as_slice()[..129], &large);
+        assert_eq!(&large_payload.as_slice()[129..], &[0, 0, 0]);
     }
 }

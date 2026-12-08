@@ -305,6 +305,7 @@ unsafe impl Send for CanvasGPUDevice {}
 impl Drop for CanvasGPUDevice {
     fn drop(&mut self) {
         if !std::thread::panicking() {
+            timeline_of(&self.error_sink).drain();
             // Still drain the device before releasing it; the release itself is
             // now the Arc going out of scope with this struct.
             if let Err(err) = self.device.poll(wgt::PollType::wait_indefinitely()) {
@@ -628,6 +629,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_device_pop_error_scope(
     let userdata = userdata as usize;
     let reply = Arc::clone(&timeline);
     thread.enqueue(Box::new(move || {
+        super::queue_thread::flush_pending_submit();
         let error = now.or_else(|| slot.and_then(|slot| slot.take()));
         reply.get().post_to_js(Box::new(move || unsafe {
             report_popped(callback, userdata as *mut c_void, error)

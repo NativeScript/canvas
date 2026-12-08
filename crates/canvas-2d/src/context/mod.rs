@@ -248,7 +248,7 @@ pub struct Context {
     #[cfg(feature = "metal")]
     pub metal_texture_info: Option<skia_safe::gpu::mtl::TextureInfo>,
     #[cfg(feature = "gl")]
-    pub gl_context: Option<canvas_core::gpu::gl::GLContext>,
+    pub gl_context: Option<surface_gl::GlContext>,
     pub cpu_context: Option<canvas_core::cpu::CPUContext>,
     pub(crate) path: Path,
     pub(crate) state: State,
@@ -270,14 +270,21 @@ impl Drop for Context {
         #[cfg(feature = "gl")]
         if let Some(ref context) = self.gl_context {
             let _current = context.make_current();
+            #[cfg(any(target_os = "linux", target_os = "android"))]
+            let mut released = false;
             // The buffer's image and texture keep its memory alive.
             #[cfg(target_os = "android")]
             if _current {
-                self.vulkan_interop.release();
+                released |= self.vulkan_interop.release();
             }
             #[cfg(any(target_os = "linux", target_os = "android"))]
             if _current {
-                self.gl_shares.release();
+                released |= self.gl_shares.release();
+                if released {
+                    if let Some(ctx) = self.direct_context.as_mut() {
+                        ctx.reset(None);
+                    }
+                }
             }
         }
     }
@@ -342,6 +349,13 @@ impl Context {
     pub(crate) fn trim_gpu_cache(&mut self) {
         #[cfg(all(feature = "d3d", target_os = "windows"))]
         if self.d3d.is_some() {
+            return;
+        }
+        #[cfg(all(feature = "gl", target_os = "android"))]
+        if self.gl_context.as_ref().is_some_and(surface_gl::GlContext::is_shared) {
+            if let Some(ctx) = self.direct_context.as_mut() {
+                surface_gl::purge_shared_idle_resources(ctx);
+            }
             return;
         }
         let now = std::time::Instant::now();
@@ -904,6 +918,10 @@ impl Context {
     }
 
     pub fn draw_on_surface(&mut self, surface: &mut Surface) {
+        #[cfg(feature = "gl")]
+        if let Some(ref context) = self.gl_context {
+            context.make_current();
+        }
         let src_surface = &mut self.surface;
         src_surface.draw(
             surface.canvas(),

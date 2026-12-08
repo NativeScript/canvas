@@ -3,6 +3,7 @@
 //
 
 #include "GPUQueueImpl.h"
+#include <string_view>
 #include "Caches.h"
 #include "GPUBufferImpl.h"
 #include "GPUCommandBufferImpl.h"
@@ -384,32 +385,61 @@ void GPUQueueImpl::Submit(const v8::FunctionCallbackInfo<v8::Value> &args) {
     auto isolate = args.GetIsolate();
     auto context = isolate->GetCurrentContext();
 
-    std::vector<const CanvasGPUCommandBuffer *> commandBuffers;
     auto commandBuffersVal = args[0];
 
-    if (commandBuffersVal->IsArray()) {
+    if (!commandBuffersVal.IsEmpty() && commandBuffersVal->IsArray()) {
         auto commandBuffersArray = commandBuffersVal.As<v8::Array>();
         auto len = commandBuffersArray->Length();
+        if (len == 0) {
+            return;
+        }
 
-        for (int i = 0; i < len; i++) {
+        static constexpr uint32_t kStackBuffers = 4;
+        const CanvasGPUCommandBuffer *stackBufs[kStackBuffers];
+        GPUCommandBufferImpl *stackWrappers[kStackBuffers];
+        std::vector<const CanvasGPUCommandBuffer *> heapBufs;
+        std::vector<GPUCommandBufferImpl *> heapWrappers;
+
+        const CanvasGPUCommandBuffer **bufsPtr = stackBufs;
+        GPUCommandBufferImpl **wrappersPtr = stackWrappers;
+        size_t count = 0;
+
+        if (len > kStackBuffers) {
+            heapBufs.reserve(len);
+            heapWrappers.reserve(len);
+        }
+
+        for (uint32_t i = 0; i < len; i++) {
             v8::Local<v8::Value> item;
             commandBuffersArray->Get(context, i).ToLocal(&item);
-            auto type = GetNativeType(item);
-            if (type == NativeType::GPUCommandBuffer) {
+            if (GetNativeType(item) == NativeType::GPUCommandBuffer) {
                 auto buffer = GPUCommandBufferImpl::GetPointer(item.As<v8::Object>());
                 if (buffer != nullptr) {
-                    commandBuffers.push_back(buffer->GetGPUCommandBuffer());
+                    if (len > kStackBuffers) {
+                        heapBufs.push_back(buffer->GetGPUCommandBuffer());
+                        heapWrappers.push_back(buffer);
+                    } else {
+                        stackBufs[count] = buffer->GetGPUCommandBuffer();
+                        stackWrappers[count] = buffer;
+                        count++;
+                    }
                 }
             }
         }
 
+        if (len > kStackBuffers) {
+            bufsPtr = heapBufs.data();
+            wrappersPtr = heapWrappers.data();
+            count = heapBufs.size();
+        }
 
-        canvas_native_webgpu_queue_submit(ptr->GetGPUQueue(), commandBuffers.data(),
-                                          commandBuffers.size());
-
+        if (count > 0) {
+            canvas_native_webgpu_queue_submit(ptr->GetGPUQueue(), bufsPtr, count);
+            for (size_t i = 0; i < count; i++) {
+                wrappersPtr[i]->ClearExternalMemory(isolate);
+            }
+        }
     }
-
-
 }
 
 void GPUQueueImpl::SubmitWorkDone(const v8::FunctionCallbackInfo<v8::Value> &args) {
@@ -473,72 +503,61 @@ void GPUQueueImpl::WriteBuffer(const v8::FunctionCallbackInfo<v8::Value> &args) 
         return;
     }
 
-    auto isolate = args.GetIsolate();
-    auto context = isolate->GetCurrentContext();
-
     auto bufferValue = args[0];
-
-    if (bufferValue->IsObject()) {
-        auto buffer = GPUBufferImpl::GetPointer(bufferValue.As<v8::Object>());
-
-        auto bufferOffset = (uint64_t) args[1].As<v8::Number>()->Value();
-			
-				std::shared_ptr<v8::BackingStore> store;
-			
-				uint8_t * data = nullptr;
-				
-				size_t offset = 0;
-				size_t data_size = 0;
-			
-			if(args[2]->IsTypedArray()){
-				auto dataValue = args[2].As<v8::TypedArray>();
-				store = dataValue->Buffer()->GetBackingStore();
-				offset = dataValue->ByteOffset();
-				data = static_cast<uint8_t *>(store->Data()) + offset;
-				// Use the typed array's own byte length, not the backing store's total size.
-				// Example: Float32Array(bigBuffer, 0, 4) has byteLength=16 but store could be 1000 bytes.
-				data_size = dataValue->ByteLength();
-			}else if(args[2]->IsArrayBuffer()){
-				auto dataValue = args[2].As<v8::ArrayBuffer>();
-				store = dataValue->GetBackingStore();
-				data = static_cast<uint8_t *>(store->Data());
-				data_size = store->ByteLength();
-			}else {
-				return;
-			}
-
-      
-
-        auto dataOffset = (uint64_t) args[3].As<v8::Number>()->Value();
-
-        auto sizeValue = args[4];
-
-
-        if (buffer != nullptr) {
-
-
-            if (sizeValue->IsNumber()) {
-                int64_t size = (int64_t) sizeValue->ToNumber(context).ToLocalChecked()->Value();
-								
-							if(size < 0){
-								canvas_native_webgpu_queue_write_buffer(ptr->GetGPUQueue(), buffer->GetGPUBuffer(),
-																												bufferOffset, data, data_size, dataOffset);
-							}else {
-								canvas_native_webgpu_queue_write_buffer_size(ptr->GetGPUQueue(),
-																														 buffer->GetGPUBuffer(),
-																														 bufferOffset, data, data_size,
-																														 dataOffset,
-																														 size);
-							}
-              
-            } else {
-                canvas_native_webgpu_queue_write_buffer(ptr->GetGPUQueue(), buffer->GetGPUBuffer(),
-                                                        bufferOffset, data, data_size, dataOffset);
-            }
-        }
+    if (bufferValue.IsEmpty() || !bufferValue->IsObject()) {
+        return;
     }
 
+    auto buffer = GPUBufferImpl::GetPointer(bufferValue.As<v8::Object>());
+    if (buffer == nullptr) {
+        return;
+    }
 
+    uint64_t bufferOffset = args[1]->IsNumber()
+                            ? static_cast<uint64_t>(args[1].As<v8::Number>()->Value())
+                            : 0;
+    uint64_t dataOffset = args[3]->IsNumber()
+                          ? static_cast<uint64_t>(args[3].As<v8::Number>()->Value())
+                          : 0;
+
+    auto sizeValue = args[4];
+    int64_t size = -1;
+    bool hasSize = false;
+    if (!sizeValue.IsEmpty() && sizeValue->IsNumber()) {
+        size = static_cast<int64_t>(sizeValue.As<v8::Number>()->Value());
+        hasSize = size >= 0;
+    }
+
+    auto dispatchWrite = [&](const uint8_t *data, size_t data_size) {
+        if (hasSize) {
+            canvas_native_webgpu_queue_write_buffer_size(
+                    ptr->GetGPUQueue(),
+                    buffer->GetGPUBuffer(),
+                    bufferOffset,
+                    data,
+                    data_size,
+                    dataOffset,
+                    static_cast<size_t>(size));
+        } else {
+            canvas_native_webgpu_queue_write_buffer(
+                    ptr->GetGPUQueue(),
+                    buffer->GetGPUBuffer(),
+                    bufferOffset,
+                    data,
+                    data_size,
+                    dataOffset);
+        }
+    };
+
+    auto dataArg = args[2];
+    if (dataArg.IsEmpty()) {
+        return;
+    }
+    if (dataArg->IsArrayBufferView()) {
+        WithArrayBufferViewBytes(dataArg.As<v8::ArrayBufferView>(), dispatchWrite);
+    } else if (dataArg->IsArrayBuffer()) {
+        WithArrayBufferBytes(dataArg.As<v8::ArrayBuffer>(), dispatchWrite);
+    }
 }
 
 void GPUQueueImpl::WriteTexture(const v8::FunctionCallbackInfo<v8::Value> &args) {
@@ -550,7 +569,6 @@ void GPUQueueImpl::WriteTexture(const v8::FunctionCallbackInfo<v8::Value> &args)
     auto isolate = args.GetIsolate();
     auto context = isolate->GetCurrentContext();
 
-
     auto destinationVal = args[0];
     auto dataVal = args[1];
     auto dataLayoutVal = args[2];
@@ -558,56 +576,61 @@ void GPUQueueImpl::WriteTexture(const v8::FunctionCallbackInfo<v8::Value> &args)
 
     if (destinationVal->IsObject() && dataVal->IsObject() && dataLayoutVal->IsObject() &&
         sizeVal->IsObject()) {
+        auto cache = Caches::Get(isolate);
+        auto &keys = cache->webgpu_keys_;
         auto destinationObj = destinationVal.As<v8::Object>();
 
-        auto textureVal = destinationObj->Get(context, ConvertToV8String(isolate,
-                                                                         "texture")).ToLocalChecked();
-        auto texture = GPUTextureImpl::GetPointer(textureVal.As<v8::Object>())->GetTexture();
+        v8::Local<v8::Value> textureVal;
+        if (!destinationObj->Get(context, Caches::GetKey(isolate, keys.texture, "texture")).ToLocal(&textureVal) ||
+            textureVal.IsEmpty() || !textureVal->IsObject()) {
+            return;
+        }
+        auto textureImpl = GPUTextureImpl::GetPointer(textureVal.As<v8::Object>());
+        if (textureImpl == nullptr) {
+            return;
+        }
+        auto texture = textureImpl->GetTexture();
 
         uint32_t mipLevel = 0;
         CanvasOrigin3d origin{0, 0, 0};
         CanvasTextureAspect aspect = CanvasTextureAspectAll;
 
         v8::Local<v8::Value> mipLevelVal;
-        if (destinationObj->Get(context, ConvertToV8String(isolate, "mipLevel")).ToLocal(
-                &mipLevelVal) &&
-            mipLevelVal->IsUint32()) {
-            mipLevel = mipLevelVal->Uint32Value(context).FromJust();
+        if (destinationObj->Get(context, Caches::GetKey(isolate, keys.mipLevel, "mipLevel")).ToLocal(
+                &mipLevelVal) && !mipLevelVal.IsEmpty() && mipLevelVal->IsUint32()) {
+            mipLevel = mipLevelVal.As<v8::Uint32>()->Value();
         }
 
-
         v8::Local<v8::Value> originVal;
-        if (destinationObj->Get(context, ConvertToV8String(isolate, "origin")).ToLocal(
-                &originVal) &&
-            originVal->IsObject()) {
+        if (destinationObj->Get(context, Caches::GetKey(isolate, keys.origin, "origin")).ToLocal(
+                &originVal) && !originVal.IsEmpty() && originVal->IsObject()) {
             auto originObj = originVal.As<v8::Object>();
 
             v8::Local<v8::Value> xVal;
-            if (originObj->Get(context, ConvertToV8String(isolate, "x")).ToLocal(&xVal) &&
-                xVal->IsUint32()) {
-                origin.x = xVal->Uint32Value(context).FromJust();
+            if (originObj->Get(context, Caches::GetKey(isolate, keys.x, "x")).ToLocal(&xVal) &&
+                !xVal.IsEmpty() && xVal->IsUint32()) {
+                origin.x = xVal.As<v8::Uint32>()->Value();
             }
 
             v8::Local<v8::Value> yVal;
-            if (originObj->Get(context, ConvertToV8String(isolate, "y")).ToLocal(&yVal) &&
-                yVal->IsUint32()) {
-                origin.y = yVal->Uint32Value(context).FromJust();
+            if (originObj->Get(context, Caches::GetKey(isolate, keys.y, "y")).ToLocal(&yVal) &&
+                !yVal.IsEmpty() && yVal->IsUint32()) {
+                origin.y = yVal.As<v8::Uint32>()->Value();
             }
 
             v8::Local<v8::Value> zVal;
-            if (originObj->Get(context, ConvertToV8String(isolate, "z")).ToLocal(&zVal) &&
-                zVal->IsUint32()) {
-                origin.z = zVal->Uint32Value(context).FromJust();
+            if (originObj->Get(context, Caches::GetKey(isolate, keys.z, "z")).ToLocal(&zVal) &&
+                !zVal.IsEmpty() && zVal->IsUint32()) {
+                origin.z = zVal.As<v8::Uint32>()->Value();
             }
-
         }
 
-
         v8::Local<v8::Value> aspectVal;
-        if (destinationObj->Get(context, ConvertToV8String(isolate, "aspect")).ToLocal(
-                &aspectVal)) {
-            if (aspectVal->IsString()) {
-                auto aspectStr = ConvertFromV8String(isolate, aspectVal);
+        if (destinationObj->Get(context, Caches::GetKey(isolate, keys.aspect, "aspect")).ToLocal(
+                &aspectVal) && !aspectVal.IsEmpty() && aspectVal->IsString()) {
+            v8::String::Utf8Value utf8(isolate, aspectVal);
+            if (*utf8 != nullptr) {
+                std::string_view aspectStr(*utf8, static_cast<size_t>(utf8.length()));
                 if (aspectStr == "depth-only") {
                     aspect = CanvasTextureAspectDepthOnly;
                 } else if (aspectStr == "stencil-only") {
@@ -624,12 +647,6 @@ void GPUQueueImpl::WriteTexture(const v8::FunctionCallbackInfo<v8::Value> &args)
                 origin,
                 aspect
         };
-        auto array = dataVal.As<v8::TypedArray>();
-        auto ab = array->Buffer();
-        auto offset = array->ByteOffset();
-        auto store = ab->GetBackingStore();
-        auto data = static_cast<const uint8_t *>(store->Data()) + offset;
-        auto size = array->ByteLength();
 
         auto dataLayoutObj = dataLayoutVal.As<v8::Object>();
 
@@ -638,36 +655,36 @@ void GPUQueueImpl::WriteTexture(const v8::FunctionCallbackInfo<v8::Value> &args)
         };
 
         v8::Local<v8::Value> offsetVal;
-        if (dataLayoutObj->Get(context, ConvertToV8String(isolate, "offset")).ToLocal(&offsetVal) &&
-            offsetVal->IsNumber()) {
-            layout.offset = (uint64_t) offsetVal->NumberValue(context).FromJust();
+        if (dataLayoutObj->Get(context, Caches::GetKey(isolate, keys.offset, "offset")).ToLocal(&offsetVal) &&
+            !offsetVal.IsEmpty() && offsetVal->IsNumber()) {
+            layout.offset = static_cast<uint64_t>(offsetVal.As<v8::Number>()->Value());
         }
-
 
         v8::Local<v8::Value> bytesPerRowVal;
-        if (dataLayoutObj->Get(context, ConvertToV8String(isolate, "bytesPerRow")).ToLocal(
-                &bytesPerRowVal) &&
-            bytesPerRowVal->IsInt32()) {
-            layout.bytes_per_row = bytesPerRowVal->Int32Value(context).FromJust();
+        if (dataLayoutObj->Get(context, Caches::GetKey(isolate, keys.bytesPerRow, "bytesPerRow")).ToLocal(
+                &bytesPerRowVal) && !bytesPerRowVal.IsEmpty() && bytesPerRowVal->IsInt32()) {
+            layout.bytes_per_row = bytesPerRowVal.As<v8::Int32>()->Value();
         }
-
 
         v8::Local<v8::Value> rowsPerImageVal;
-        if (dataLayoutObj->Get(context, ConvertToV8String(isolate, "rowsPerImage")).ToLocal(
-                &rowsPerImageVal) &&
-            rowsPerImageVal->IsInt32()) {
-            layout.rows_per_image = rowsPerImageVal->Int32Value(context).FromJust();
+        if (dataLayoutObj->Get(context, Caches::GetKey(isolate, keys.rowsPerImage, "rowsPerImage")).ToLocal(
+                &rowsPerImageVal) && !rowsPerImageVal.IsEmpty() && rowsPerImageVal->IsInt32()) {
+            layout.rows_per_image = rowsPerImageVal.As<v8::Int32>()->Value();
         }
-
 
         CanvasExtent3d extent3D = ParseExtent3d(isolate, sizeVal);
 
-        canvas_native_webgpu_queue_write_texture(ptr->GetGPUQueue(), &destination, &layout,
-                                                 &extent3D, data, size);
+        auto dispatchTexture = [&](const uint8_t *data, size_t size) {
+            canvas_native_webgpu_queue_write_texture(ptr->GetGPUQueue(), &destination, &layout,
+                                                     &extent3D, data, size);
+        };
 
+        if (dataVal->IsArrayBufferView()) {
+            WithArrayBufferViewBytes(dataVal.As<v8::ArrayBufferView>(), dispatchTexture);
+        } else if (dataVal->IsArrayBuffer()) {
+            WithArrayBufferBytes(dataVal.As<v8::ArrayBuffer>(), dispatchTexture);
+        }
     }
-
-
 }
 
 

@@ -5,6 +5,16 @@
 #include "GPUCommandBufferImpl.h"
 #include "Caches.h"
 
+v8::CFunction GPUCommandBufferImpl::fast_destroy_ = v8::CFunction::Make(
+        GPUCommandBufferImpl::FastDestroy);
+
+void GPUCommandBufferImpl::FastDestroy(v8::Local<v8::Object> receiver_obj) {
+    auto *ptr = GetPointer(receiver_obj);
+    if (ptr != nullptr) {
+        ptr->Release();
+    }
+}
+
 GPUCommandBufferImpl::GPUCommandBufferImpl(const CanvasGPUCommandBuffer *commandBuffer)
         : commandBuffer_(
         commandBuffer) {}
@@ -53,9 +63,7 @@ v8::Local<v8::FunctionTemplate> GPUCommandBufferImpl::GetCtor(v8::Isolate *isola
             GetLabel
     );
 
-    tmpl->Set(
-            ConvertToV8String(isolate, "destroy"),
-            v8::FunctionTemplate::New(isolate, &Destroy));
+    SetFastMethod(isolate, tmpl, "destroy", Destroy, &fast_destroy_, v8::Local<v8::Value>());
 
 
     cache->GPUCommandBufferTmpl =
@@ -67,6 +75,7 @@ v8::Local<v8::FunctionTemplate> GPUCommandBufferImpl::GetCtor(v8::Isolate *isola
 void GPUCommandBufferImpl::Destroy(const v8::FunctionCallbackInfo<v8::Value> &args) {
     auto ptr = GetPointer(args.This());
     if (ptr != nullptr) {
+        ptr->ClearExternalMemory(args.GetIsolate());
         ptr->Release();
     }
 }

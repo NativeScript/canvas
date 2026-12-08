@@ -14,7 +14,9 @@ class GPUTextureImpl : ObjectWrapperImpl {
 public:
     explicit GPUTextureImpl(const CanvasGPUTexture *texture);
 
-    ~GPUTextureImpl() = default;
+    ~GPUTextureImpl() override { ReleaseExternalMemory(); }
+
+    static int64_t EstimateByteSize(const CanvasGPUTexture *texture);
 
     const CanvasGPUTexture *GetTexture();
 
@@ -35,6 +37,7 @@ public:
         SetNativeType(texture, NativeType::GPUTexture);
         object->SetAlignedPointerInInternalField(0, texture, ObjectWrapperImpl::kInternalFieldTag);
         texture->BindFinalizer(isolate, object);
+        texture->SetExternalMemory(isolate, EstimateByteSize(texture->GetTexture()));
         return scope.Escape(object);
     }
 

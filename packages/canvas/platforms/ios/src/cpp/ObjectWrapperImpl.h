@@ -22,7 +22,9 @@ public:
     // distinct V8-level tag per class.
     static constexpr v8::EmbedderDataTypeTag kInternalFieldTag = v8::kEmbedderDataTypeTagDefault;
 
-    virtual ~ObjectWrapperImpl() = default;
+    virtual ~ObjectWrapperImpl() {
+        ReleaseExternalMemory();
+    }
 
     static void Finalizer(const v8::WeakCallbackInfo<ObjectWrapperImpl> &data) {
         auto *pThis = data.GetParameter();
@@ -33,12 +35,21 @@ public:
 
     // Native bytes V8 should count against this wrapper.
     void SetExternalMemory(v8::Isolate *isolate, int64_t bytes) {
+        if (bytes < 0) {
+            bytes = 0;
+        }
+        if (isolate == nullptr || isolate->IsDead()) {
+            externalBytes_ = 0;
+            externalIsolate_ = nullptr;
+            return;
+        }
         auto delta = bytes - externalBytes_;
         if (delta == 0) {
             return;
         }
         externalMemory_.Update(isolate, delta);
         externalBytes_ = bytes;
+        externalIsolate_ = bytes > 0 ? isolate : nullptr;
     }
 
     void BindFinalizer(v8::Isolate *isolate, const v8::Local<v8::Object> &object) {
@@ -100,10 +111,25 @@ public:
         return obj.type_;
     }
 
+protected:
+    void ReleaseExternalMemory() {
+        if (externalBytes_ == 0) {
+            return;
+        }
+        v8::Isolate *isolate = v8::Isolate::TryGetCurrent();
+        if (isolate != nullptr && isolate == externalIsolate_ && !isolate->IsDead()) {
+            SetExternalMemory(isolate, 0);
+        } else {
+            externalBytes_ = 0;
+            externalIsolate_ = nullptr;
+        }
+    }
+
 private:
     v8::Global<v8::Object> weakHandle_;
     v8::ExternalMemoryAccounter externalMemory_;
     int64_t externalBytes_ = 0;
+    v8::Isolate *externalIsolate_ = nullptr;
 
 };
 

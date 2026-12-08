@@ -6,8 +6,9 @@
 #include "Caches.h"
 #include "GPUCompilationInfoImpl.h"
 
-GPUShaderModuleImpl::GPUShaderModuleImpl(const CanvasGPUShaderModule *shaderModule) : shaderModule_(
-        shaderModule) {}
+GPUShaderModuleImpl::GPUShaderModuleImpl(const CanvasGPUShaderModule *shaderModule,
+                                         int64_t estimatedBytes)
+        : shaderModule_(shaderModule), estimatedBytes_(estimatedBytes) {}
 
 const CanvasGPUShaderModule *GPUShaderModuleImpl::GetShaderModule() {
     return this->shaderModule_.get();

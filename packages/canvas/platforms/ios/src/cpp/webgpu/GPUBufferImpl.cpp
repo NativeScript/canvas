@@ -121,6 +121,7 @@ void GPUBufferImpl::Destroy(const v8::FunctionCallbackInfo<v8::Value> &args) {
         return;
     }
     canvas_native_webgpu_buffer_destroy(ptr->GetGPUBuffer());
+    ptr->SetExternalMemory(args.GetIsolate(), 0);
 }
 
 

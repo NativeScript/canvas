@@ -360,3 +360,57 @@ inline static BufferBytes GetBufferBytes(const v8::Local<v8::Value> &value) {
 
     return {base + offset, length, std::move(store)};
 }
+
+/// Invokes `fn(data, byte_len)` for synchronous read-only access without
+/// allocating a `std::shared_ptr<v8::BackingStore>` or materializing a backing
+/// `ArrayBuffer` on the V8 heap for inline (<= 64 B) TypedArrays.
+template <typename Fn>
+inline void WithArrayBufferViewBytes(const v8::Local<v8::ArrayBufferView> &view, Fn &&fn) {
+    const size_t byte_len = view->ByteLength();
+    if (view->HasBuffer()) {
+        auto *base = static_cast<const uint8_t *>(view->Buffer()->Data());
+        if (base == nullptr) {
+            if (byte_len == 0) {
+                alignas(8) const uint8_t empty = 0;
+                fn(&empty, 0);
+            }
+            return;
+        }
+        fn(base + view->ByteOffset(), byte_len);
+        return;
+    }
+    if (byte_len <= 64) {
+        alignas(8) uint8_t stack_buf[64];
+        if (byte_len > 0) {
+            view->CopyContents(stack_buf, byte_len);
+        }
+        fn(static_cast<const uint8_t *>(stack_buf), byte_len);
+        return;
+    }
+    auto *base = static_cast<const uint8_t *>(view->Buffer()->Data());
+    if (base == nullptr) {
+        return;
+    }
+    fn(base + view->ByteOffset(), byte_len);
+}
+
+template <typename Fn>
+inline void WithArrayBufferBytes(const v8::Local<v8::ArrayBuffer> &buffer, Fn &&fn) {
+    const size_t byte_len = buffer->ByteLength();
+    auto *base = static_cast<const uint8_t *>(buffer->Data());
+    if (base == nullptr) {
+        if (byte_len == 0) {
+            alignas(8) const uint8_t empty = 0;
+            fn(&empty, 0);
+        }
+        return;
+    }
+    fn(base, byte_len);
+}
+
+template <typename T, typename Fn>
+inline void WithTypedArrayData(const v8::Local<v8::ArrayBufferView> &view, Fn &&fn) {
+    WithArrayBufferViewBytes(view, [&](const uint8_t *bytes, size_t byte_len) {
+        fn(reinterpret_cast<const T *>(bytes), byte_len / sizeof(T));
+    });
+}

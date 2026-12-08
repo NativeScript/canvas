@@ -15,6 +15,12 @@ public:
     static v8::CFunction fast_dispatch_workgroups_indirect_;
     static v8::CFunction fast_set_pipeline_;
     static v8::CFunction fast_set_bind_group_[2];
+    static v8::CFunction fast_end_;
+    static v8::CFunction fast_destroy_;
+
+    static void FastEnd(v8::Local<v8::Object> receiver_obj);
+
+    static void FastDestroy(v8::Local<v8::Object> receiver_obj);
 
     static void FastDispatchWorkgroups(v8::Local<v8::Object> receiver_obj, uint32_t x, uint32_t y,
                                        uint32_t z);

@@ -3,6 +3,7 @@
 //
 
 #include "GPUCommandEncoderImpl.h"
+#include <string_view>
 #include "Caches.h"
 #include "GPUComputePassEncoderImpl.h"
 #include "GPUQuerySetImpl.h"
@@ -12,6 +13,16 @@
 #include "GPUCommandBufferImpl.h"
 #include "GPUTextureImpl.h"
 #include "GPULabel.h"
+
+v8::CFunction GPUCommandEncoderImpl::fast_destroy_ = v8::CFunction::Make(
+		GPUCommandEncoderImpl::FastDestroy);
+
+void GPUCommandEncoderImpl::FastDestroy(v8::Local<v8::Object> receiver_obj) {
+	auto *ptr = GetPointer(receiver_obj);
+	if (ptr != nullptr) {
+		ptr->Release();
+	}
+}
 
 GPUCommandEncoderImpl::GPUCommandEncoderImpl(const CanvasGPUCommandEncoder *encoder) : encoder_(
 																																																encoder) {}
@@ -111,9 +122,7 @@ v8::Local<v8::FunctionTemplate> GPUCommandEncoderImpl::GetCtor(v8::Isolate *isol
 						ConvertToV8String(isolate, "writeTimestamp"),
 						v8::FunctionTemplate::New(isolate, &WriteTimestamp));
 
-	tmpl->Set(
-						ConvertToV8String(isolate, "destroy"),
-						v8::FunctionTemplate::New(isolate, &Destroy));
+	SetFastMethod(isolate, tmpl, "destroy", Destroy, &fast_destroy_, v8::Local<v8::Value>());
 
 
 	cache->GPUCommandEncoderTmpl =
@@ -163,11 +172,13 @@ void GPUCommandEncoderImpl::BeginComputePass(const v8::FunctionCallbackInfo<v8::
 	const CanvasGPUComputePassEncoder *pass;
 	
 	if (!descVal->IsNullOrUndefined() && descVal->IsObject()) {
+		auto cache = Caches::Get(isolate);
+		auto &keys = cache->webgpu_keys_;
 		auto desc = descVal.As<v8::Object>();
 		
 		
 		v8::Local<v8::Value> labelVal;
-		desc->Get(context, ConvertToV8String(isolate, "label")).ToLocal(&labelVal);
+		desc->Get(context, Caches::GetKey(isolate, keys.label, "label")).ToLocal(&labelVal);
 		
 		auto label = GPULabel(isolate, labelVal);
 		
@@ -180,17 +191,17 @@ void GPUCommandEncoderImpl::BeginComputePass(const v8::FunctionCallbackInfo<v8::
 		
 		v8::Local<v8::Value> timestampWritesVal;
 		
-		auto success = desc->Get(context, ConvertToV8String(isolate, "timestampWrites")).ToLocal(
+		auto success = desc->Get(context, Caches::GetKey(isolate, keys.timestampWrites, "timestampWrites")).ToLocal(
 																																														 &timestampWritesVal);
-		if (success && timestampWritesVal->IsObject()) {
+		if (success && !timestampWritesVal.IsEmpty() && timestampWritesVal->IsObject()) {
 			auto timestampWrites = timestampWritesVal.As<v8::Object>();
 			
 			v8::Local<v8::Value> querySetVal;
-			success = timestampWrites->Get(context, ConvertToV8String(isolate, "querySet")).ToLocal(
+			success = timestampWrites->Get(context, Caches::GetKey(isolate, keys.querySet, "querySet")).ToLocal(
 																																															&querySetVal);
 			
 			
-			if (success && querySetVal->IsObject()) {
+			if (success && !querySetVal.IsEmpty() && querySetVal->IsObject()) {
 				auto queryPtr = GPUQuerySetImpl::GetPointer(querySetVal.As<v8::Object>());
 				if (queryPtr != nullptr) {
 					querySet = queryPtr->GetQuerySet();
@@ -198,27 +209,26 @@ void GPUCommandEncoderImpl::BeginComputePass(const v8::FunctionCallbackInfo<v8::
 			}
 			
 			v8::Local<v8::Value> beginningOfPassWriteIndexVal;
-			
-			
 			v8::Local<v8::Value> endOfPassWriteIndexVal;
 			
-			
 			success = timestampWrites->Get(context,
-																		 ConvertToV8String(isolate,
-																											 "beginningOfPassWriteIndex")).ToLocal(
+																		 Caches::GetKey(isolate,
+																										keys.beginningOfPassWriteIndex,
+																										"beginningOfPassWriteIndex")).ToLocal(
 																																														 &beginningOfPassWriteIndexVal);
 			
-			if (success && beginningOfPassWriteIndexVal->IsInt32()) {
+			if (success && !beginningOfPassWriteIndexVal.IsEmpty() && beginningOfPassWriteIndexVal->IsInt32()) {
 				beginningOfPassWriteIndex = beginningOfPassWriteIndexVal.As<v8::Int32>()->Value();
 			}
 			
 			success = timestampWrites->Get(context,
-																		 ConvertToV8String(isolate,
-																											 "endOfPassWriteIndex")).ToLocal(
+																		 Caches::GetKey(isolate,
+																										keys.endOfPassWriteIndex,
+																										"endOfPassWriteIndex")).ToLocal(
 																																											 &endOfPassWriteIndexVal);
 			
 			
-			if (success && endOfPassWriteIndexVal->IsInt32()) {
+			if (success && !endOfPassWriteIndexVal.IsEmpty() && endOfPassWriteIndexVal->IsInt32()) {
 				endOfPassWriteIndex = endOfPassWriteIndexVal.As<v8::Int32>()->Value();
 			}
 		}
@@ -261,121 +271,144 @@ void GPUCommandEncoderImpl::BeginRenderPass(const v8::FunctionCallbackInfo<v8::V
 	
 	const CanvasGPURenderPassEncoder *pass = nullptr;
 	
-	std::vector<CanvasRenderPassColorAttachment> colorAttachments_;
+	static constexpr uint32_t kStackColorAttachments = 4;
+	CanvasRenderPassColorAttachment stackColorAttachments[kStackColorAttachments];
+	std::vector<CanvasRenderPassColorAttachment> heapColorAttachments;
 	
 	if (!descVal->IsNullOrUndefined() && descVal->IsObject()) {
+		auto cache = Caches::Get(isolate);
+		auto &keys = cache->webgpu_keys_;
 		auto desc = descVal.As<v8::Object>();
 		
 		v8::Local<v8::Value> labelVal;
-		desc->Get(context, ConvertToV8String(isolate, "label")).ToLocal(&labelVal);
+		desc->Get(context, Caches::GetKey(isolate, keys.label, "label")).ToLocal(&labelVal);
 		
 		auto label = GPULabel(isolate, labelVal);
 		
 		
 		v8::Local<v8::Value> colorAttachmentsVal;
-		desc->Get(context, ConvertToV8String(isolate, "colorAttachments")).ToLocal(
+		desc->Get(context, Caches::GetKey(isolate, keys.colorAttachments, "colorAttachments")).ToLocal(
 																																							 &colorAttachmentsVal);
 		
-		auto colorAttachments = colorAttachmentsVal.As<v8::Array>();
-		auto colorAttachmentsLength = colorAttachments->Length();
-		
-		for (int i = 0; i < colorAttachmentsLength; i++) {
-			auto colorAttachment = colorAttachments->Get(context,
-																									 i).ToLocalChecked().As<v8::Object>();
-			
-			v8::Local<v8::Value> clearValueVal;
-			colorAttachment->Get(context, ConvertToV8String(isolate, "clearValue")).ToLocal(
-																																											&clearValueVal);
-			
-			auto clearValue = ParseColor(isolate, clearValueVal);
-			
-			const CanvasGPUTextureView *view = nullptr;
-			
-			v8::Local<v8::Value> viewVal;
-			
-			if (colorAttachment->Get(context, ConvertToV8String(isolate,
-																													"view")).ToLocal(&viewVal)) {
-				auto type = GetNativeType(viewVal);
-				if (type == NativeType::GPUTextureView) {
+		CanvasRenderPassColorAttachment *colorAttachmentsPtr = stackColorAttachments;
+		size_t colorAttachmentsCount = 0;
+
+		if (!colorAttachmentsVal.IsEmpty() && colorAttachmentsVal->IsArray()) {
+			auto colorAttachments = colorAttachmentsVal.As<v8::Array>();
+			auto colorAttachmentsLength = colorAttachments->Length();
+			if (colorAttachmentsLength > kStackColorAttachments) {
+				heapColorAttachments.reserve(colorAttachmentsLength);
+			}
+
+			auto kClearValue = Caches::GetKey(isolate, keys.clearValue, "clearValue");
+			auto kView = Caches::GetKey(isolate, keys.view, "view");
+			auto kResolveTarget = Caches::GetKey(isolate, keys.resolveTarget, "resolveTarget");
+			auto kLoadOp = Caches::GetKey(isolate, keys.loadOp, "loadOp");
+			auto kStoreOp = Caches::GetKey(isolate, keys.storeOp, "storeOp");
+
+			for (uint32_t i = 0; i < colorAttachmentsLength; i++) {
+				v8::Local<v8::Value> colorAttachmentVal;
+				if (!colorAttachments->Get(context, i).ToLocal(&colorAttachmentVal) ||
+						colorAttachmentVal.IsEmpty() || !colorAttachmentVal->IsObject()) {
+					continue;
+				}
+				auto colorAttachment = colorAttachmentVal.As<v8::Object>();
+				
+				v8::Local<v8::Value> clearValueVal;
+				colorAttachment->Get(context, kClearValue).ToLocal(&clearValueVal);
+				
+				auto clearValue = ParseColor(isolate, clearValueVal);
+				
+				const CanvasGPUTextureView *view = nullptr;
+				
+				v8::Local<v8::Value> viewVal;
+				
+				if (colorAttachment->Get(context, kView).ToLocal(&viewVal) &&
+						GetNativeType(viewVal) == NativeType::GPUTextureView) {
 					auto viewPtr = GPUTextureViewImpl::GetPointer(viewVal.As<v8::Object>());
-					view = viewPtr->GetTextureView();
+					if (viewPtr != nullptr) {
+						view = viewPtr->GetTextureView();
+					}
+				}
+				
+				
+				const CanvasGPUTextureView *resolveTarget = nullptr;
+				
+				v8::Local<v8::Value> resolveTargetVal;
+				
+				if (colorAttachment->Get(context, kResolveTarget).ToLocal(&resolveTargetVal) &&
+						GetNativeType(resolveTargetVal) == NativeType::GPUTextureView) {
+					auto res = GPUTextureViewImpl::GetPointer(resolveTargetVal.As<v8::Object>());
+					if (res != nullptr) {
+						resolveTarget = res->GetTextureView();
+					}
+				}
+				
+				v8::Local<v8::Value> loadVal;
+				v8::Local<v8::Value> storeVal;
+				colorAttachment->Get(context, kLoadOp).ToLocal(&loadVal);
+				colorAttachment->Get(context, kStoreOp).ToLocal(&storeVal);
+				
+				CanvasLoadOp load = ParseCanvasLoadOp(isolate, loadVal);
+				CanvasStoreOp store = ParseCanvasStoreOp(isolate, storeVal);
+				
+				CanvasPassChannelColor channel{
+					load,
+					store,
+					clearValue,
+					false
+				};
+				
+				CanvasRenderPassColorAttachment attachment{
+					view,
+					resolveTarget,
+					channel
+				};
+				
+				if (colorAttachmentsLength > kStackColorAttachments) {
+					heapColorAttachments.push_back(attachment);
+				} else {
+					stackColorAttachments[colorAttachmentsCount++] = attachment;
 				}
 			}
-			
-			
-			const CanvasGPUTextureView *resolveTarget = nullptr;
-			
-			v8::Local<v8::Value> resolveTargetVal;
-			
-			colorAttachment->Get(context, ConvertToV8String(isolate, "resolveTarget")).ToLocal(
-																																												 &resolveTargetVal);
-			
-			auto resolve_target_type = GetNativeType(resolveTargetVal);
-			
-			if (resolve_target_type == NativeType::GPUTextureView) {
-				auto res = GPUTextureViewImpl::GetPointer(resolveTargetVal.As<v8::Object>());
-				resolveTarget = res->GetTextureView();
+
+			if (colorAttachmentsLength > kStackColorAttachments) {
+				colorAttachmentsPtr = heapColorAttachments.data();
+				colorAttachmentsCount = heapColorAttachments.size();
 			}
-			
-			v8::Local<v8::Value> loadVal;
-			v8::Local<v8::Value> storeVal;
-			colorAttachment->Get(context, ConvertToV8String(isolate,
-																											"loadOp")).ToLocal(&loadVal);
-			
-			colorAttachment->Get(context, ConvertToV8String(isolate,
-																											"storeOp")).ToLocal(&storeVal);
-			
-			
-			CanvasLoadOp load = ParseCanvasLoadOp(isolate, loadVal);
-			CanvasStoreOp store = ParseCanvasStoreOp(isolate, storeVal);
-			
-			
-			CanvasPassChannelColor channel{
-				load,
-				store,
-				clearValue,
-				false
-			};
-			
-			auto attachment = CanvasRenderPassColorAttachment{
-				view,
-				resolveTarget,
-				channel
-			};
-			
-			colorAttachments_.push_back(attachment);
-			
 		}
 		
 		
 		// todo add when supported
 		v8::Local<v8::Value> maxDrawCountVal;
-		desc->Get(context, ConvertToV8String(isolate, "maxDrawCount")).ToLocal(&maxDrawCountVal);
+		desc->Get(context, Caches::GetKey(isolate, keys.maxDrawCount, "maxDrawCount")).ToLocal(&maxDrawCountVal);
 		
 		
+		CanvasRenderPassDepthStencilAttachment depthStencilStorage{};
 		CanvasRenderPassDepthStencilAttachment *depthStencilAttachment = nullptr;
 		v8::Local<v8::Value> depthStencilAttachmentVal;
 		
-		desc->Get(context, ConvertToV8String(isolate, "depthStencilAttachment")).ToLocal(
+		desc->Get(context, Caches::GetKey(isolate, keys.depthStencilAttachment, "depthStencilAttachment")).ToLocal(
 																																										 &depthStencilAttachmentVal);
 		
 		
 		if (!depthStencilAttachmentVal.IsEmpty() && depthStencilAttachmentVal->IsObject()) {
 			auto depthStencilAttachmentObj = depthStencilAttachmentVal.As<v8::Object>();
-			depthStencilAttachment = new CanvasRenderPassDepthStencilAttachment{};
+			depthStencilAttachment = &depthStencilStorage;
 			
 			
 			v8::Local<v8::Value> viewVal;
-			depthStencilAttachmentObj->Get(context, ConvertToV8String(isolate,
-																																"view")).ToLocal(&viewVal);
-			
-			auto viewPtr = GPUTextureViewImpl::GetPointer(viewVal.As<v8::Object>());
-			depthStencilAttachment->view = viewPtr->GetTextureView();
+			if (depthStencilAttachmentObj->Get(context, Caches::GetKey(isolate, keys.view, "view")).ToLocal(&viewVal) &&
+					GetNativeType(viewVal) == NativeType::GPUTextureView) {
+				auto viewPtr = GPUTextureViewImpl::GetPointer(viewVal.As<v8::Object>());
+				if (viewPtr != nullptr) {
+					depthStencilAttachment->view = viewPtr->GetTextureView();
+				}
+			}
 			
 			
 			v8::Local<v8::Value> depthClearValue;
-			depthStencilAttachmentObj->Get(context, ConvertToV8String(isolate,
-																																"depthClearValue")).ToLocal(
+			depthStencilAttachmentObj->Get(context, Caches::GetKey(isolate, keys.depthClearValue, "depthClearValue")).ToLocal(
 																																														&depthClearValue);
 			
 			depthStencilAttachment->depth_clear_value = CanvasOptionF32{
@@ -384,13 +417,11 @@ void GPUCommandEncoderImpl::BeginRenderPass(const v8::FunctionCallbackInfo<v8::V
 			
 			if (!depthClearValue.IsEmpty() && depthClearValue->IsNumber()) {
 				depthStencilAttachment->depth_clear_value.tag = CanvasOptionF32Some;
-				depthStencilAttachment->depth_clear_value.some = (float) depthClearValue->NumberValue(
-																																															context).FromJust();
+				depthStencilAttachment->depth_clear_value.some = static_cast<float>(depthClearValue.As<v8::Number>()->Value());
 			}
 			
 			v8::Local<v8::Value> depthLoadOp;
-			depthStencilAttachmentObj->Get(context, ConvertToV8String(isolate,
-																																"depthLoadOp")).ToLocal(
+			depthStencilAttachmentObj->Get(context, Caches::GetKey(isolate, keys.depthLoadOp, "depthLoadOp")).ToLocal(
 																																												&depthLoadOp);
 			
 			depthStencilAttachment->depth_load_op = CanvasOptionalLoadOp{
@@ -398,24 +429,26 @@ void GPUCommandEncoderImpl::BeginRenderPass(const v8::FunctionCallbackInfo<v8::V
 			};
 			
 			if (!depthLoadOp.IsEmpty() && depthLoadOp->IsString()) {
-				auto value = ConvertFromV8String(isolate, depthLoadOp);
-				if (value == "load") {
-					depthStencilAttachment->depth_load_op = CanvasOptionalLoadOp{
-						CanvasOptionalLoadOpSome,
-						CanvasLoadOpLoad
-					};
-				} else if (value == "clear") {
-					depthStencilAttachment->depth_load_op = CanvasOptionalLoadOp{
-						CanvasOptionalLoadOpSome,
-						CanvasLoadOpClear
-					};
+				v8::String::Utf8Value utf8(isolate, depthLoadOp);
+				if (*utf8 != nullptr) {
+					std::string_view value(*utf8, static_cast<size_t>(utf8.length()));
+					if (value == "load") {
+						depthStencilAttachment->depth_load_op = CanvasOptionalLoadOp{
+							CanvasOptionalLoadOpSome,
+							CanvasLoadOpLoad
+						};
+					} else if (value == "clear") {
+						depthStencilAttachment->depth_load_op = CanvasOptionalLoadOp{
+							CanvasOptionalLoadOpSome,
+							CanvasLoadOpClear
+						};
+					}
 				}
 			}
 			
 			
 			v8::Local<v8::Value> depthStoreOp;
-			depthStencilAttachmentObj->Get(context, ConvertToV8String(isolate,
-																																"depthStoreOp")).ToLocal(
+			depthStencilAttachmentObj->Get(context, Caches::GetKey(isolate, keys.depthStoreOp, "depthStoreOp")).ToLocal(
 																																												 &depthStoreOp);
 			
 			depthStencilAttachment->depth_store_op = CanvasOptionalStoreOp{
@@ -423,24 +456,26 @@ void GPUCommandEncoderImpl::BeginRenderPass(const v8::FunctionCallbackInfo<v8::V
 			};
 			
 			if (!depthStoreOp.IsEmpty() && depthStoreOp->IsString()) {
-				auto value = ConvertFromV8String(isolate, depthStoreOp);
-				if (value == "store") {
-					depthStencilAttachment->depth_store_op = depthStencilAttachment->depth_store_op = CanvasOptionalStoreOp{
-						CanvasOptionalStoreOpSome,
-						CanvasStoreOpStore
-					};
-				} else if (value == "discard") {
-					depthStencilAttachment->depth_store_op = depthStencilAttachment->depth_store_op = CanvasOptionalStoreOp{
-						CanvasOptionalStoreOpSome,
-						CanvasStoreOpDiscard
-					};
+				v8::String::Utf8Value utf8(isolate, depthStoreOp);
+				if (*utf8 != nullptr) {
+					std::string_view value(*utf8, static_cast<size_t>(utf8.length()));
+					if (value == "store") {
+						depthStencilAttachment->depth_store_op = CanvasOptionalStoreOp{
+							CanvasOptionalStoreOpSome,
+							CanvasStoreOpStore
+						};
+					} else if (value == "discard") {
+						depthStencilAttachment->depth_store_op = CanvasOptionalStoreOp{
+							CanvasOptionalStoreOpSome,
+							CanvasStoreOpDiscard
+						};
+					}
 				}
 			}
 			
 			
 			v8::Local<v8::Value> depthReadOnly;
-			depthStencilAttachmentObj->Get(context, ConvertToV8String(isolate,
-																																"depthReadOnly")).ToLocal(
+			depthStencilAttachmentObj->Get(context, Caches::GetKey(isolate, keys.depthReadOnly, "depthReadOnly")).ToLocal(
 																																													&depthReadOnly);
 			
 			depthStencilAttachment->depth_read_only = false;
@@ -450,21 +485,18 @@ void GPUCommandEncoderImpl::BeginRenderPass(const v8::FunctionCallbackInfo<v8::V
 			
 			
 			v8::Local<v8::Value> stencilClearValue;
-			depthStencilAttachmentObj->Get(context, ConvertToV8String(isolate,
-																																"stencilClearValue")).ToLocal(
+			depthStencilAttachmentObj->Get(context, Caches::GetKey(isolate, keys.stencilClearValue, "stencilClearValue")).ToLocal(
 																																															&stencilClearValue);
 			
 			depthStencilAttachment->stencil_clear_value = 0;
 			
 			if (!stencilClearValue.IsEmpty() && stencilClearValue->IsUint32()) {
-				depthStencilAttachment->stencil_clear_value = stencilClearValue->Uint32Value(
-																																										 context).FromJust();
+				depthStencilAttachment->stencil_clear_value = stencilClearValue.As<v8::Uint32>()->Value();
 			}
 			
 			
 			v8::Local<v8::Value> stencilLoadOp;
-			depthStencilAttachmentObj->Get(context, ConvertToV8String(isolate,
-																																"stencilLoadOp")).ToLocal(
+			depthStencilAttachmentObj->Get(context, Caches::GetKey(isolate, keys.stencilLoadOp, "stencilLoadOp")).ToLocal(
 																																													&stencilLoadOp);
 			
 			depthStencilAttachment->stencil_load_op = CanvasOptionalLoadOp{
@@ -472,24 +504,26 @@ void GPUCommandEncoderImpl::BeginRenderPass(const v8::FunctionCallbackInfo<v8::V
 			};
 			
 			if (!stencilLoadOp.IsEmpty() && stencilLoadOp->IsString()) {
-				auto value = ConvertFromV8String(isolate, stencilLoadOp);
-				if (value == "load") {
-					depthStencilAttachment->stencil_load_op = CanvasOptionalLoadOp{
-						CanvasOptionalLoadOpSome,
-						CanvasLoadOpLoad
-					};
-				} else if (value == "clear") {
-					depthStencilAttachment->stencil_load_op = CanvasOptionalLoadOp{
-						CanvasOptionalLoadOpSome,
-						CanvasLoadOpClear
-					};
+				v8::String::Utf8Value utf8(isolate, stencilLoadOp);
+				if (*utf8 != nullptr) {
+					std::string_view value(*utf8, static_cast<size_t>(utf8.length()));
+					if (value == "load") {
+						depthStencilAttachment->stencil_load_op = CanvasOptionalLoadOp{
+							CanvasOptionalLoadOpSome,
+							CanvasLoadOpLoad
+						};
+					} else if (value == "clear") {
+						depthStencilAttachment->stencil_load_op = CanvasOptionalLoadOp{
+							CanvasOptionalLoadOpSome,
+							CanvasLoadOpClear
+						};
+					}
 				}
 			}
 			
 			
 			v8::Local<v8::Value> stencilStoreOp;
-			depthStencilAttachmentObj->Get(context, ConvertToV8String(isolate,
-																																"stencilStoreOp")).ToLocal(
+			depthStencilAttachmentObj->Get(context, Caches::GetKey(isolate, keys.stencilStoreOp, "stencilStoreOp")).ToLocal(
 																																													 &stencilStoreOp);
 			
 			depthStencilAttachment->stencil_store_op = CanvasOptionalStoreOp{
@@ -497,24 +531,26 @@ void GPUCommandEncoderImpl::BeginRenderPass(const v8::FunctionCallbackInfo<v8::V
 			};
 			
 			if (!stencilStoreOp.IsEmpty() && stencilStoreOp->IsString()) {
-				auto value = ConvertFromV8String(isolate, stencilStoreOp);
-				if (value == "store") {
-					depthStencilAttachment->stencil_store_op = CanvasOptionalStoreOp{
-						CanvasOptionalStoreOpSome,
-						CanvasStoreOpStore
-					};
-				} else if (value == "discard") {
-					depthStencilAttachment->stencil_store_op = CanvasOptionalStoreOp{
-						CanvasOptionalStoreOpSome,
-						CanvasStoreOpDiscard
-					};
+				v8::String::Utf8Value utf8(isolate, stencilStoreOp);
+				if (*utf8 != nullptr) {
+					std::string_view value(*utf8, static_cast<size_t>(utf8.length()));
+					if (value == "store") {
+						depthStencilAttachment->stencil_store_op = CanvasOptionalStoreOp{
+							CanvasOptionalStoreOpSome,
+							CanvasStoreOpStore
+						};
+					} else if (value == "discard") {
+						depthStencilAttachment->stencil_store_op = CanvasOptionalStoreOp{
+							CanvasOptionalStoreOpSome,
+							CanvasStoreOpDiscard
+						};
+					}
 				}
 			}
 			
 			
 			v8::Local<v8::Value> stencilReadOnly;
-			depthStencilAttachmentObj->Get(context, ConvertToV8String(isolate,
-																																"stencilReadOnly")).ToLocal(
+			depthStencilAttachmentObj->Get(context, Caches::GetKey(isolate, keys.stencilReadOnly, "stencilReadOnly")).ToLocal(
 																																														&stencilReadOnly);
 			
 			depthStencilAttachment->stencil_read_only = false;
@@ -528,19 +564,21 @@ void GPUCommandEncoderImpl::BeginRenderPass(const v8::FunctionCallbackInfo<v8::V
 		v8::Local<v8::Value> occlusionQuerySetVal;
 		
 		
-		desc->Get(context, ConvertToV8String(isolate, "occlusionQuerySet")).ToLocal(
+		desc->Get(context, Caches::GetKey(isolate, keys.occlusionQuerySet, "occlusionQuerySet")).ToLocal(
 																																								&occlusionQuerySetVal);
 		
 		
 		if (GetNativeType(occlusionQuerySetVal) == NativeType::GPUQuerySet) {
 			auto occlusionQuerySet = GPUQuerySetImpl::GetPointer(
 																													 occlusionQuerySetVal.As<v8::Object>());
-			occlusion_query_set = occlusionQuerySet->GetQuerySet();
+			if (occlusionQuerySet != nullptr) {
+				occlusion_query_set = occlusionQuerySet->GetQuerySet();
+			}
 		}
 		
 		
 		v8::Local<v8::Value> timestampWritesVal;
-		desc->Get(context, ConvertToV8String(isolate, "timestampWrites")).ToLocal(
+		desc->Get(context, Caches::GetKey(isolate, keys.timestampWrites, "timestampWrites")).ToLocal(
 																																							&timestampWritesVal);
 		
 		
@@ -551,7 +589,7 @@ void GPUCommandEncoderImpl::BeginRenderPass(const v8::FunctionCallbackInfo<v8::V
 		if (!timestampWritesVal.IsEmpty() && timestampWritesVal->IsObject()) {
 			auto timestampWrites = timestampWritesVal.As<v8::Object>();
 			v8::Local<v8::Value> querySetVal;
-			timestampWrites->Get(context, ConvertToV8String(isolate, "querySet")).ToLocal(
+			timestampWrites->Get(context, Caches::GetKey(isolate, keys.querySet, "querySet")).ToLocal(
 																																										&querySetVal);
 			
 			
@@ -563,27 +601,29 @@ void GPUCommandEncoderImpl::BeginRenderPass(const v8::FunctionCallbackInfo<v8::V
 			}
 			
 			v8::Local<v8::Value> beginningOfPassWriteIndexVal;
-			
 			v8::Local<v8::Value> endOfPassWriteIndexVal;
 			
-			
 			auto beginningOfPassWriteIndexValSuccess = timestampWrites->Get(context,
-																																			ConvertToV8String(
+																																			Caches::GetKey(
 																																												isolate,
+																																												keys.beginningOfPassWriteIndex,
 																																												"beginningOfPassWriteIndex")).ToLocal(
 																																																															&beginningOfPassWriteIndexVal);
 			
 			auto endOfPassWriteIndexValSuccess = timestampWrites->Get(context,
-																																ConvertToV8String(isolate,
+																																Caches::GetKey(isolate,
+																																									keys.endOfPassWriteIndex,
 																																									"endOfPassWriteIndex")).ToLocal(
 																																																									&endOfPassWriteIndexVal);
 			
 			
-			if (beginningOfPassWriteIndexValSuccess && beginningOfPassWriteIndexVal->IsInt32()) {
+			if (beginningOfPassWriteIndexValSuccess && !beginningOfPassWriteIndexVal.IsEmpty() &&
+					beginningOfPassWriteIndexVal->IsInt32()) {
 				beginningOfPassWriteIndex = beginningOfPassWriteIndexVal.As<v8::Int32>()->Value();
 			}
 			
-			if (endOfPassWriteIndexValSuccess && endOfPassWriteIndexVal->IsInt32()) {
+			if (endOfPassWriteIndexValSuccess && !endOfPassWriteIndexVal.IsEmpty() &&
+					endOfPassWriteIndexVal->IsInt32()) {
 				endOfPassWriteIndex = endOfPassWriteIndexVal.As<v8::Int32>()->Value();
 			}
 			
@@ -591,16 +631,10 @@ void GPUCommandEncoderImpl::BeginRenderPass(const v8::FunctionCallbackInfo<v8::V
 		
 		
 		pass = canvas_native_webgpu_command_encoder_begin_render_pass(
-																																	ptr->GetEncoder(), *label, colorAttachments_.data(), colorAttachments_.size(),
+																																	ptr->GetEncoder(), *label, colorAttachmentsPtr, colorAttachmentsCount,
 																																	depthStencilAttachment, occlusion_query_set,
 																																	querySet, beginningOfPassWriteIndex, endOfPassWriteIndex
 																																	);
-		
-		if (depthStencilAttachment != nullptr) {
-			delete depthStencilAttachment;
-			depthStencilAttachment = nullptr;
-		}
-		
 		
 	}
 	
@@ -1118,10 +1152,11 @@ void GPUCommandEncoderImpl::Finish(const v8::FunctionCallbackInfo<v8::Value> &ar
 	
 	auto descVal = args[0];
 	GPULabel label;
-	if (descVal->IsObject()) {
+	if (!descVal.IsEmpty() && descVal->IsObject()) {
+		auto cache = Caches::Get(isolate);
 		auto desc = descVal.As<v8::Object>();
 		v8::Local<v8::Value> labelVal;
-		desc->Get(context, ConvertToV8String(isolate, "label")).ToLocal(&labelVal);
+		desc->Get(context, Caches::GetKey(isolate, cache->webgpu_keys_.label, "label")).ToLocal(&labelVal);
 		label = GPULabel(isolate, labelVal);
 	}
 	

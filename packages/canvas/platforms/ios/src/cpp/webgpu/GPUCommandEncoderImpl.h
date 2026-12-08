@@ -12,6 +12,10 @@
 
 class GPUCommandEncoderImpl : ObjectWrapperImpl {
 public:
+    static v8::CFunction fast_destroy_;
+
+    static void FastDestroy(v8::Local<v8::Object> receiver_obj);
+
     explicit GPUCommandEncoderImpl(const CanvasGPUCommandEncoder *encoder);
 
     // Deterministic dispose, called from Destroy() at encoder.finish(). See ArcHandle.h.

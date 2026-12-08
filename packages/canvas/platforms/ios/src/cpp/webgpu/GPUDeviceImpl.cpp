@@ -613,6 +613,120 @@ void GPUDeviceImpl::CreateCommandEncoder(const v8::FunctionCallbackInfo<v8::Valu
 
 }
 
+namespace {
+
+struct CanvasConstantsDeleter {
+    void operator()(CanvasConstants *constants) const noexcept {
+        if (constants != nullptr) {
+            canvas_native_webgpu_constants_destroy(constants);
+        }
+    }
+};
+
+using ConstantsPtr = std::unique_ptr<CanvasConstants, CanvasConstantsDeleter>;
+
+ConstantsPtr ParseConstantsMap(v8::Isolate *isolate, v8::Local<v8::Context> context,
+                               const v8::Local<v8::Value> &constantsVal) {
+    if (constantsVal.IsEmpty() || !constantsVal->IsMap()) {
+        return nullptr;
+    }
+    auto constants = constantsVal.As<v8::Map>();
+    auto keyValues = constants->AsArray();
+    auto length = keyValues->Length();
+    if (length == 0) {
+        return nullptr;
+    }
+    ConstantsPtr store(canvas_native_webgpu_constants_create());
+    for (uint32_t i = 0; i + 1 < length; i += 2) {
+        v8::Local<v8::Value> keyVal;
+        v8::Local<v8::Value> valueVal;
+        if (keyValues->Get(context, i).ToLocal(&keyVal) &&
+            keyValues->Get(context, i + 1).ToLocal(&valueVal) &&
+            !keyVal.IsEmpty() && keyVal->IsString() &&
+            !valueVal.IsEmpty() && valueVal->IsNumber()) {
+            auto key = ConvertFromV8String(isolate, keyVal);
+            canvas_native_webgpu_constants_insert(
+                    store.get(),
+                    key.c_str(),
+                    valueVal.As<v8::Number>()->Value()
+            );
+        }
+    }
+    return store;
+}
+
+struct ParsedComputePipelineDescriptor {
+    GPULabel label;
+    CanvasGPUPipelineLayoutOrGPUAutoLayoutMode layout{
+            CanvasGPUPipelineLayoutOrGPUAutoLayoutModeAuto
+    };
+    ConstantsPtr constants;
+    std::string entry_point;
+    bool has_entry_point = false;
+    CanvasProgrammableStage stage{};
+
+    ParsedComputePipelineDescriptor() = default;
+    ParsedComputePipelineDescriptor(const ParsedComputePipelineDescriptor &) = delete;
+    ParsedComputePipelineDescriptor &operator=(const ParsedComputePipelineDescriptor &) = delete;
+};
+
+bool ParseComputePipelineDescriptor(v8::Isolate *isolate, v8::Local<v8::Context> context,
+                                    v8::Local<v8::Object> options,
+                                    ParsedComputePipelineDescriptor &out) {
+    v8::Local<v8::Value> labelVal;
+    options->Get(context, ConvertToV8String(isolate, "label")).ToLocal(&labelVal);
+    out.label = GPULabel(isolate, labelVal);
+
+    v8::Local<v8::Value> layoutVal;
+    if (options->Get(context, ConvertToV8String(isolate, "layout")).ToLocal(&layoutVal) &&
+        !layoutVal.IsEmpty() && layoutVal->IsObject()) {
+        auto layoutImpl = GPUPipelineLayoutImpl::GetPointer(layoutVal.As<v8::Object>());
+        if (layoutImpl != nullptr) {
+            out.layout.tag = CanvasGPUPipelineLayoutOrGPUAutoLayoutModeLayout;
+            out.layout.layout = layoutImpl->GetPipeline();
+        }
+    }
+
+    v8::Local<v8::Value> computeVal;
+    if (!options->Get(context, ConvertToV8String(isolate, "compute")).ToLocal(&computeVal) ||
+        computeVal.IsEmpty() || !computeVal->IsObject()) {
+        return false;
+    }
+
+    auto computeObj = computeVal.As<v8::Object>();
+
+    v8::Local<v8::Value> constantsVal;
+    computeObj->Get(context, ConvertToV8String(isolate, "constants")).ToLocal(&constantsVal);
+    out.constants = ParseConstantsMap(isolate, context, constantsVal);
+
+    v8::Local<v8::Value> entryPoint;
+    if (computeObj->Get(context, ConvertToV8String(isolate, "entryPoint")).ToLocal(&entryPoint) &&
+        !entryPoint.IsEmpty() && entryPoint->IsString()) {
+        out.entry_point = ConvertFromV8String(isolate, entryPoint);
+        out.has_entry_point = true;
+    }
+
+    v8::Local<v8::Value> moduleVal;
+    if (!computeObj->Get(context, ConvertToV8String(isolate, "module")).ToLocal(&moduleVal) ||
+        moduleVal.IsEmpty() || !moduleVal->IsObject()) {
+        return false;
+    }
+
+    auto module = GPUShaderModuleImpl::GetPointer(moduleVal.As<v8::Object>());
+    if (module == nullptr) {
+        return false;
+    }
+
+    out.stage = CanvasProgrammableStage{
+            module->GetShaderModule(),
+            out.has_entry_point ? out.entry_point.c_str() : nullptr,
+            out.constants.get()
+    };
+    return true;
+}
+
+}
+
 void GPUDeviceImpl::CreateComputePipeline(const v8::FunctionCallbackInfo<v8::Value> &args) {
     GPUDeviceImpl *ptr = GetPointer(args.This());
     if (ptr == nullptr) {
@@ -622,112 +736,17 @@ void GPUDeviceImpl::CreateComputePipeline(const v8::FunctionCallbackInfo<v8::Val
     auto context = isolate->GetCurrentContext();
 
     auto optionsVal = args[0];
-
     if (!optionsVal->IsObject()) {
-        // should error at this point
         return;
     }
-    auto options = optionsVal.As<v8::Object>();
 
-    v8::Local<v8::Value> labelVal;
-    options->Get(context, ConvertToV8String(isolate, "label")).ToLocal(&labelVal);
-
-    GPULabel label(isolate, labelVal);
-
-    CanvasGPUPipelineLayoutOrGPUAutoLayoutMode layout{
-            CanvasGPUPipelineLayoutOrGPUAutoLayoutModeAuto
-    };
-
-    v8::Local<v8::Value> layoutVal;
-    options->Get(context, ConvertToV8String(isolate, "layout")).ToLocal(&layoutVal);
-
-    if (!layoutVal.IsEmpty() && layoutVal->IsObject()) {
-        auto layoutImpl = GPUPipelineLayoutImpl::GetPointer(layoutVal.As<v8::Object>());
-        if (layoutImpl != nullptr) {
-            layout.tag = CanvasGPUPipelineLayoutOrGPUAutoLayoutModeLayout;
-            layout.layout = layoutImpl->GetPipeline();
-        }
-    }
-
-
-    v8::Local<v8::Value> computeVal;
-    options->Get(context, ConvertToV8String(isolate, "compute")).ToLocal(&computeVal);
-
-    if (!computeVal.IsEmpty() && computeVal->IsObject()) {
-
-        auto computeObj = computeVal.As<v8::Object>();
-
-        v8::Local<v8::Value> constantsVal;
-        computeObj->Get(context, ConvertToV8String(isolate, "constants")).ToLocal(
-                &constantsVal);
-
-        CanvasConstants *store = nullptr;
-
-        if (!constantsVal.IsEmpty() && constantsVal->IsMap()) {
-            auto constants = constantsVal.As<v8::Map>();
-            auto keyValues = constants->AsArray();
-            auto length = keyValues->Length();
-            if (length > 0) {
-                store = canvas_native_webgpu_constants_create();
-                for (int i = 0; i < length; i += 2) {
-                    auto k = i;
-                    auto v = k + 1;
-
-                    v8::Local<v8::Value> keyVal;
-                    keyValues->Get(context, k).ToLocal(&keyVal);
-                    v8::Local<v8::Value> valueVal;
-                    keyValues->Get(context, v).ToLocal(&valueVal);
-
-
-                    if (!keyVal.IsEmpty() && keyVal->IsString() && !valueVal.IsEmpty() &&
-                        valueVal->IsNumber()) {
-                        auto val = ConvertFromV8String(isolate, keyVal);
-                        canvas_native_webgpu_constants_insert(
-                                store,
-                                val.c_str(),
-                                valueVal.As<v8::Number>()->Value()
-                        );
-                    }
-
-                }
-            }
-        }
-
-
-        v8::Local<v8::Value> entryPoint;
-        computeObj->Get(context, ConvertToV8String(isolate, "entryPoint")).ToLocal(
-                &entryPoint);
-
-        char *entry_point = nullptr;
-
-        if (!entryPoint.IsEmpty() && entryPoint->IsString()) {
-            auto ep = v8::String::Utf8Value(isolate, entryPoint);
-            entry_point = (char *) malloc(ep.length() + 1);
-            std::strcpy(entry_point, *ep);
-        }
-
-        v8::Local<v8::Value> moduleVal;
-        computeObj->Get(context, ConvertToV8String(isolate, "module")).ToLocal(&moduleVal);
-
-        auto module = GPUShaderModuleImpl::GetPointer(moduleVal.As<v8::Object>());
-
-        CanvasProgrammableStage stage{
-                module->GetShaderModule(),
-                entry_point,
-                store
-        };
-
-        auto pipeline = canvas_native_webgpu_device_create_compute_pipeline(ptr->GetGPUDevice(),
-                                                                            *label, layout,
-                                                                            &stage);
-
-        if (entry_point != nullptr) {
-            free(entry_point);
-        }
-
-        if (store != nullptr) {
-            canvas_native_webgpu_constants_destroy(store);
-        }
+    ParsedComputePipelineDescriptor parsed;
+    if (ParseComputePipelineDescriptor(isolate, context, optionsVal.As<v8::Object>(), parsed)) {
+        auto pipeline = canvas_native_webgpu_device_create_compute_pipeline(
+                ptr->GetGPUDevice(),
+                *parsed.label,
+                parsed.layout,
+                &parsed.stage);
 
         if (pipeline != nullptr) {
             auto ret = GPUComputePipelineImpl::NewInstance(isolate,
@@ -735,33 +754,17 @@ void GPUDeviceImpl::CreateComputePipeline(const v8::FunctionCallbackInfo<v8::Val
             args.GetReturnValue().Set(ret);
             return;
         }
-
-
     }
 
     args.GetReturnValue().SetUndefined();
 }
 
 struct ComputePipeLineAsyncData {
-    char *label;
-    CanvasConstants *constants;
     enum CanvasGPUErrorType type;
     char *errorMessage;
     const CanvasGPUComputePipeline *pipeline;
 
     ~ComputePipeLineAsyncData() {
-        if (label != nullptr) {
-            free(label);
-            label = nullptr;
-            canvas_native_webgpu_constants_destroy(constants);
-            constants = nullptr;
-        }
-
-        if (constants != nullptr) {
-            canvas_native_webgpu_constants_destroy(constants);
-            constants = nullptr;
-        }
-
         if (errorMessage != nullptr) {
             canvas_native_string_destroy(errorMessage);
             errorMessage = nullptr;
@@ -780,244 +783,153 @@ void GPUDeviceImpl::CreateComputePipelineAsync(const v8::FunctionCallbackInfo<v8
     auto optionsVal = args[0];
     auto callback = args[1];
 
-    if (!optionsVal->IsObject()) {
-        // should error at this point
+    if (!optionsVal->IsObject() || callback.IsEmpty() || !callback->IsFunction()) {
         return;
     }
-    auto options = optionsVal.As<v8::Object>();
 
-    v8::Local<v8::Value> labelVal;
-    options->Get(context, ConvertToV8String(isolate, "label")).ToLocal(&labelVal);
-
-    auto label = GPULabel(isolate, labelVal);
-
-    CanvasGPUPipelineLayoutOrGPUAutoLayoutMode layout{
-            CanvasGPUPipelineLayoutOrGPUAutoLayoutModeAuto
-    };
-
-    v8::Local<v8::Value> layoutVal;
-
-    if (options->Get(context, ConvertToV8String(isolate, "layout")).ToLocal(&layoutVal) &&
-        layoutVal->IsObject()) {
-        auto layoutImpl = GPUPipelineLayoutImpl::GetPointer(layoutVal.As<v8::Object>());
-        if (layoutImpl != nullptr) {
-            layout.tag = CanvasGPUPipelineLayoutOrGPUAutoLayoutModeLayout;
-            layout.layout = layoutImpl->GetPipeline();
-        }
+    ParsedComputePipelineDescriptor parsed;
+    if (!ParseComputePipelineDescriptor(isolate, context, optionsVal.As<v8::Object>(), parsed)) {
+        args.GetReturnValue().SetUndefined();
+        return;
     }
 
+    auto async_callback = new AsyncCallback(isolate, callback.As<v8::Function>(),
+                                            [](bool success, void *data) {
+                                                if (data != nullptr) {
 
-    v8::Local<v8::Value> computeVal;
-    options->Get(context, ConvertToV8String(isolate, "compute")).ToLocal(&computeVal);
+                                                    auto async_data = static_cast<AsyncCallback *>(data);
+                                                    auto func = async_data->inner_.get();
+                                                    if (func != nullptr &&
+                                                        func->isolate_ != nullptr) {
+                                                        v8::Isolate *isolate = func->isolate_;
+                                                        v8::Locker locker(isolate);
+                                                        v8::Isolate::Scope isolate_scope(
+                                                                isolate);
+                                                        v8::HandleScope handle_scope(isolate);
+                                                        v8::Local<v8::Function> callback = func->callback_.Get(
+                                                                isolate);
+                                                        v8::Local<v8::Context> context = callback->GetCreationContextChecked();
+                                                        v8::Context::Scope context_scope(
+                                                                context);
 
-    if (!computeVal.IsEmpty() && computeVal->IsObject()) {
-
-        auto computeObj = computeVal.As<v8::Object>();
-
-        v8::Local<v8::Value> constantsVal;
-        computeObj->Get(context, ConvertToV8String(isolate, "constants")).ToLocal(
-                &constantsVal);
-
-        CanvasConstants *store = nullptr;
-
-        if (!constantsVal.IsEmpty() && constantsVal->IsMap()) {
-            auto constants = constantsVal.As<v8::Map>();
-            auto keyValues = constants->AsArray();
-            auto length = keyValues->Length();
-            if (length > 0) {
-                store = canvas_native_webgpu_constants_create();
-                for (int i = 0; i < length; i += 2) {
-                    auto k = i;
-                    auto v = k + 1;
-
-                    v8::Local<v8::Value> keyVal;
-                    keyValues->Get(context, k).ToLocal(&keyVal);
-                    v8::Local<v8::Value> valueVal;
-                    keyValues->Get(context, v).ToLocal(&valueVal);
-
-
-                    if (!keyVal.IsEmpty() && keyVal->IsString() && !valueVal.IsEmpty() &&
-                        valueVal->IsNumber()) {
-                        auto val = ConvertFromV8String(isolate, keyVal);
-                        canvas_native_webgpu_constants_insert(
-                                store,
-                                val.c_str(),
-                                valueVal.As<v8::Number>()->Value()
-                        );
-                    }
-
-                }
-            }
-        }
-
-
-        v8::Local<v8::Value> entryPoint;
-        computeObj->Get(context, ConvertToV8String(isolate, "entryPoint")).ToLocal(
-                &entryPoint);
-
-        char *entry_point = nullptr;
-
-        if (!entryPoint.IsEmpty() && entryPoint->IsString()) {
-            auto ep = v8::String::Utf8Value(isolate, entryPoint);
-            entry_point = (char *) malloc(ep.length() + 1);
-            std::strcpy(entry_point, *ep);
-        }
-
-        v8::Local<v8::Value> moduleVal;
-        computeObj->Get(context, ConvertToV8String(isolate, "module")).ToLocal(&moduleVal);
-
-        auto module = GPUShaderModuleImpl::GetPointer(moduleVal.As<v8::Object>());
-
-        CanvasProgrammableStage stage{
-                module->GetShaderModule(),
-                entry_point,
-                store
-        };
-
-
-        auto async_callback = new AsyncCallback(isolate, callback.As<v8::Function>(),
-                                                [](bool success, void *data) {
-                                                    if (data != nullptr) {
-
-                                                        auto async_data = static_cast<AsyncCallback *>(data);
-                                                        auto func = async_data->inner_.get();
-                                                        if (func != nullptr &&
-                                                            func->isolate_ != nullptr) {
-                                                            v8::Isolate *isolate = func->isolate_;
-                                                            v8::Locker locker(isolate);
-                                                            v8::Isolate::Scope isolate_scope(
-                                                                    isolate);
-                                                            v8::HandleScope handle_scope(isolate);
-                                                            v8::Local<v8::Function> callback = func->callback_.Get(
-                                                                    isolate);
-                                                            v8::Local<v8::Context> context = callback->GetCreationContextChecked();
-                                                            v8::Context::Scope context_scope(
-                                                                    context);
-
-                                                            ComputePipeLineAsyncData *pipelineData = nullptr;
-                                                            if (func->data != nullptr) {
-                                                                pipelineData = static_cast<ComputePipeLineAsyncData *>(func->data);
-                                                            }
-
-                                                            if (pipelineData == nullptr) {
-                                                                // Should never happen
-
-                                                                auto error = v8::Object::New(
-                                                                        isolate);
-                                                                error->Set(context,
-                                                                           ConvertToV8String(
-                                                                                   isolate,
-                                                                                   "error"),
-                                                                           v8::Exception::Error(
-                                                                                   ConvertToV8String(
-                                                                                           isolate,
-                                                                                           "Internal Error")));
-                                                                error->Set(context,
-                                                                           ConvertToV8String(
-                                                                                   isolate,
-                                                                                   "type"),
-                                                                           v8::Uint32::NewFromUnsigned(
-                                                                                   isolate,
-                                                                                   (uint32_t) CanvasGPUErrorType::CanvasGPUErrorTypeInternal));
-
-
-                                                                v8::Local<v8::Value> args[1] = {
-                                                                        error};
-
-                                                                callback->Call(context,
-                                                                               context->Global(),
-                                                                               1,
-                                                                               args);  // ignore JS return value
-                                                                delete static_cast<AsyncCallback *>(data);
-
-                                                                return;
-                                                            }
-
-                                                            if (pipelineData->type !=
-                                                                CanvasGPUErrorType::CanvasGPUErrorTypeNone) {
-
-                                                                auto error = v8::Object::New(
-                                                                        isolate);
-                                                                error->Set(context,
-                                                                           ConvertToV8String(
-                                                                                   isolate,
-                                                                                   "error"),
-                                                                           v8::Exception::Error(
-                                                                                   ConvertToV8String(
-                                                                                           isolate,
-                                                                                           pipelineData->errorMessage)));
-
-                                                                error->Set(context,
-                                                                           ConvertToV8String(
-                                                                                   isolate,
-                                                                                   "type"),
-                                                                           v8::Uint32::NewFromUnsigned(
-                                                                                   isolate,
-                                                                                   (uint32_t) pipelineData->type));
-
-                                                                v8::Local<v8::Value> args[1] = {
-                                                                        error};
-
-                                                                callback->Call(context,
-                                                                               context->Global(),
-                                                                               1,
-                                                                               args);  // ignore JS return value
-                                                            } else {
-
-                                                                auto ret = GPUComputePipelineImpl::NewInstance(
-                                                                        isolate,
-                                                                        new GPUComputePipelineImpl(
-                                                                                pipelineData->pipeline));
-
-                                                                v8::Local<v8::Value> args[2] = {
-                                                                        v8::Null(isolate), ret};
-
-
-                                                                callback->Call(context,
-                                                                               context->Global(),
-                                                                               2,
-                                                                               args);  // ignore JS return value
-                                                            }
-
-                                                            if (pipelineData != nullptr) {
-                                                                delete pipelineData;
-                                                                pipelineData = nullptr;
-                                                            }
-
-                                                            delete static_cast<AsyncCallback *>(data);
+                                                        ComputePipeLineAsyncData *pipelineData = nullptr;
+                                                        if (func->data != nullptr) {
+                                                            pipelineData = static_cast<ComputePipeLineAsyncData *>(func->data);
                                                         }
+
+                                                        if (pipelineData == nullptr) {
+                                                            auto error = v8::Object::New(
+                                                                    isolate);
+                                                            error->Set(context,
+                                                                       ConvertToV8String(
+                                                                               isolate,
+                                                                               "error"),
+                                                                       v8::Exception::Error(
+                                                                               ConvertToV8String(
+                                                                                       isolate,
+                                                                                       "Internal Error")));
+                                                            error->Set(context,
+                                                                       ConvertToV8String(
+                                                                               isolate,
+                                                                               "type"),
+                                                                       v8::Uint32::NewFromUnsigned(
+                                                                               isolate,
+                                                                               (uint32_t) CanvasGPUErrorType::CanvasGPUErrorTypeInternal));
+
+
+                                                            v8::Local<v8::Value> args[1] = {
+                                                                    error};
+
+                                                            callback->Call(context,
+                                                                           context->Global(),
+                                                                           1,
+                                                                           args);
+                                                            delete static_cast<AsyncCallback *>(data);
+
+                                                            return;
+                                                        }
+
+                                                        if (pipelineData->type !=
+                                                            CanvasGPUErrorType::CanvasGPUErrorTypeNone) {
+
+                                                            auto error = v8::Object::New(
+                                                                    isolate);
+                                                            error->Set(context,
+                                                                       ConvertToV8String(
+                                                                               isolate,
+                                                                               "error"),
+                                                                       v8::Exception::Error(
+                                                                               ConvertToV8String(
+                                                                                       isolate,
+                                                                                       pipelineData->errorMessage)));
+
+                                                            error->Set(context,
+                                                                       ConvertToV8String(
+                                                                               isolate,
+                                                                               "type"),
+                                                                       v8::Uint32::NewFromUnsigned(
+                                                                               isolate,
+                                                                               (uint32_t) pipelineData->type));
+
+                                                            v8::Local<v8::Value> args[1] = {
+                                                                    error};
+
+                                                            callback->Call(context,
+                                                                           context->Global(),
+                                                                           1,
+                                                                           args);
+                                                        } else {
+
+                                                            auto ret = GPUComputePipelineImpl::NewInstance(
+                                                                    isolate,
+                                                                    new GPUComputePipelineImpl(
+                                                                            pipelineData->pipeline));
+
+                                                            v8::Local<v8::Value> args[2] = {
+                                                                    v8::Null(isolate), ret};
+
+
+                                                            callback->Call(context,
+                                                                           context->Global(),
+                                                                           2,
+                                                                           args);
+                                                        }
+
+                                                        if (pipelineData != nullptr) {
+                                                            delete pipelineData;
+                                                            pipelineData = nullptr;
+                                                        }
+
+                                                        delete static_cast<AsyncCallback *>(data);
                                                     }
-                                                });
-        async_callback->inner_->data = new ComputePipeLineAsyncData{
-                entry_point,
-                store,
-                CanvasGPUErrorType::CanvasGPUErrorTypeNone,
-                nullptr,
-                nullptr
-        };
-        async_callback->prepare();
-        canvas_native_webgpu_device_create_compute_pipeline_async(ptr->GetGPUDevice(),
-                                                                  *label, layout, &stage,
-                                                                  [](const struct CanvasGPUComputePipeline *pipeline,
-                                                                     enum CanvasGPUErrorType type,
-                                                                     char *message,
-                                                                     void *data) {
-                                                                      if (data != nullptr) {
-                                                                          auto async_data = static_cast<AsyncCallback *>(data);
-                                                                          auto inner = async_data->inner_.get();
-                                                                          if (inner != nullptr) {
-                                                                              auto pipeline_data = static_cast<ComputePipeLineAsyncData *>(inner->data);
-                                                                              pipeline_data->errorMessage = message;
-                                                                              pipeline_data->type = type;
-                                                                              pipeline_data->pipeline = pipeline;
-                                                                              async_data->execute(
-                                                                                      true);
-                                                                          }
+                                                }
+                                            });
+    async_callback->inner_->data = new ComputePipeLineAsyncData{
+            CanvasGPUErrorType::CanvasGPUErrorTypeNone,
+            nullptr,
+            nullptr
+    };
+    async_callback->prepare();
+    canvas_native_webgpu_device_create_compute_pipeline_async(ptr->GetGPUDevice(),
+                                                              *parsed.label, parsed.layout,
+                                                              &parsed.stage,
+                                                              [](const struct CanvasGPUComputePipeline *pipeline,
+                                                                 enum CanvasGPUErrorType type,
+                                                                 char *message,
+                                                                 void *data) {
+                                                                  if (data != nullptr) {
+                                                                      auto async_data = static_cast<AsyncCallback *>(data);
+                                                                      auto inner = async_data->inner_.get();
+                                                                      if (inner != nullptr) {
+                                                                          auto pipeline_data = static_cast<ComputePipeLineAsyncData *>(inner->data);
+                                                                          pipeline_data->errorMessage = message;
+                                                                          pipeline_data->type = type;
+                                                                          pipeline_data->pipeline = pipeline;
+                                                                          async_data->execute(
+                                                                                  true);
                                                                       }
-                                                                  }, async_callback);
-
-
-    }
+                                                                  }
+                                                              }, async_callback);
 
     args.GetReturnValue().SetUndefined();
 }
@@ -1237,65 +1149,595 @@ void GPUDeviceImpl::CreateRenderBundleEncoder(const v8::FunctionCallbackInfo<v8:
 }
 
 struct RenderPipeLineAsyncData {
-    char *label;
-    char *vertex_entry_point;
-    char *fragment_entry_point;
-    CanvasConstants *constants;
     enum CanvasGPUErrorType type;
     char *errorMessage;
     const CanvasGPURenderPipeline *pipeline;
-    CanvasPrimitiveState *primitive;
-    CanvasMultisampleState *multisample;
-    CanvasDepthStencilState *depth_stencil;
-    CanvasConstants *vertex_constants;
 
     ~RenderPipeLineAsyncData() {
-        if (label != nullptr) {
-            free(label);
-            label = nullptr;
-        }
-
-        if (constants != nullptr) {
-            canvas_native_webgpu_constants_destroy(constants);
-            constants = nullptr;
-        }
-
         if (errorMessage != nullptr) {
             canvas_native_string_destroy(errorMessage);
             errorMessage = nullptr;
         }
-
-        if (primitive != nullptr) {
-            delete primitive;
-            primitive = nullptr;
-        }
-
-        if (multisample != nullptr) {
-            delete multisample;
-            multisample = nullptr;
-        }
-
-        if (vertex_entry_point != nullptr) {
-            free(vertex_entry_point);
-            vertex_entry_point = nullptr;
-        }
-
-        if (fragment_entry_point != nullptr) {
-            free(fragment_entry_point);
-            fragment_entry_point = nullptr;
-        }
-
-        if (depth_stencil != nullptr) {
-            delete depth_stencil;
-            depth_stencil = nullptr;
-        }
-
-        if (vertex_constants != nullptr) {
-            canvas_native_webgpu_constants_destroy(vertex_constants);
-            vertex_constants = nullptr;
-        }
     }
 };
+
+namespace {
+
+struct ParsedRenderPipelineDescriptor {
+    GPULabel label;
+    CanvasDepthStencilState depth_stencil{};
+    CanvasFragmentState fragment{};
+    std::vector<CanvasColorTargetState> targets;
+    ConstantsPtr fragment_constants;
+    std::string fragment_entry_point;
+    bool has_fragment_entry_point = false;
+    CanvasMultisampleState multisample{};
+    CanvasPrimitiveState primitive{};
+    CanvasVertexState vertex{};
+    ConstantsPtr vertex_constants;
+    std::vector<CanvasVertexBufferLayout> buffer_layouts;
+    std::vector<std::vector<CanvasVertexAttribute>> attributes;
+    std::string vertex_entry_point;
+    bool has_vertex_entry_point = false;
+    CanvasCreateRenderPipelineDescriptor descriptor{};
+
+    ParsedRenderPipelineDescriptor() = default;
+    ParsedRenderPipelineDescriptor(const ParsedRenderPipelineDescriptor &) = delete;
+    ParsedRenderPipelineDescriptor &operator=(const ParsedRenderPipelineDescriptor &) = delete;
+};
+
+void ParseStencilFace(v8::Isolate *isolate, v8::Local<v8::Context> context,
+                      v8::Local<v8::Object> faceObj, CanvasStencilFaceState &face) {
+    v8::Local<v8::Value> compareVal;
+    faceObj->Get(context, ConvertToV8String(isolate, "compare")).ToLocal(&compareVal);
+    face.compare = ParseCompareFunction(isolate, compareVal, face.compare);
+
+    v8::Local<v8::Value> depthFailOpVal;
+    faceObj->Get(context, ConvertToV8String(isolate, "depthFailOp")).ToLocal(&depthFailOpVal);
+    face.depth_fail_op = ParseStencilOperation(isolate, depthFailOpVal, face.depth_fail_op);
+
+    v8::Local<v8::Value> failOpVal;
+    faceObj->Get(context, ConvertToV8String(isolate, "failOp")).ToLocal(&failOpVal);
+    face.fail_op = ParseStencilOperation(isolate, failOpVal, face.fail_op);
+
+    v8::Local<v8::Value> passOpVal;
+    faceObj->Get(context, ConvertToV8String(isolate, "passOp")).ToLocal(&passOpVal);
+    face.pass_op = ParseStencilOperation(isolate, passOpVal, face.pass_op);
+}
+
+CanvasBlendComponent ParseBlendComponent(v8::Isolate *isolate, v8::Local<v8::Context> context,
+                                         v8::Local<v8::Object> compObj) {
+    v8::Local<v8::Value> srcFactorVal;
+    compObj->Get(context, ConvertToV8String(isolate, "srcFactor")).ToLocal(&srcFactorVal);
+    auto srcFactor = ParseBlendFactor(isolate, srcFactorVal, CanvasBlendFactorZero);
+
+    v8::Local<v8::Value> dstFactorVal;
+    compObj->Get(context, ConvertToV8String(isolate, "dstFactor")).ToLocal(&dstFactorVal);
+    auto dstFactor = ParseBlendFactor(isolate, dstFactorVal, CanvasBlendFactorZero);
+
+    v8::Local<v8::Value> operationVal;
+    compObj->Get(context, ConvertToV8String(isolate, "operation")).ToLocal(&operationVal);
+    auto operation = ParseBlendOperation(isolate, operationVal, CanvasBlendOperationAdd);
+
+    return CanvasBlendComponent{srcFactor, dstFactor, operation};
+}
+
+bool ParseRenderPipelineDescriptor(v8::Isolate *isolate, v8::Local<v8::Context> context,
+                                   v8::Local<v8::Object> options,
+                                   ParsedRenderPipelineDescriptor &out) {
+    out.descriptor.label = nullptr;
+
+    v8::Local<v8::Value> stencilValue;
+    if (options->Get(context, ConvertToV8String(isolate, "depthStencil")).ToLocal(&stencilValue) &&
+        !stencilValue.IsEmpty() && stencilValue->IsObject()) {
+        auto stencilObj = stencilValue.As<v8::Object>();
+        auto &stencil = out.depth_stencil;
+        stencil.depth_bias = 0;
+        stencil.depth_bias_clamp = 0;
+        stencil.depth_bias_slope_scale = 0;
+        stencil.stencil_read_mask = 0xFFFFFFFF;
+        stencil.stencil_write_mask = 0xFFFFFFFF;
+        stencil.stencil_front = CanvasStencilFaceState{
+                CanvasCompareFunctionAlways,
+                CanvasStencilOperationKeep,
+                CanvasStencilOperationKeep,
+                CanvasStencilOperationKeep
+        };
+        stencil.stencil_back = CanvasStencilFaceState{
+                CanvasCompareFunctionAlways,
+                CanvasStencilOperationKeep,
+                CanvasStencilOperationKeep,
+                CanvasStencilOperationKeep
+        };
+
+        v8::Local<v8::Value> formatValue;
+        stencilObj->Get(context, ConvertToV8String(isolate, "format")).ToLocal(&formatValue);
+        if (!formatValue.IsEmpty() && formatValue->IsString()) {
+            auto val = ConvertFromV8String(isolate, formatValue);
+            auto format = canvas_native_webgpu_enum_string_to_gpu_texture(val.c_str());
+            if (format.tag == CanvasOptionalGPUTextureFormatSome) {
+                stencil.format = format.some;
+            }
+        }
+
+        v8::Local<v8::Value> depthBiasVal;
+        if (stencilObj->Get(context, ConvertToV8String(isolate, "depthBias")).ToLocal(&depthBiasVal) &&
+            !depthBiasVal.IsEmpty() && depthBiasVal->IsInt32()) {
+            stencil.depth_bias = depthBiasVal->Int32Value(context).FromJust();
+        }
+
+        v8::Local<v8::Value> depthBiasClampVal;
+        if (stencilObj->Get(context, ConvertToV8String(isolate, "depthBiasClamp")).ToLocal(&depthBiasClampVal) &&
+            !depthBiasClampVal.IsEmpty() && depthBiasClampVal->IsNumber()) {
+            stencil.depth_bias_clamp = static_cast<float>(depthBiasClampVal->NumberValue(context).FromJust());
+        }
+
+        v8::Local<v8::Value> depthBiasSlopeScaleVal;
+        if (stencilObj->Get(context, ConvertToV8String(isolate, "depthBiasSlopeScale")).ToLocal(&depthBiasSlopeScaleVal) &&
+            !depthBiasSlopeScaleVal.IsEmpty() && depthBiasSlopeScaleVal->IsNumber()) {
+            stencil.depth_bias_slope_scale = static_cast<float>(depthBiasSlopeScaleVal->NumberValue(context).FromJust());
+        }
+
+        v8::Local<v8::Value> depthCompareVal;
+        stencilObj->Get(context, ConvertToV8String(isolate, "depthCompare")).ToLocal(&depthCompareVal);
+        auto depthCompareStr = ConvertFromV8String(isolate, depthCompareVal);
+        CanvasOptionalCompareFunction depthCompare{CanvasOptionalCompareFunctionNone};
+        if (depthCompareStr == "never") {
+            depthCompare = {CanvasOptionalCompareFunctionSome, CanvasCompareFunctionNever};
+        } else if (depthCompareStr == "less") {
+            depthCompare = {CanvasOptionalCompareFunctionSome, CanvasCompareFunctionLess};
+        } else if (depthCompareStr == "equal") {
+            depthCompare = {CanvasOptionalCompareFunctionSome, CanvasCompareFunctionEqual};
+        } else if (depthCompareStr == "less-equal") {
+            depthCompare = {CanvasOptionalCompareFunctionSome, CanvasCompareFunctionLessEqual};
+        } else if (depthCompareStr == "greater") {
+            depthCompare = {CanvasOptionalCompareFunctionSome, CanvasCompareFunctionGreater};
+        } else if (depthCompareStr == "not-equal") {
+            depthCompare = {CanvasOptionalCompareFunctionSome, CanvasCompareFunctionNotEqual};
+        } else if (depthCompareStr == "greater-equal") {
+            depthCompare = {CanvasOptionalCompareFunctionSome, CanvasCompareFunctionGreaterEqual};
+        } else if (depthCompareStr == "always") {
+            depthCompare = {CanvasOptionalCompareFunctionSome, CanvasCompareFunctionAlways};
+        }
+        stencil.depth_compare = depthCompare;
+
+        v8::Local<v8::Value> depthWriteValue;
+        CanvasOptionalBool depthWriteEnabled{CanvasOptionalBoolNone};
+        if (stencilObj->Get(context, ConvertToV8String(isolate, "depthWriteEnabled")).ToLocal(&depthWriteValue) &&
+            !depthWriteValue.IsEmpty() && !depthWriteValue->IsUndefined()) {
+            depthWriteEnabled.tag = CanvasOptionalBoolSome;
+            depthWriteEnabled.some = depthWriteValue->BooleanValue(isolate);
+        }
+        stencil.depth_write_enabled = depthWriteEnabled;
+
+        v8::Local<v8::Value> stencilBackVal;
+        if (stencilObj->Get(context, ConvertToV8String(isolate, "stencilBack")).ToLocal(&stencilBackVal) &&
+            !stencilBackVal.IsEmpty() && stencilBackVal->IsObject()) {
+            ParseStencilFace(isolate, context, stencilBackVal.As<v8::Object>(), stencil.stencil_back);
+        }
+
+        v8::Local<v8::Value> stencilFrontVal;
+        if (stencilObj->Get(context, ConvertToV8String(isolate, "stencilFront")).ToLocal(&stencilFrontVal) &&
+            !stencilFrontVal.IsEmpty() && stencilFrontVal->IsObject()) {
+            ParseStencilFace(isolate, context, stencilFrontVal.As<v8::Object>(), stencil.stencil_front);
+        }
+
+        v8::Local<v8::Value> stencilReadMaskVal;
+        if (stencilObj->Get(context, ConvertToV8String(isolate, "stencilReadMask")).ToLocal(&stencilReadMaskVal) &&
+            !stencilReadMaskVal.IsEmpty() && stencilReadMaskVal->IsUint32()) {
+            stencil.stencil_read_mask = stencilReadMaskVal->Uint32Value(context).FromJust();
+        }
+
+        v8::Local<v8::Value> stencilWriteMaskVal;
+        if (stencilObj->Get(context, ConvertToV8String(isolate, "stencilWriteMask")).ToLocal(&stencilWriteMaskVal) &&
+            !stencilWriteMaskVal.IsEmpty() && stencilWriteMaskVal->IsUint32()) {
+            stencil.stencil_write_mask = stencilWriteMaskVal->Uint32Value(context).FromJust();
+        }
+
+        out.descriptor.depth_stencil = &out.depth_stencil;
+    }
+
+    v8::Local<v8::Value> fragmentValue;
+    if (options->Get(context, ConvertToV8String(isolate, "fragment")).ToLocal(&fragmentValue) &&
+        !fragmentValue.IsEmpty() && fragmentValue->IsObject()) {
+        auto fragmentValueObj = fragmentValue.As<v8::Object>();
+        auto &fragment = out.fragment;
+        fragment.entry_point = nullptr;
+
+        v8::Local<v8::Value> targetsVal;
+        if (fragmentValueObj->Get(context, ConvertToV8String(isolate, "targets")).ToLocal(&targetsVal) &&
+            !targetsVal.IsEmpty() && targetsVal->IsArray()) {
+            auto targetsArray = targetsVal.As<v8::Array>();
+            auto len = targetsArray->Length();
+            out.targets.reserve(len);
+
+            for (uint32_t i = 0; i < len; i++) {
+                v8::Local<v8::Value> stateVal;
+                if (!targetsArray->Get(context, i).ToLocal(&stateVal) ||
+                    stateVal.IsEmpty() || !stateVal->IsObject()) {
+                    return false;
+                }
+                auto state = stateVal.As<v8::Object>();
+
+                v8::Local<v8::Value> formatVal;
+                state->Get(context, ConvertToV8String(isolate, "format")).ToLocal(&formatVal);
+                auto formatStr = ConvertFromV8String(isolate, formatVal);
+                auto formatResult = canvas_native_webgpu_enum_string_to_gpu_texture(formatStr.c_str());
+
+                if (formatResult.tag == CanvasOptionalGPUTextureFormatNone) {
+                    return false;
+                }
+
+                CanvasGPUTextureFormat format{formatResult.some.tag};
+
+                uint32_t writeMask = 0xF;
+                v8::Local<v8::Value> writeMaskVal;
+                if (state->Get(context, ConvertToV8String(isolate, "writeMask")).ToLocal(&writeMaskVal) &&
+                    !writeMaskVal.IsEmpty() && writeMaskVal->IsUint32()) {
+                    writeMask = writeMaskVal->Uint32Value(context).FromJust();
+                }
+
+                CanvasOptionalBlendState blend{CanvasOptionalBlendStateNone};
+                v8::Local<v8::Value> blendVal;
+                if (state->Get(context, ConvertToV8String(isolate, "blend")).ToLocal(&blendVal) &&
+                    !blendVal.IsEmpty() && blendVal->IsObject()) {
+                    auto blendObj = blendVal.As<v8::Object>();
+                    CanvasBlendComponent alpha_val{CanvasBlendFactorZero, CanvasBlendFactorZero, CanvasBlendOperationAdd};
+                    CanvasBlendComponent color_val{CanvasBlendFactorZero, CanvasBlendFactorZero, CanvasBlendOperationAdd};
+
+                    v8::Local<v8::Value> alphaVal;
+                    if (blendObj->Get(context, ConvertToV8String(isolate, "alpha")).ToLocal(&alphaVal) &&
+                        !alphaVal.IsEmpty() && alphaVal->IsObject()) {
+                        alpha_val = ParseBlendComponent(isolate, context, alphaVal.As<v8::Object>());
+                    }
+
+                    v8::Local<v8::Value> colorVal;
+                    if (blendObj->Get(context, ConvertToV8String(isolate, "color")).ToLocal(&colorVal) &&
+                        !colorVal.IsEmpty() && colorVal->IsObject()) {
+                        color_val = ParseBlendComponent(isolate, context, colorVal.As<v8::Object>());
+                    }
+
+                    blend = CanvasOptionalBlendState{
+                            CanvasOptionalBlendStateSome,
+                            CanvasBlendState{color_val, alpha_val}
+                    };
+                }
+
+                out.targets.push_back(CanvasColorTargetState{format, blend, writeMask});
+            }
+
+            if (!out.targets.empty()) {
+                fragment.targets = out.targets.data();
+                fragment.targets_size = out.targets.size();
+            }
+        }
+
+        v8::Local<v8::Value> constantsVal;
+        fragmentValueObj->Get(context, ConvertToV8String(isolate, "constants")).ToLocal(&constantsVal);
+        out.fragment_constants = ParseConstantsMap(isolate, context, constantsVal);
+        fragment.constants = out.fragment_constants.get();
+
+        v8::Local<v8::Value> entryPoint;
+        if (fragmentValueObj->Get(context, ConvertToV8String(isolate, "entryPoint")).ToLocal(&entryPoint) &&
+            !entryPoint.IsEmpty() && entryPoint->IsString()) {
+            out.fragment_entry_point = ConvertFromV8String(isolate, entryPoint);
+            out.has_fragment_entry_point = true;
+            fragment.entry_point = out.fragment_entry_point.c_str();
+        }
+
+        v8::Local<v8::Value> moduleVal;
+        if (!fragmentValueObj->Get(context, ConvertToV8String(isolate, "module")).ToLocal(&moduleVal) ||
+            moduleVal.IsEmpty() || !moduleVal->IsObject()) {
+            return false;
+        }
+        auto module = GPUShaderModuleImpl::GetPointer(moduleVal.As<v8::Object>());
+        if (module == nullptr) {
+            return false;
+        }
+        fragment.module = module->GetShaderModule();
+        out.descriptor.fragment = &out.fragment;
+    }
+
+    v8::Local<v8::Value> labelVal;
+    options->Get(context, ConvertToV8String(isolate, "label")).ToLocal(&labelVal);
+    out.label = GPULabel(isolate, labelVal);
+    out.descriptor.label = *out.label;
+
+    v8::Local<v8::Value> layoutVal;
+    options->Get(context, ConvertToV8String(isolate, "layout")).ToLocal(&layoutVal);
+    CanvasGPUPipelineLayoutOrGPUAutoLayoutMode layout{CanvasGPUPipelineLayoutOrGPUAutoLayoutModeAuto};
+    if (!layoutVal.IsEmpty() && !layoutVal->IsString() && !layoutVal->IsNullOrUndefined() &&
+        layoutVal->IsObject()) {
+        auto pipeline = GPUPipelineLayoutImpl::GetPointer(layoutVal.As<v8::Object>());
+        if (pipeline != nullptr) {
+            layout.tag = CanvasGPUPipelineLayoutOrGPUAutoLayoutModeLayout;
+            layout.layout = pipeline->GetPipeline();
+        }
+    }
+    out.descriptor.layout = layout;
+
+    v8::Local<v8::Value> multisampleValue;
+    if (options->Get(context, ConvertToV8String(isolate, "multisample")).ToLocal(&multisampleValue) &&
+        !multisampleValue.IsEmpty() && multisampleValue->IsObject()) {
+        auto multisampleObj = multisampleValue.As<v8::Object>();
+        auto &multisample = out.multisample;
+        multisample.alpha_to_coverage_enabled = false;
+        multisample.count = 1;
+        multisample.mask = 0xFFFFFFFF;
+
+        v8::Local<v8::Value> alphaToCoverageEnabled;
+        if (multisampleObj->Get(context, ConvertToV8String(isolate, "alphaToCoverageEnabled")).ToLocal(&alphaToCoverageEnabled) &&
+            !alphaToCoverageEnabled.IsEmpty() && alphaToCoverageEnabled->IsBoolean()) {
+            multisample.alpha_to_coverage_enabled = alphaToCoverageEnabled->BooleanValue(isolate);
+        }
+
+        v8::Local<v8::Value> count;
+        if (multisampleObj->Get(context, ConvertToV8String(isolate, "count")).ToLocal(&count) &&
+            !count.IsEmpty() && count->IsUint32()) {
+            multisample.count = count.As<v8::Uint32>()->Value();
+        }
+
+        v8::Local<v8::Value> mask;
+        if (multisampleObj->Get(context, ConvertToV8String(isolate, "mask")).ToLocal(&mask) &&
+            !mask.IsEmpty() && mask->IsNumber()) {
+            multisample.mask = static_cast<uint64_t>(mask.As<v8::Number>()->Value());
+        }
+
+        out.descriptor.multisample = &out.multisample;
+    }
+
+    v8::Local<v8::Value> primitiveValue;
+    if (options->Get(context, ConvertToV8String(isolate, "primitive")).ToLocal(&primitiveValue) &&
+        !primitiveValue.IsEmpty() && primitiveValue->IsObject()) {
+        auto primitiveObj = primitiveValue.As<v8::Object>();
+        auto &primitive = out.primitive;
+        primitive.cull_mode = CanvasCullMode::CanvasCullModeNone;
+        primitive.front_face = CanvasFrontFaceCcw;
+        primitive.strip_index_format = CanvasOptionalIndexFormat{CanvasOptionalIndexFormatNone};
+        primitive.topology = CanvasOptionalPrimitiveTopology{CanvasOptionalPrimitiveTopologyNone};
+        primitive.unclipped_depth = false;
+
+        v8::Local<v8::Value> cullModeValue;
+        if (primitiveObj->Get(context, ConvertToV8String(isolate, "cullMode")).ToLocal(&cullModeValue) &&
+            !cullModeValue.IsEmpty()) {
+            if (cullModeValue->IsUint32()) {
+                switch (cullModeValue.As<v8::Uint32>()->Value()) {
+                    case 0: primitive.cull_mode = CanvasCullMode::CanvasCullModeNone; break;
+                    case 1: primitive.cull_mode = CanvasCullMode::CanvasCullModeFront; break;
+                    case 2: primitive.cull_mode = CanvasCullMode::CanvasCullModeBack; break;
+                    default: break;
+                }
+            } else if (cullModeValue->IsString()) {
+                auto cullMode = ConvertFromV8String(isolate, cullModeValue);
+                if (cullMode == "none") primitive.cull_mode = CanvasCullMode::CanvasCullModeNone;
+                else if (cullMode == "front") primitive.cull_mode = CanvasCullMode::CanvasCullModeFront;
+                else if (cullMode == "back") primitive.cull_mode = CanvasCullMode::CanvasCullModeBack;
+            }
+        }
+
+        v8::Local<v8::Value> frontFaceValue;
+        if (primitiveObj->Get(context, ConvertToV8String(isolate, "frontFace")).ToLocal(&frontFaceValue) &&
+            !frontFaceValue.IsEmpty()) {
+            if (frontFaceValue->IsUint32()) {
+                switch (frontFaceValue.As<v8::Uint32>()->Value()) {
+                    case 0: primitive.front_face = CanvasFrontFace::CanvasFrontFaceCcw; break;
+                    case 1: primitive.front_face = CanvasFrontFace::CanvasFrontFaceCw; break;
+                    default: break;
+                }
+            } else if (frontFaceValue->IsString()) {
+                auto frontFace = ConvertFromV8String(isolate, frontFaceValue);
+                if (frontFace == "ccw") primitive.front_face = CanvasFrontFace::CanvasFrontFaceCcw;
+                else if (frontFace == "cw") primitive.front_face = CanvasFrontFace::CanvasFrontFaceCw;
+            }
+        }
+
+        v8::Local<v8::Value> stripIndexFormatValue;
+        if (primitiveObj->Get(context, ConvertToV8String(isolate, "stripIndexFormat")).ToLocal(&stripIndexFormatValue) &&
+            !stripIndexFormatValue.IsEmpty()) {
+            if (stripIndexFormatValue->IsUint32()) {
+                switch (stripIndexFormatValue.As<v8::Uint32>()->Value()) {
+                    case 0:
+                        primitive.strip_index_format = {CanvasOptionalIndexFormatSome, CanvasIndexFormat::CanvasIndexFormatUint16};
+                        break;
+                    case 1:
+                        primitive.strip_index_format = {CanvasOptionalIndexFormatSome, CanvasIndexFormat::CanvasIndexFormatUint32};
+                        break;
+                    default: break;
+                }
+            } else if (stripIndexFormatValue->IsString()) {
+                auto stripIndexFormat = ConvertFromV8String(isolate, stripIndexFormatValue);
+                if (stripIndexFormat == "uint16") {
+                    primitive.strip_index_format = {CanvasOptionalIndexFormatSome, CanvasIndexFormat::CanvasIndexFormatUint16};
+                } else if (stripIndexFormat == "uint32") {
+                    primitive.strip_index_format = {CanvasOptionalIndexFormatSome, CanvasIndexFormat::CanvasIndexFormatUint32};
+                }
+            }
+        }
+
+        v8::Local<v8::Value> topologyValue;
+        if (primitiveObj->Get(context, ConvertToV8String(isolate, "topology")).ToLocal(&topologyValue) &&
+            !topologyValue.IsEmpty()) {
+            if (topologyValue->IsUint32()) {
+                switch (topologyValue.As<v8::Uint32>()->Value()) {
+                    case 0:
+                        primitive.topology = {CanvasOptionalPrimitiveTopologySome, CanvasPrimitiveTopology::CanvasPrimitiveTopologyPointList};
+                        break;
+                    case 1:
+                        primitive.topology = {CanvasOptionalPrimitiveTopologySome, CanvasPrimitiveTopology::CanvasPrimitiveTopologyLineList};
+                        break;
+                    case 2:
+                        primitive.topology = {CanvasOptionalPrimitiveTopologySome, CanvasPrimitiveTopology::CanvasPrimitiveTopologyLineStrip};
+                        break;
+                    case 3:
+                        primitive.topology = {CanvasOptionalPrimitiveTopologySome, CanvasPrimitiveTopology::CanvasPrimitiveTopologyTriangleList};
+                        break;
+                    case 4:
+                        primitive.topology = {CanvasOptionalPrimitiveTopologySome, CanvasPrimitiveTopology::CanvasPrimitiveTopologyTriangleStrip};
+                        break;
+                    default: break;
+                }
+            } else if (topologyValue->IsString()) {
+                auto topology = ConvertFromV8String(isolate, topologyValue);
+                if (topology == "line-list") {
+                    primitive.topology = {CanvasOptionalPrimitiveTopologySome, CanvasPrimitiveTopology::CanvasPrimitiveTopologyLineList};
+                } else if (topology == "line-strip") {
+                    primitive.topology = {CanvasOptionalPrimitiveTopologySome, CanvasPrimitiveTopology::CanvasPrimitiveTopologyLineStrip};
+                } else if (topology == "point-list") {
+                    primitive.topology = {CanvasOptionalPrimitiveTopologySome, CanvasPrimitiveTopology::CanvasPrimitiveTopologyPointList};
+                } else if (topology == "triangle-list") {
+                    primitive.topology = {CanvasOptionalPrimitiveTopologySome, CanvasPrimitiveTopology::CanvasPrimitiveTopologyTriangleList};
+                } else if (topology == "triangle-strip") {
+                    primitive.topology = {CanvasOptionalPrimitiveTopologySome, CanvasPrimitiveTopology::CanvasPrimitiveTopologyTriangleStrip};
+                }
+            }
+        }
+
+        v8::Local<v8::Value> unclippedDepthValue;
+        if (primitiveObj->Get(context, ConvertToV8String(isolate, "unclippedDepth")).ToLocal(&unclippedDepthValue) &&
+            !unclippedDepthValue.IsEmpty() && unclippedDepthValue->IsBoolean()) {
+            primitive.unclipped_depth = unclippedDepthValue->BooleanValue(isolate);
+        }
+
+        out.descriptor.primitive = &out.primitive;
+    }
+
+    v8::Local<v8::Value> vertexValue;
+    if (options->Get(context, ConvertToV8String(isolate, "vertex")).ToLocal(&vertexValue) &&
+        !vertexValue.IsEmpty() && vertexValue->IsObject()) {
+        auto vertexObj = vertexValue.As<v8::Object>();
+        auto &vertex = out.vertex;
+        vertex.entry_point = nullptr;
+
+        v8::Local<v8::Value> moduleVal;
+        if (!vertexObj->Get(context, ConvertToV8String(isolate, "module")).ToLocal(&moduleVal) ||
+            moduleVal.IsEmpty() || !moduleVal->IsObject()) {
+            return false;
+        }
+        auto module = GPUShaderModuleImpl::GetPointer(moduleVal.As<v8::Object>());
+        if (module == nullptr) {
+            return false;
+        }
+        vertex.module = module->GetShaderModule();
+
+        v8::Local<v8::Value> constantsVal;
+        vertexObj->Get(context, ConvertToV8String(isolate, "constants")).ToLocal(&constantsVal);
+        out.vertex_constants = ParseConstantsMap(isolate, context, constantsVal);
+        vertex.constants = out.vertex_constants.get();
+
+        v8::Local<v8::Value> buffersVal;
+        if (vertexObj->Get(context, ConvertToV8String(isolate, "buffers")).ToLocal(&buffersVal) &&
+            !buffersVal.IsEmpty() && buffersVal->IsArray()) {
+            auto buffers = buffersVal.As<v8::Array>();
+            auto len = buffers->Length();
+            out.attributes.reserve(len);
+            out.buffer_layouts.reserve(len);
+
+            for (uint32_t i = 0; i < len; i++) {
+                v8::Local<v8::Value> bufferVal;
+                if (!buffers->Get(context, i).ToLocal(&bufferVal) ||
+                    bufferVal.IsEmpty() || !bufferVal->IsObject()) {
+                    continue;
+                }
+                auto buffer = bufferVal.As<v8::Object>();
+
+                uint64_t stride = 0;
+                v8::Local<v8::Value> arrayStride;
+                if (buffer->Get(context, ConvertToV8String(isolate, "arrayStride")).ToLocal(&arrayStride) &&
+                    !arrayStride.IsEmpty() && arrayStride->IsNumber()) {
+                    stride = static_cast<uint64_t>(arrayStride.As<v8::Number>()->Value());
+                }
+
+                out.attributes.emplace_back();
+                auto &attrs = out.attributes.back();
+
+                v8::Local<v8::Value> attributesValue;
+                if (buffer->Get(context, ConvertToV8String(isolate, "attributes")).ToLocal(&attributesValue) &&
+                    !attributesValue.IsEmpty() && attributesValue->IsArray()) {
+                    auto attributes_array = attributesValue.As<v8::Array>();
+                    auto attributes_len = attributes_array->Length();
+                    attrs.reserve(attributes_len);
+
+                    for (uint32_t j = 0; j < attributes_len; j++) {
+                        v8::Local<v8::Value> attrVal;
+                        if (!attributes_array->Get(context, j).ToLocal(&attrVal) ||
+                            attrVal.IsEmpty() || !attrVal->IsObject()) {
+                            continue;
+                        }
+                        auto attr = attrVal.As<v8::Object>();
+
+                        uint32_t format = 0;
+                        v8::Local<v8::Value> formatVal;
+                        if (attr->Get(context, ConvertToV8String(isolate, "format")).ToLocal(&formatVal) &&
+                            !formatVal.IsEmpty() && formatVal->IsUint32()) {
+                            format = formatVal.As<v8::Uint32>()->Value();
+                        }
+
+                        uint64_t offset = 0;
+                        v8::Local<v8::Value> offsetVal;
+                        if (attr->Get(context, ConvertToV8String(isolate, "offset")).ToLocal(&offsetVal) &&
+                            !offsetVal.IsEmpty() && offsetVal->IsNumber()) {
+                            offset = static_cast<uint64_t>(offsetVal.As<v8::Number>()->Value());
+                        }
+
+                        uint32_t shaderLocation = 0;
+                        v8::Local<v8::Value> shaderLocationVal;
+                        if (attr->Get(context, ConvertToV8String(isolate, "shaderLocation")).ToLocal(&shaderLocationVal) &&
+                            !shaderLocationVal.IsEmpty() && shaderLocationVal->IsUint32()) {
+                            shaderLocation = shaderLocationVal.As<v8::Uint32>()->Value();
+                        }
+
+                        attrs.push_back(CanvasVertexAttribute{
+                                static_cast<CanvasVertexFormat>(format),
+                                offset,
+                                shaderLocation
+                        });
+                    }
+                }
+
+                CanvasVertexStepMode stepMode = CanvasVertexStepModeVertex;
+                v8::Local<v8::Value> stepModeVal;
+                buffer->Get(context, ConvertToV8String(isolate, "stepMode")).ToLocal(&stepModeVal);
+                if (!stepModeVal.IsEmpty()) {
+                    if (stepModeVal->IsUint32()) {
+                        switch (stepModeVal.As<v8::Uint32>()->Value()) {
+                            case 0: stepMode = CanvasVertexStepMode::CanvasVertexStepModeVertex; break;
+                            case 1: stepMode = CanvasVertexStepMode::CanvasVertexStepModeInstance; break;
+                            default: break;
+                        }
+                    } else if (stepModeVal->IsString()) {
+                        auto stepModeStr = ConvertFromV8String(isolate, stepModeVal);
+                        if (stepModeStr == "vertex") stepMode = CanvasVertexStepMode::CanvasVertexStepModeVertex;
+                        else if (stepModeStr == "instance") stepMode = CanvasVertexStepMode::CanvasVertexStepModeInstance;
+                    }
+                }
+
+                out.buffer_layouts.push_back(CanvasVertexBufferLayout{
+                        stride,
+                        stepMode,
+                        attrs.empty() ? nullptr : attrs.data(),
+                        attrs.size()
+                });
+            }
+
+            vertex.buffers = out.buffer_layouts.empty() ? nullptr : out.buffer_layouts.data();
+            vertex.buffers_size = out.buffer_layouts.size();
+        }
+
+        v8::Local<v8::Value> entryPoint;
+        if (vertexObj->Get(context, ConvertToV8String(isolate, "entryPoint")).ToLocal(&entryPoint) &&
+            !entryPoint.IsEmpty() && entryPoint->IsString()) {
+            out.vertex_entry_point = ConvertFromV8String(isolate, entryPoint);
+            out.has_vertex_entry_point = true;
+            vertex.entry_point = out.vertex_entry_point.c_str();
+        }
+
+        out.descriptor.vertex = &out.vertex;
+    }
+
+    return out.descriptor.vertex != nullptr;
+}
+
+}
 
 void GPUDeviceImpl::CreateRenderPipeline(const v8::FunctionCallbackInfo<v8::Value> &args) {
     GPUDeviceImpl *ptr = GetPointer(args.This());
@@ -1305,957 +1747,19 @@ void GPUDeviceImpl::CreateRenderPipeline(const v8::FunctionCallbackInfo<v8::Valu
     auto isolate = args.GetIsolate();
     auto context = isolate->GetCurrentContext();
 
-    CanvasCreateRenderPipelineDescriptor descriptor{};
-    descriptor.label = nullptr;
-
     auto optionsVal = args[0];
-
     if (!optionsVal->IsObject()) {
-        // should error at this point
         return;
     }
-    auto options = optionsVal.As<v8::Object>();
 
-    v8::Local<v8::Value> stencilValue;
-    auto hasDepthStencil = options->Get(context,
-                                        ConvertToV8String(isolate, "depthStencil")).ToLocal(
-            &stencilValue);
-
-    CanvasDepthStencilState *stencil = nullptr;
-
-    if (hasDepthStencil && stencilValue->IsObject()) {
-        auto stencilObj = stencilValue.As<v8::Object>();
-        stencil = new CanvasDepthStencilState{};
-        stencil->depth_bias = 0;
-        stencil->depth_bias_clamp = 0;
-        stencil->depth_bias_slope_scale = 0;
-        stencil->stencil_read_mask = 0xFFFFFFFF;
-        stencil->stencil_write_mask = 0xFFFFFFFF;
-        stencil->stencil_front = CanvasStencilFaceState{
-                CanvasCompareFunctionAlways,
-                CanvasStencilOperationKeep,
-                CanvasStencilOperationKeep,
-                CanvasStencilOperationKeep
-        };
-
-        stencil->stencil_back = CanvasStencilFaceState{
-                CanvasCompareFunctionAlways,
-                CanvasStencilOperationKeep,
-                CanvasStencilOperationKeep,
-                CanvasStencilOperationKeep
-        };
-        // todo throw if failed
-        v8::Local<v8::Value> formatValue;
-
-        stencilObj->Get(context, ConvertToV8String(isolate, "format")).ToLocal(&formatValue);
-        if (!formatValue.IsEmpty() && formatValue->IsString()) {
-            auto val = ConvertFromV8String(isolate, formatValue);
-            auto format = canvas_native_webgpu_enum_string_to_gpu_texture(
-                    val.c_str());
-            if (format.tag ==
-                CanvasOptionalGPUTextureFormat_Tag::CanvasOptionalGPUTextureFormatSome) {
-                stencil->format = format.some;
-            }
-        } else {
-            // todo throw
-        }
-
-        v8::Local<v8::Value> depthBiasVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "depthBias")).ToLocal(&depthBiasVal);
-
-        if (!depthBiasVal.IsEmpty() && depthBiasVal->IsInt32()) {
-            stencil->depth_bias = depthBiasVal->Int32Value(context).FromJust();
-        }
-
-        v8::Local<v8::Value> depthBiasClampVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "depthBiasClamp")).ToLocal(
-                &depthBiasClampVal);
-
-        if (!depthBiasClampVal.IsEmpty() && depthBiasClampVal->IsNumber()) {
-            stencil->depth_bias_clamp = (float) depthBiasClampVal->NumberValue(context).FromJust();
-        }
-
-
-        v8::Local<v8::Value> depthBiasSlopeScaleVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "depthBiasSlopeScale")).ToLocal(
-                &depthBiasSlopeScaleVal);
-
-        if (!depthBiasSlopeScaleVal.IsEmpty() && depthBiasSlopeScaleVal->IsNumber()) {
-            stencil->depth_bias_slope_scale = (float) depthBiasSlopeScaleVal->NumberValue(
-                    context).FromJust();
-        }
-
-        v8::Local<v8::Value> depthCompareVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "depthCompare")).ToLocal(
-                &depthCompareVal);
-
-        auto depthCompareStr = ConvertFromV8String(isolate, depthCompareVal);
-
-        CanvasOptionalCompareFunction depthCompare = CanvasOptionalCompareFunction{
-                CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionNone
-        };
-        if (depthCompareStr == "never") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionNever;
-        } else if (depthCompareStr == "less") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionLess;
-        } else if (depthCompareStr == "equal") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionEqual;
-        } else if (depthCompareStr == "less-equal") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionLessEqual;
-        } else if (depthCompareStr == "greater") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionGreater;
-        } else if (depthCompareStr == "not-equal") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionNotEqual;
-        } else if (depthCompareStr == "greater-equal") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionGreaterEqual;
-        } else if (depthCompareStr == "always") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionAlways;
-        };
-
-        stencil->depth_compare = depthCompare;
-
-        v8::Local<v8::Value> depthWriteValue;
-
-
-        CanvasOptionalBool depthWriteEnabled = CanvasOptionalBool{
-                CanvasOptionalBool_Tag::CanvasOptionalBoolNone
-        };
-
-
-        if (
-                stencilObj->Get(context, ConvertToV8String(isolate,
-                                                           "depthWriteEnabled")).ToLocal(
-                        &depthWriteValue)
-                ) {
-            depthWriteEnabled.tag = CanvasOptionalBool_Tag::CanvasOptionalBoolSome;
-            depthWriteEnabled.some = depthWriteValue->BooleanValue(
-                    isolate);
-        }
-
-        stencil->depth_write_enabled = depthWriteEnabled;
-
-        v8::Local<v8::Value> stencilBackVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "stencilBack")).ToLocal(
-                &stencilBackVal);
-
-        if (!stencilBackVal.IsEmpty() && stencilBackVal->IsObject()) {
-            auto stencilBackObj = stencilBackVal.As<v8::Object>();
-
-            v8::Local<v8::Value> compareVal;
-            stencilBackObj->Get(context, ConvertToV8String(isolate, "compare")).ToLocal(
-                    &compareVal);
-
-            stencil->stencil_back.compare = ParseCompareFunction(isolate, compareVal,
-                                                                 stencil->stencil_back.compare);
-
-            v8::Local<v8::Value> depthFailOpVal;
-            stencilBackObj->Get(context, ConvertToV8String(isolate, "depthFailOp")).ToLocal(
-                    &depthFailOpVal);
-
-            stencil->stencil_back.depth_fail_op = ParseStencilOperation(isolate, depthFailOpVal,
-                                                                        stencil->stencil_back.depth_fail_op);
-
-
-            v8::Local<v8::Value> failOpVal;
-            stencilBackObj->Get(context, ConvertToV8String(isolate, "failOp")).ToLocal(
-                    &failOpVal);
-
-            stencil->stencil_back.fail_op = ParseStencilOperation(isolate, failOpVal,
-                                                                  stencil->stencil_back.fail_op);
-
-            v8::Local<v8::Value> passOpVal;
-            stencilBackObj->Get(context, ConvertToV8String(isolate, "passOp")).ToLocal(
-                    &passOpVal);
-
-            stencil->stencil_back.pass_op = ParseStencilOperation(isolate, passOpVal,
-                                                                  stencil->stencil_back.pass_op);
-
-        }
-
-
-        v8::Local<v8::Value> stencilFrontVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "stencilFront")).ToLocal(
-                &stencilFrontVal);
-
-        if (!stencilFrontVal.IsEmpty() && stencilFrontVal->IsObject()) {
-            auto stencilFrontObj = stencilFrontVal.As<v8::Object>();
-
-            v8::Local<v8::Value> compareVal;
-            stencilFrontObj->Get(context, ConvertToV8String(isolate, "compare")).ToLocal(
-                    &compareVal);
-
-            stencil->stencil_front.compare = ParseCompareFunction(isolate, compareVal,
-                                                                  stencil->stencil_front.compare);
-
-            v8::Local<v8::Value> depthFailOpVal;
-            stencilFrontObj->Get(context, ConvertToV8String(isolate, "depthFailOp")).ToLocal(
-                    &depthFailOpVal);
-
-            stencil->stencil_front.depth_fail_op = ParseStencilOperation(isolate, depthFailOpVal,
-                                                                         stencil->stencil_front.depth_fail_op);
-
-
-            v8::Local<v8::Value> failOpVal;
-            stencilFrontObj->Get(context, ConvertToV8String(isolate, "failOp")).ToLocal(
-                    &failOpVal);
-
-            stencil->stencil_front.fail_op = ParseStencilOperation(isolate, failOpVal,
-                                                                   stencil->stencil_front.fail_op);
-
-            v8::Local<v8::Value> passOpVal;
-            stencilFrontObj->Get(context, ConvertToV8String(isolate, "passOp")).ToLocal(
-                    &passOpVal);
-
-            stencil->stencil_front.pass_op = ParseStencilOperation(isolate, passOpVal,
-                                                                   stencil->stencil_front.pass_op);
-
-        }
-
-        v8::Local<v8::Value> stencilReadMaskVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "stencilReadMask")).ToLocal(
-                &stencilReadMaskVal);
-
-        if (!stencilReadMaskVal.IsEmpty() && stencilReadMaskVal->IsUint32()) {
-            stencil->stencil_read_mask = stencilReadMaskVal->Uint32Value(context).FromJust();
-        }
-
-
-        v8::Local<v8::Value> stencilWriteMaskVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "stencilWriteMask")).ToLocal(
-                &stencilWriteMaskVal);
-
-        if (!stencilWriteMaskVal.IsEmpty() && stencilWriteMaskVal->IsUint32()) {
-            stencil->stencil_write_mask = stencilWriteMaskVal->Uint32Value(context).FromJust();
-        }
-
-        descriptor.depth_stencil = stencil;
-
+    ParsedRenderPipelineDescriptor parsed;
+    if (!ParseRenderPipelineDescriptor(isolate, context, optionsVal.As<v8::Object>(), parsed)) {
+        args.GetReturnValue().SetUndefined();
+        return;
     }
-
-
-    v8::Local<v8::Value> fragmentValue;
-    auto hasFragment = options->Get(context, ConvertToV8String(isolate, "fragment")).ToLocal(
-            &fragmentValue);
-
-    CanvasFragmentState *fragment = nullptr;
-
-    std::vector<CanvasColorTargetState> targets;
-
-    if (hasFragment && fragmentValue->IsObject()) {
-        auto fragmentValueObj = fragmentValue.As<v8::Object>();
-        fragment = new CanvasFragmentState{};
-        fragment->entry_point = nullptr;
-
-        v8::Local<v8::Value> targetsVal;
-        fragmentValueObj->Get(context, ConvertToV8String(isolate, "targets")).ToLocal(&targetsVal);
-
-
-        auto targetsArray = targetsVal.As<v8::Array>();
-        auto len = targetsArray->Length();
-
-        for (int i = 0; i < len; i++) {
-            auto state = targetsArray->Get(context, i).ToLocalChecked().As<v8::Object>();
-
-            auto formatVal = state->Get(context,
-                                        ConvertToV8String(isolate, "format")).ToLocalChecked();
-            auto formatStr = ConvertFromV8String(isolate, formatVal);
-            auto formatResult = canvas_native_webgpu_enum_string_to_gpu_texture(formatStr.c_str());
-
-
-            if (formatResult.tag == CanvasOptionalGPUTextureFormatNone) {
-                // todo throw
-                args.GetReturnValue().SetUndefined();
-                return;
-            } else {}
-
-            auto format = CanvasGPUTextureFormat{
-                    formatResult.some.tag
-            };
-
-            uint32_t writeMask = 0xF;
-
-            v8::Local<v8::Value> writeMaskVal;
-
-            auto hasWriteMask = state->Get(context,
-                                           ConvertToV8String(isolate, "writeMask")).ToLocal(
-                    &writeMaskVal);
-
-            if (hasWriteMask && writeMaskVal->IsUint32()) {
-                writeMask = writeMaskVal->Uint32Value(context).FromJust();
-            }
-
-            CanvasOptionalBlendState blend{
-                    CanvasOptionalBlendStateNone
-            };
-
-            v8::Local<v8::Value> blendVal;
-
-            auto hasBlend = state->Get(context, ConvertToV8String(isolate, "blend")).ToLocal(
-                    &blendVal);
-
-            if (hasBlend && blendVal->IsObject()) {
-                auto blendObj = blendVal.As<v8::Object>();
-                auto alpha = blendObj->Get(context, ConvertToV8String(isolate,
-                                                                      "alpha")).ToLocalChecked().As<v8::Object>();
-
-                v8::Local<v8::Value> alphaSrcFactorVal;
-
-                alpha->Get(context,
-                           ConvertToV8String(isolate,
-                                             "srcFactor")).ToLocal(&alphaSrcFactorVal);
-
-                auto alphaSrcFactor = ParseBlendFactor(isolate, alphaSrcFactorVal,
-                                                       CanvasBlendFactorZero);
-
-                v8::Local<v8::Value> alphaDstFactorVal;
-                alpha->Get(context,
-                           ConvertToV8String(isolate,
-                                             "dstFactor")).ToLocal(&alphaDstFactorVal);
-
-                auto alphaDstFactor = ParseBlendFactor(isolate, alphaDstFactorVal,
-                                                       CanvasBlendFactorZero);
-
-                v8::Local<v8::Value> alphaOperationVal;
-
-                alpha->Get(context,
-                           ConvertToV8String(isolate,
-                                             "operation")).ToLocal(&alphaOperationVal);
-
-                auto alphaOperation = ParseBlendOperation(isolate, alphaOperationVal,
-                                                          CanvasBlendOperationAdd);
-
-                auto alpha_val = CanvasBlendComponent{alphaSrcFactor, alphaDstFactor,
-                                                      alphaOperation};
-
-                auto color = blendObj->Get(context, ConvertToV8String(isolate,
-                                                                      "color")).ToLocalChecked().As<v8::Object>();
-
-
-                v8::Local<v8::Value> colorSrcFactorVal;
-
-                color->Get(context,
-                           ConvertToV8String(isolate,
-                                             "srcFactor")).ToLocal(&colorSrcFactorVal);
-
-                auto colorSrcFactor = ParseBlendFactor(isolate, colorSrcFactorVal,
-                                                       CanvasBlendFactorZero);
-
-                v8::Local<v8::Value> colorDstFactorVal;
-                color->Get(context,
-                           ConvertToV8String(isolate,
-                                             "dstFactor")).ToLocal(&colorDstFactorVal);
-
-                auto colorDstFactor = ParseBlendFactor(isolate, colorDstFactorVal,
-                                                       CanvasBlendFactorZero);
-
-                v8::Local<v8::Value> colorOperationVal;
-
-                color->Get(context,
-                           ConvertToV8String(isolate,
-                                             "operation")).ToLocal(&colorOperationVal);
-
-                auto colorOperation = ParseBlendOperation(isolate, colorOperationVal,
-                                                          CanvasBlendOperationAdd);
-
-
-                auto color_val = CanvasBlendComponent{colorSrcFactor, colorDstFactor,
-                                                      colorOperation};
-
-
-                blend = CanvasOptionalBlendState{
-                        CanvasOptionalBlendStateSome,
-                        CanvasBlendState{
-                                color_val, alpha_val
-                        }
-                };
-            }
-
-            auto targetState = CanvasColorTargetState{
-                    format,
-                    blend,
-                    writeMask
-            };
-
-            targets.push_back(targetState);
-        }
-
-        if (!targets.empty()) {
-            fragment->targets = targets.data();
-            fragment->targets_size = targets.size();
-        }
-
-        v8::Local<v8::Value> constantsVal;
-        auto hasConstants = fragmentValueObj->Get(context,
-                                                  ConvertToV8String(isolate, "constants")).ToLocal(
-                &constantsVal);
-
-        if (hasConstants && constantsVal->IsMap()) {
-            auto constants = constantsVal.As<v8::Map>();
-            auto keyValues = constants->AsArray();
-            auto length = keyValues->Length();
-            CanvasConstants *store = nullptr;
-
-            if (length > 0) {
-                store = canvas_native_webgpu_constants_create();
-                for (int i = 0; i < length; i += 2) {
-                    auto k = i;
-                    auto v = k + 1;
-
-                    v8::Local<v8::Value> keyVal;
-                    keyValues->Get(context, k).ToLocal(&keyVal);
-                    v8::Local<v8::Value> valueVal;
-                    keyValues->Get(context, v).ToLocal(&valueVal);
-
-
-                    if (!keyVal.IsEmpty() && keyVal->IsString() && !valueVal.IsEmpty() &&
-                        valueVal->IsNumber()) {
-                        canvas_native_webgpu_constants_insert(
-                                store,
-                                *v8::String::Utf8Value(isolate, keyVal),
-                                valueVal.As<v8::Number>()->Value()
-                        );
-                    }
-
-                }
-            }
-            fragment->constants = store;
-        }
-
-
-        v8::Local<v8::Value> entryPoint;
-        auto hasEntryPoint = fragmentValueObj->Get(context, ConvertToV8String(isolate,
-                                                                              "entryPoint")).ToLocal(
-                &entryPoint);
-
-
-        if (hasEntryPoint && entryPoint->IsString()) {
-            auto ep = v8::String::Utf8Value(isolate, entryPoint);
-            char *entry_point = (char *) malloc(ep.length() + 1);
-            std::strcpy(entry_point, *ep);
-
-            fragment->entry_point = entry_point;
-        }
-
-
-        v8::Local<v8::Value> moduleVal;
-        fragmentValueObj->Get(context, ConvertToV8String(isolate, "module")).ToLocal(&moduleVal);
-
-        auto module = GPUShaderModuleImpl::GetPointer(moduleVal.As<v8::Object>());
-
-        fragment->module = module->GetShaderModule();
-
-        descriptor.fragment = fragment;
-
-    }
-
-
-    v8::Local<v8::Value> labelVal;
-    options->Get(context, ConvertToV8String(isolate, "label")).ToLocal(
-            &labelVal);
-
-
-    auto label = GPULabel(isolate, labelVal);
-
-    descriptor.label = *label;
-
-
-    v8::Local<v8::Value> layoutVal;
-    options->Get(context, ConvertToV8String(isolate, "layout")).ToLocal(
-            &layoutVal);
-
-    CanvasGPUPipelineLayoutOrGPUAutoLayoutMode layout;
-
-    if (layoutVal->IsString()) {
-        layout = CanvasGPUPipelineLayoutOrGPUAutoLayoutMode{
-                CanvasGPUPipelineLayoutOrGPUAutoLayoutModeAuto
-        };
-    } else if (!layoutVal->IsNullOrUndefined() && layoutVal->IsObject()) {
-        auto pipeline = GPUPipelineLayoutImpl::GetPointer(layoutVal.As<v8::Object>());
-        layout = CanvasGPUPipelineLayoutOrGPUAutoLayoutMode{
-                CanvasGPUPipelineLayoutOrGPUAutoLayoutModeLayout,
-                layout.layout = pipeline->GetPipeline()
-        };
-    } else {
-        // todo throw ?
-        layout = CanvasGPUPipelineLayoutOrGPUAutoLayoutMode{
-                CanvasGPUPipelineLayoutOrGPUAutoLayoutModeAuto
-        };
-    }
-
-    descriptor.layout = layout;
-
-
-    v8::Local<v8::Value> multisampleValue;
-    auto hasMultisample = options->Get(context, ConvertToV8String(isolate, "multisample")).ToLocal(
-            &multisampleValue);
-
-
-    CanvasMultisampleState *multisample = nullptr;
-
-    if (hasMultisample && multisampleValue->IsObject()) {
-        auto multisampleObj = multisampleValue.As<v8::Object>();
-        multisample = new CanvasMultisampleState{};
-        multisample->alpha_to_coverage_enabled = false;
-        multisample->count = 1;
-        multisample->mask = 0xFFFFFFFF;
-
-        v8::Local<v8::Value> alphaToCoverageEnabled;
-        v8::Local<v8::Value> count;
-        v8::Local<v8::Value> mask;
-
-        auto hasAlphaToCoverageEnabled = multisampleObj->Get(context, ConvertToV8String(isolate,
-                                                                                        "alphaToCoverageEnabled")).
-                ToLocal(&alphaToCoverageEnabled);
-
-        if (hasAlphaToCoverageEnabled && alphaToCoverageEnabled->IsBoolean()) {
-            multisample->alpha_to_coverage_enabled = alphaToCoverageEnabled->BooleanValue(
-                    isolate);
-        }
-
-        auto hasCount = multisampleObj->Get(context, ConvertToV8String(isolate, "count")).
-                ToLocal(&count);
-
-        if (hasCount && count->IsUint32()) {
-            multisample->count = count.As<v8::Uint32>()->Value();
-        }
-
-        auto hasMask = multisampleObj->Get(context, ConvertToV8String(isolate, "mask")).
-                ToLocal(&mask);
-
-        if (hasMask && mask->IsNumber()) {
-            // todo verify mask
-            auto maskValue = mask.As<v8::Number>()->Value();
-            multisample->mask = (uint64_t) maskValue;
-        }
-
-
-        descriptor.multisample = multisample;
-
-    }
-
-
-    v8::Local<v8::Value> primitiveValue;
-    auto hasPrimitive = options->Get(context, ConvertToV8String(isolate, "primitive")).ToLocal(
-            &primitiveValue);
-
-
-    CanvasPrimitiveState *primitive = nullptr;
-
-    if (hasPrimitive && primitiveValue->IsObject()) {
-        auto primitiveObj = primitiveValue.As<v8::Object>();
-        primitive = new CanvasPrimitiveState{};
-
-        primitive->cull_mode = CanvasCullMode::CanvasCullModeNone;
-        primitive->front_face = CanvasFrontFaceCcw;
-        primitive->strip_index_format = CanvasOptionalIndexFormat{
-                CanvasOptionalIndexFormatNone
-        };
-
-        primitive->topology = CanvasOptionalPrimitiveTopology{
-                CanvasOptionalPrimitiveTopologyNone
-        };
-
-        primitive->unclipped_depth = false;
-
-
-        v8::Local<v8::Value> cullModeValue;
-
-        if (primitiveObj->Get(context, ConvertToV8String(isolate, "cullMode")).ToLocal(
-                &cullModeValue)) {
-            if (cullModeValue->IsUint32()) {
-                auto cullMode = cullModeValue.As<v8::Uint32>()->Value();
-
-                switch (cullMode) {
-                    case 0:
-                        primitive->cull_mode = CanvasCullMode::CanvasCullModeNone;
-                        break;
-                    case 1:
-                        primitive->cull_mode = CanvasCullMode::CanvasCullModeFront;
-                        break;
-                    case 2:
-                        primitive->cull_mode = CanvasCullMode::CanvasCullModeBack;
-                        break;
-                    default:
-                        break;
-                }
-            } else if (cullModeValue->IsString()) {
-
-                auto cullMode = ConvertFromV8String(isolate, cullModeValue);
-
-                if (cullMode == "none") {
-                    primitive->cull_mode = CanvasCullMode::CanvasCullModeNone;
-                } else if (cullMode == "front") {
-                    primitive->cull_mode = CanvasCullMode::CanvasCullModeFront;
-                } else if (cullMode == "back") {
-                    primitive->cull_mode = CanvasCullMode::CanvasCullModeBack;
-                }
-            }
-
-        }
-
-        v8::Local<v8::Value> frontFaceValue;
-
-        if (primitiveObj->Get(context, ConvertToV8String(isolate, "frontFace")).ToLocal(
-                &frontFaceValue)) {
-            if (frontFaceValue->IsUint32()) {
-                auto frontFace = frontFaceValue.As<v8::Uint32>()->Value();
-                switch (frontFace) {
-                    case 0:
-                        primitive->front_face = CanvasFrontFace::CanvasFrontFaceCcw;
-                        break;
-                    case 1:
-                        primitive->front_face = CanvasFrontFace::CanvasFrontFaceCw;
-                        break;
-                    default:
-                        break;
-                }
-            } else if (frontFaceValue->IsString()) {
-                auto frontFace = ConvertFromV8String(isolate, frontFaceValue);
-                if (frontFace == "ccw") {
-                    primitive->front_face = CanvasFrontFace::CanvasFrontFaceCcw;
-                } else if (frontFace == "cw") {
-                    primitive->front_face = CanvasFrontFace::CanvasFrontFaceCw;
-                }
-            }
-        }
-
-
-        v8::Local<v8::Value> stripIndexFormatValue;
-
-        if (primitiveObj->Get(context, ConvertToV8String(isolate, "stripIndexFormat")).ToLocal(
-                &stripIndexFormatValue)) {
-            if (stripIndexFormatValue->IsUint32()) {
-                auto stripIndexFormat = stripIndexFormatValue.As<v8::Uint32>()->Value();
-                switch (stripIndexFormat) {
-                    case 0:
-                        primitive->strip_index_format = CanvasOptionalIndexFormat{
-                                CanvasOptionalIndexFormatSome,
-                                CanvasIndexFormat::CanvasIndexFormatUint16
-                        };
-                        break;
-                    case 1:
-                        primitive->strip_index_format = CanvasOptionalIndexFormat{
-                                CanvasOptionalIndexFormatSome,
-                                CanvasIndexFormat::CanvasIndexFormatUint32
-                        };
-                        break;
-                    default:
-                        break;
-                }
-            } else if (stripIndexFormatValue->IsString()) {
-                auto stripIndexFormat = ConvertFromV8String(isolate, stripIndexFormatValue);
-
-
-                if (stripIndexFormat == "uint16") {
-                    primitive->strip_index_format = CanvasOptionalIndexFormat{
-                            CanvasOptionalIndexFormatSome,
-                            CanvasIndexFormat::CanvasIndexFormatUint16
-                    };
-                } else if (stripIndexFormat == "uint32") {
-                    primitive->strip_index_format = CanvasOptionalIndexFormat{
-                            CanvasOptionalIndexFormatSome,
-                            CanvasIndexFormat::CanvasIndexFormatUint32
-                    };
-                }
-            }
-        }
-
-
-        v8::Local<v8::Value> topologyValue;
-
-        if (primitiveObj->Get(context, ConvertToV8String(isolate, "topology")).ToLocal(
-                &topologyValue)) {
-
-            if (topologyValue->IsUint32()) {
-                auto topology = topologyValue.As<v8::Uint32>()->Value();
-                switch (topology) {
-                    case 0:
-                        primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                        primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyPointList;
-                        break;
-                    case 1:
-                        primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                        primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyLineList;
-                        break;
-                    case 2:
-                        primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                        primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyLineStrip;
-                        break;
-                    case 3:
-                        primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                        primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyTriangleList;
-                        break;
-                    case 4:
-                        primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                        primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyTriangleStrip;
-                        break;
-                    default:
-                        break;
-                }
-            } else if (topologyValue->IsString()) {
-                auto topology = ConvertFromV8String(isolate, topologyValue);
-                if (topology == "line-list") {
-                    primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                    primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyLineList;
-                } else if (topology == "line-strip") {
-                    primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                    primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyLineStrip;
-                } else if (topology == "point-list") {
-                    primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                    primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyPointList;
-                } else if (topology == "triangle-list") {
-                    primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                    primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyTriangleList;
-                } else if (topology == "triangle-strip") {
-                    primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                    primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyTriangleStrip;
-                }
-            }
-
-        }
-
-
-        v8::Local<v8::Value> unclippedDepthValue;
-        primitiveObj->Get(context, ConvertToV8String(isolate, "unclippedDepth")).ToLocal(
-                &unclippedDepthValue);
-
-        if (!unclippedDepthValue.IsEmpty() && unclippedDepthValue->IsBoolean()) {
-            primitive->unclipped_depth = unclippedDepthValue->BooleanValue(isolate);
-        }
-
-        descriptor.primitive = primitive;
-
-    }
-
-
-    v8::Local<v8::Value> vertexValue;
-    auto hasVertex = options->Get(context, ConvertToV8String(isolate, "vertex")).ToLocal(
-            &vertexValue);
-
-
-    CanvasVertexState *vertex = nullptr;
-
-    std::vector<CanvasVertexBufferLayout> bufferLayout;
-
-    std::vector<std::vector<CanvasVertexAttribute>> attributes;
-
-    if (hasVertex && vertexValue->IsObject()) {
-        auto vertexObj = vertexValue.As<v8::Object>();
-        vertex = new CanvasVertexState{};
-
-        v8::Local<v8::Value> moduleVal;
-        vertexObj->Get(context, ConvertToV8String(isolate, "module")).ToLocal(&moduleVal);
-
-        auto module = GPUShaderModuleImpl::GetPointer(moduleVal.As<v8::Object>());
-
-        vertex->module = module->GetShaderModule();
-
-        v8::Local<v8::Value> constantsVal;
-        auto hasConstants = vertexObj->Get(context,
-                                           ConvertToV8String(isolate, "constants")).ToLocal(
-                &constantsVal);
-
-        if (hasConstants && constantsVal->IsMap()) {
-            auto constants = constantsVal.As<v8::Map>();
-            auto keyValues = constants->AsArray();
-            auto len = keyValues->Length();
-            CanvasConstants *store = nullptr;
-
-            if (len > 0) {
-                store = canvas_native_webgpu_constants_create();
-                for (int i = 0; i < len; i += 2) {
-                    auto k = i;
-                    auto v = k + 1;
-
-                    v8::Local<v8::Value> keyVal;
-                    keyValues->Get(context, k).ToLocal(&keyVal);
-                    v8::Local<v8::Value> valueVal;
-                    keyValues->Get(context, v).ToLocal(&valueVal);
-
-
-                    if (!keyVal.IsEmpty() && keyVal->IsString() && !valueVal.IsEmpty() &&
-                        valueVal->IsNumber()) {
-                        canvas_native_webgpu_constants_insert(
-                                store,
-                                *v8::String::Utf8Value(isolate, keyVal),
-                                valueVal.As<v8::Number>()->Value()
-                        );
-                    }
-
-                }
-            }
-
-            vertex->constants = store;
-
-        }
-
-        v8::Local<v8::Value> buffersVal;
-        auto hasBuffers = vertexObj->Get(context, ConvertToV8String(isolate, "buffers")).ToLocal(
-                &buffersVal);
-
-        uint64_t stride = 0;
-        if (hasBuffers && buffersVal->IsArray()) {
-            auto buffers = buffersVal.As<v8::Array>();
-            auto len = buffers->Length();
-
-            for (int i = 0; i < len; i++) {
-                auto buffer = buffers->Get(context, i).ToLocalChecked().As<v8::Object>();
-
-                v8::Local<v8::Value> arrayStride;
-
-                auto hasArrayStride = buffer->Get(context, ConvertToV8String(isolate,
-                                                                             "arrayStride")).ToLocal(
-                        &arrayStride);
-
-                if (hasArrayStride && arrayStride->IsNumber()) {
-                    stride = (uint64_t) arrayStride.As<v8::Number>()->Value();
-                }
-
-                std::vector<CanvasVertexAttribute> attributes_;
-
-                v8::Local<v8::Value> attributesValue;
-
-                auto hasAttributes = buffer->Get(context,
-                                                 ConvertToV8String(isolate, "attributes")).ToLocal(
-                        &attributesValue);
-
-                if (hasAttributes && attributesValue->IsArray()) {
-                    auto attributes_array = attributesValue.As<v8::Array>();
-                    auto attributes_len = attributes_array->Length();
-
-                    for (int j = 0; j < attributes_len; j++) {
-                        auto attr = attributes_array->Get(context,
-                                                          j).ToLocalChecked().As<v8::Object>();
-                        auto format = attr->Get(context, ConvertToV8String(isolate,
-                                                                           "format")).ToLocalChecked()->Uint32Value(
-                                context).ToChecked();
-
-                        auto offset = (uint64_t) attr->Get(context, ConvertToV8String(isolate,
-                                                                                      "offset")).ToLocalChecked()->NumberValue(
-                                context).ToChecked();
-                        auto shaderLocation = attr->Get(context, ConvertToV8String(isolate,
-                                                                                   "shaderLocation")).ToLocalChecked()->Uint32Value(
-                                context).ToChecked();
-
-                        auto attribute = CanvasVertexAttribute{
-                                (CanvasVertexFormat) format,
-                                offset,
-                                shaderLocation
-                        };
-
-                        attributes_.push_back(attribute);
-                    }
-
-                    attributes.push_back(attributes_);
-                }
-
-
-                CanvasVertexStepMode stepMode = CanvasVertexStepModeVertex;
-
-                v8::Local<v8::Value> stepModeVal;
-
-                buffer->Get(context, ConvertToV8String(isolate, "stepMode")).ToLocal(
-                        &stepModeVal);
-
-
-                if (!stepModeVal.IsEmpty()) {
-                    if (stepModeVal->IsUint32()) {
-                        switch (stepModeVal.As<v8::Uint32>()->Value()) {
-                            case 0:
-                                stepMode = CanvasVertexStepMode::CanvasVertexStepModeVertex;
-                                break;
-                            case 1:
-                                stepMode = CanvasVertexStepMode::CanvasVertexStepModeInstance;
-                                break;
-                        }
-                    } else if (stepModeVal->IsString()) {
-                        auto stepModeStr = ConvertFromV8String(isolate, stepModeVal);
-                        if (stepModeStr == "vertex") {
-                            stepMode = CanvasVertexStepMode::CanvasVertexStepModeVertex;
-                        } else if (stepModeStr == "instance") {
-                            stepMode = CanvasVertexStepMode::CanvasVertexStepModeInstance;
-                        }
-                    }
-                }
-
-                auto vertexBufferLayout = CanvasVertexBufferLayout{
-                        stride,
-                        stepMode,
-                        attributes[i].data(),
-                        attributes[i].size()
-                };
-
-                bufferLayout.push_back(vertexBufferLayout);
-            }
-
-            vertex->buffers = bufferLayout.data();
-            vertex->buffers_size = bufferLayout.size();
-
-        }
-
-
-        v8::Local<v8::Value> entryPoint;
-        vertexObj->Get(context, ConvertToV8String(isolate, "entryPoint")).ToLocal(&entryPoint);
-
-
-        if (!entryPoint.IsEmpty() && entryPoint->IsString()) {
-            auto ep = v8::String::Utf8Value(isolate, entryPoint);
-            char *entry_point = (char *) malloc(ep.length() + 1);
-            std::strcpy(entry_point, *ep);
-            vertex->entry_point = entry_point;
-        }
-
-        descriptor.vertex = vertex;
-
-    }
-
 
     auto pipeline = canvas_native_webgpu_device_create_render_pipeline(ptr->GetGPUDevice(),
-                                                                       &descriptor);
-
-
-    if (descriptor.fragment != nullptr) {
-        if (descriptor.fragment->entry_point != nullptr) {
-            free((void *) descriptor.fragment->entry_point);
-        }
-    }
-
-    if (descriptor.primitive != nullptr) {
-        delete descriptor.primitive;
-        descriptor.primitive = nullptr;
-    }
-
-    if (descriptor.multisample != nullptr) {
-        delete descriptor.multisample;
-        descriptor.multisample = nullptr;
-    }
-
-
-    if (descriptor.vertex != nullptr) {
-        if (descriptor.vertex->constants != nullptr) {
-            canvas_native_webgpu_constants_destroy(
-                    (CanvasConstants *) descriptor.vertex->constants);
-        }
-
-        if (descriptor.vertex->entry_point != nullptr) {
-            free((void *) descriptor.vertex->entry_point);
-        }
-
-    }
-
-    if (descriptor.depth_stencil != nullptr) {
-        delete descriptor.depth_stencil;
-        descriptor.depth_stencil = nullptr;
-    }
-
+                                                                       &parsed.descriptor);
 
     if (pipeline != nullptr) {
         auto ret = GPURenderPipelineImpl::NewInstance(isolate, new GPURenderPipelineImpl(pipeline));
@@ -2274,907 +1778,17 @@ void GPUDeviceImpl::CreateRenderPipelineAsync(const v8::FunctionCallbackInfo<v8:
     auto isolate = args.GetIsolate();
     auto context = isolate->GetCurrentContext();
 
-    CanvasCreateRenderPipelineDescriptor descriptor{};
-    descriptor.label = nullptr;
-
     auto optionsVal = args[0];
     auto callback = args[1];
 
-    if (!optionsVal->IsObject()) {
-        // should error at this point
+    if (!optionsVal->IsObject() || callback.IsEmpty() || !callback->IsFunction()) {
         return;
     }
-    auto options = optionsVal.As<v8::Object>();
-    GPULabel label;
 
-    v8::Local<v8::Value> stencilValue;
-    options->Get(context, ConvertToV8String(isolate, "depthStencil")).ToLocal(
-            &stencilValue);
-
-    CanvasDepthStencilState *stencil = nullptr;
-
-    if (!stencilValue.IsEmpty() && stencilValue->IsObject()) {
-        auto stencilObj = stencilValue.As<v8::Object>();
-        stencil = new CanvasDepthStencilState{};
-        stencil->depth_bias = 0;
-        stencil->depth_bias_clamp = 0;
-        stencil->depth_bias_slope_scale = 0;
-        stencil->stencil_read_mask = 0xFFFFFFFF;
-        stencil->stencil_write_mask = 0xFFFFFFFF;
-        stencil->stencil_front = CanvasStencilFaceState{
-                CanvasCompareFunctionAlways,
-                CanvasStencilOperationKeep,
-                CanvasStencilOperationKeep,
-                CanvasStencilOperationKeep
-        };
-
-        stencil->stencil_back = CanvasStencilFaceState{
-                CanvasCompareFunctionAlways,
-                CanvasStencilOperationKeep,
-                CanvasStencilOperationKeep,
-                CanvasStencilOperationKeep
-        };
-        // todo throw if failed
-        v8::Local<v8::Value> formatValue;
-
-        stencilObj->Get(context, ConvertToV8String(isolate, "format")).ToLocal(&formatValue);
-        if (!formatValue.IsEmpty() && formatValue->IsString()) {
-            auto val = ConvertFromV8String(isolate, formatValue);
-            auto format = canvas_native_webgpu_enum_string_to_gpu_texture(
-                    val.c_str());
-            if (format.tag ==
-                CanvasOptionalGPUTextureFormat_Tag::CanvasOptionalGPUTextureFormatSome) {
-                stencil->format = format.some;
-            }
-        } else {
-            // todo throw
-        }
-
-        v8::Local<v8::Value> depthBiasVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "depthBias")).ToLocal(&depthBiasVal);
-
-        if (!depthBiasVal.IsEmpty() && depthBiasVal->IsInt32()) {
-            stencil->depth_bias = depthBiasVal->Int32Value(context).FromJust();
-        }
-
-        v8::Local<v8::Value> depthBiasClampVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "depthBiasClamp")).ToLocal(
-                &depthBiasClampVal);
-
-        if (!depthBiasClampVal.IsEmpty() && depthBiasClampVal->IsNumber()) {
-            stencil->depth_bias_clamp = (float) depthBiasClampVal->NumberValue(context).FromJust();
-        }
-
-
-        v8::Local<v8::Value> depthBiasSlopeScaleVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "depthBiasSlopeScale")).ToLocal(
-                &depthBiasSlopeScaleVal);
-
-        if (!depthBiasSlopeScaleVal.IsEmpty() && depthBiasSlopeScaleVal->IsNumber()) {
-            stencil->depth_bias_slope_scale = (float) depthBiasSlopeScaleVal->NumberValue(
-                    context).FromJust();
-        }
-
-        v8::Local<v8::Value> depthCompareVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "depthCompare")).ToLocal(
-                &depthCompareVal);
-
-        auto depthCompareStr = ConvertFromV8String(isolate, depthCompareVal);
-
-        CanvasOptionalCompareFunction depthCompare = CanvasOptionalCompareFunction{
-                CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionNone
-        };
-        if (depthCompareStr == "never") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionNever;
-        } else if (depthCompareStr == "less") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionLess;
-        } else if (depthCompareStr == "equal") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionEqual;
-        } else if (depthCompareStr == "less-equal") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionLessEqual;
-        } else if (depthCompareStr == "greater") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionGreater;
-        } else if (depthCompareStr == "not-equal") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionNotEqual;
-        } else if (depthCompareStr == "greater-equal") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionGreaterEqual;
-        } else if (depthCompareStr == "always") {
-            depthCompare.tag = CanvasOptionalCompareFunction_Tag::CanvasOptionalCompareFunctionSome;
-            depthCompare.some = CanvasCompareFunctionAlways;
-        };
-
-        stencil->depth_compare = depthCompare;
-
-        v8::Local<v8::Value> depthWriteValue;
-
-
-        CanvasOptionalBool depthWriteEnabled = CanvasOptionalBool{
-                CanvasOptionalBool_Tag::CanvasOptionalBoolNone
-        };
-
-
-        if (
-                stencilObj->Get(context, ConvertToV8String(isolate,
-                                                           "depthWriteEnabled")).ToLocal(
-                        &depthWriteValue)
-                ) {
-            depthWriteEnabled.tag = CanvasOptionalBool_Tag::CanvasOptionalBoolSome;
-            depthWriteEnabled.some = depthWriteValue->BooleanValue(
-                    isolate);
-        }
-
-        stencil->depth_write_enabled = depthWriteEnabled;
-
-
-        v8::Local<v8::Value> stencilBackVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "stencilBack")).ToLocal(
-                &stencilBackVal);
-
-        if (!stencilBackVal.IsEmpty() && stencilBackVal->IsObject()) {
-            auto stencilBackObj = stencilBackVal.As<v8::Object>();
-
-            v8::Local<v8::Value> compareVal;
-            stencilBackObj->Get(context, ConvertToV8String(isolate, "compare")).ToLocal(
-                    &compareVal);
-
-            stencil->stencil_back.compare = ParseCompareFunction(isolate, compareVal,
-                                                                 stencil->stencil_back.compare);
-
-            v8::Local<v8::Value> depthFailOpVal;
-            stencilBackObj->Get(context, ConvertToV8String(isolate, "depthFailOp")).ToLocal(
-                    &depthFailOpVal);
-
-            stencil->stencil_back.depth_fail_op = ParseStencilOperation(isolate, depthFailOpVal,
-                                                                        stencil->stencil_back.depth_fail_op);
-
-
-            v8::Local<v8::Value> failOpVal;
-            stencilBackObj->Get(context, ConvertToV8String(isolate, "failOp")).ToLocal(
-                    &failOpVal);
-
-            stencil->stencil_back.fail_op = ParseStencilOperation(isolate, failOpVal,
-                                                                  stencil->stencil_back.fail_op);
-
-            v8::Local<v8::Value> passOpVal;
-            stencilBackObj->Get(context, ConvertToV8String(isolate, "passOp")).ToLocal(
-                    &passOpVal);
-
-            stencil->stencil_back.pass_op = ParseStencilOperation(isolate, passOpVal,
-                                                                  stencil->stencil_back.pass_op);
-
-        }
-
-
-        v8::Local<v8::Value> stencilFrontVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "stencilFront")).ToLocal(
-                &stencilFrontVal);
-
-        if (!stencilFrontVal.IsEmpty() && stencilFrontVal->IsObject()) {
-            auto stencilFrontObj = stencilFrontVal.As<v8::Object>();
-
-            v8::Local<v8::Value> compareVal;
-            stencilFrontObj->Get(context, ConvertToV8String(isolate, "compare")).ToLocal(
-                    &compareVal);
-
-            stencil->stencil_front.compare = ParseCompareFunction(isolate, compareVal,
-                                                                  stencil->stencil_front.compare);
-
-            v8::Local<v8::Value> depthFailOpVal;
-            stencilFrontObj->Get(context, ConvertToV8String(isolate, "depthFailOp")).ToLocal(
-                    &depthFailOpVal);
-
-            stencil->stencil_front.depth_fail_op = ParseStencilOperation(isolate, depthFailOpVal,
-                                                                         stencil->stencil_front.depth_fail_op);
-
-
-            v8::Local<v8::Value> failOpVal;
-            stencilFrontObj->Get(context, ConvertToV8String(isolate, "failOp")).ToLocal(
-                    &failOpVal);
-
-            stencil->stencil_front.fail_op = ParseStencilOperation(isolate, failOpVal,
-                                                                   stencil->stencil_front.fail_op);
-
-            v8::Local<v8::Value> passOpVal;
-            stencilFrontObj->Get(context, ConvertToV8String(isolate, "passOp")).ToLocal(
-                    &passOpVal);
-
-            stencil->stencil_front.pass_op = ParseStencilOperation(isolate, passOpVal,
-                                                                   stencil->stencil_front.pass_op);
-
-        }
-
-        v8::Local<v8::Value> stencilReadMaskVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "stencilReadMask")).ToLocal(
-                &stencilReadMaskVal);
-
-        if (!stencilReadMaskVal.IsEmpty() && stencilReadMaskVal->IsUint32()) {
-            stencil->stencil_read_mask = stencilReadMaskVal->Uint32Value(context).FromJust();
-        }
-
-
-        v8::Local<v8::Value> stencilWriteMaskVal;
-        stencilObj->Get(context, ConvertToV8String(isolate, "stencilWriteMask")).ToLocal(
-                &stencilWriteMaskVal);
-
-        if (!stencilWriteMaskVal.IsEmpty() && stencilWriteMaskVal->IsUint32()) {
-            stencil->stencil_write_mask = stencilWriteMaskVal->Uint32Value(context).FromJust();
-        }
-
-        descriptor.depth_stencil = stencil;
-
-    }
-
-
-    v8::Local<v8::Value> fragmentValue;
-    options->Get(context, ConvertToV8String(isolate, "fragment")).ToLocal(
-            &fragmentValue);
-
-    CanvasFragmentState *fragment = nullptr;
-
-    std::vector<CanvasColorTargetState> targets;
-
-    if (!fragmentValue.IsEmpty() && fragmentValue->IsObject()) {
-        auto fragmentValueObj = fragmentValue.As<v8::Object>();
-        fragment = new CanvasFragmentState{};
-        fragment->entry_point = nullptr;
-
-        v8::Local<v8::Value> targetsVal;
-        fragmentValueObj->Get(context, ConvertToV8String(isolate, "targets")).ToLocal(&targetsVal);
-
-
-        auto targetsArray = targetsVal.As<v8::Array>();
-        auto len = targetsArray->Length();
-
-        for (int i = 0; i < len; i++) {
-            auto state = targetsArray->Get(context, i).ToLocalChecked().As<v8::Object>();
-
-            auto formatVal = state->Get(context,
-                                        ConvertToV8String(isolate, "format")).ToLocalChecked();
-            auto formatStr = ConvertFromV8String(isolate, formatVal);
-            auto formatResult = canvas_native_webgpu_enum_string_to_gpu_texture(formatStr.c_str());
-
-
-            if (formatResult.tag == CanvasOptionalGPUTextureFormatNone) {
-                // todo throw
-                args.GetReturnValue().SetUndefined();
-                return;
-            } else {}
-
-            auto format = CanvasGPUTextureFormat{
-                    formatResult.some.tag
-            };
-
-            uint32_t writeMask = 0xF;
-
-            v8::Local<v8::Value> writeMaskVal;
-
-            state->Get(context, ConvertToV8String(isolate, "writeMask")).ToLocal(&writeMaskVal);
-
-            if (!writeMaskVal.IsEmpty() && writeMaskVal->IsUint32()) {
-                writeMask = writeMaskVal->Uint32Value(context).FromJust();
-            }
-
-            CanvasOptionalBlendState blend{
-                    CanvasOptionalBlendStateNone
-            };
-
-            v8::Local<v8::Value> blendVal;
-
-            state->Get(context, ConvertToV8String(isolate, "blend")).ToLocal(&blendVal);
-
-            if (!blendVal.IsEmpty() && blendVal->IsObject()) {
-                auto blendObj = blendVal.As<v8::Object>();
-                auto alpha = blendObj->Get(context, ConvertToV8String(isolate,
-                                                                      "alpha")).ToLocalChecked().As<v8::Object>();
-
-                v8::Local<v8::Value> alphaSrcFactorVal;
-
-                alpha->Get(context,
-                           ConvertToV8String(isolate,
-                                             "srcFactor")).ToLocal(&alphaSrcFactorVal);
-
-                auto alphaSrcFactor = ParseBlendFactor(isolate, alphaSrcFactorVal,
-                                                       CanvasBlendFactorZero);
-
-                v8::Local<v8::Value> alphaDstFactorVal;
-                alpha->Get(context,
-                           ConvertToV8String(isolate,
-                                             "dstFactor")).ToLocal(&alphaDstFactorVal);
-
-                auto alphaDstFactor = ParseBlendFactor(isolate, alphaDstFactorVal,
-                                                       CanvasBlendFactorZero);
-
-                v8::Local<v8::Value> alphaOperationVal;
-
-                alpha->Get(context,
-                           ConvertToV8String(isolate,
-                                             "operation")).ToLocal(&alphaOperationVal);
-
-                auto alphaOperation = ParseBlendOperation(isolate, alphaOperationVal,
-                                                          CanvasBlendOperationAdd);
-
-                auto alpha_val = CanvasBlendComponent{alphaSrcFactor, alphaDstFactor,
-                                                      alphaOperation};
-
-                auto color = blendObj->Get(context, ConvertToV8String(isolate,
-                                                                      "color")).ToLocalChecked().As<v8::Object>();
-
-
-                v8::Local<v8::Value> colorSrcFactorVal;
-
-                color->Get(context,
-                           ConvertToV8String(isolate,
-                                             "srcFactor")).ToLocal(&colorSrcFactorVal);
-
-                auto colorSrcFactor = ParseBlendFactor(isolate, colorSrcFactorVal,
-                                                       CanvasBlendFactorZero);
-
-                v8::Local<v8::Value> colorDstFactorVal;
-                color->Get(context,
-                           ConvertToV8String(isolate,
-                                             "dstFactor")).ToLocal(&colorDstFactorVal);
-
-                auto colorDstFactor = ParseBlendFactor(isolate, colorDstFactorVal,
-                                                       CanvasBlendFactorZero);
-
-                v8::Local<v8::Value> colorOperationVal;
-
-                color->Get(context,
-                           ConvertToV8String(isolate,
-                                             "operation")).ToLocal(&colorOperationVal);
-
-                auto colorOperation = ParseBlendOperation(isolate, colorOperationVal,
-                                                          CanvasBlendOperationAdd);
-
-
-                auto color_val = CanvasBlendComponent{colorSrcFactor, colorDstFactor,
-                                                      colorOperation};
-
-
-                blend = CanvasOptionalBlendState{
-                        CanvasOptionalBlendStateSome,
-                        CanvasBlendState{
-                                color_val, alpha_val
-                        }
-                };
-            }
-
-            auto targetState = CanvasColorTargetState{
-                    format,
-                    blend,
-                    writeMask
-            };
-
-            targets.push_back(targetState);
-        }
-
-        if (!targets.empty()) {
-            fragment->targets = targets.data();
-            fragment->targets_size = targets.size();
-        }
-
-        v8::Local<v8::Value> constantsVal;
-        fragmentValueObj->Get(context, ConvertToV8String(isolate, "constants")).ToLocal(
-                &constantsVal);
-
-        if (!constantsVal.IsEmpty() && constantsVal->IsMap()) {
-            auto constants = constantsVal.As<v8::Map>();
-            auto keyValues = constants->AsArray();
-            auto length = keyValues->Length();
-            CanvasConstants *store = nullptr;
-
-            if (length > 0) {
-                store = canvas_native_webgpu_constants_create();
-                for (int i = 0; i < length; i += 2) {
-                    auto k = i;
-                    auto v = k + 1;
-
-                    v8::Local<v8::Value> keyVal;
-                    keyValues->Get(context, k).ToLocal(&keyVal);
-                    v8::Local<v8::Value> valueVal;
-                    keyValues->Get(context, v).ToLocal(&valueVal);
-
-
-                    if (!keyVal.IsEmpty() && keyVal->IsString() && !valueVal.IsEmpty() &&
-                        valueVal->IsNumber()) {
-                        canvas_native_webgpu_constants_insert(
-                                store,
-                                *v8::String::Utf8Value(isolate, keyVal),
-                                valueVal.As<v8::Number>()->Value()
-                        );
-                    }
-
-                }
-            }
-            fragment->constants = store;
-        }
-
-
-        v8::Local<v8::Value> entryPoint;
-        fragmentValueObj->Get(context, ConvertToV8String(isolate, "entryPoint")).ToLocal(
-                &entryPoint);
-
-
-        if (!entryPoint.IsEmpty() && entryPoint->IsString()) {
-            auto ep = v8::String::Utf8Value(isolate, entryPoint);
-            char *entry_point = (char *) malloc(ep.length() + 1);
-            std::strcpy(entry_point, *ep);
-
-            fragment->entry_point = entry_point;
-        }
-
-
-        v8::Local<v8::Value> moduleVal;
-        fragmentValueObj->Get(context, ConvertToV8String(isolate, "module")).ToLocal(&moduleVal);
-
-        auto module = GPUShaderModuleImpl::GetPointer(moduleVal.As<v8::Object>());
-
-        fragment->module = module->GetShaderModule();
-
-        descriptor.fragment = fragment;
-
-    }
-
-
-    v8::Local<v8::Value> labelVal;
-    options->Get(context, ConvertToV8String(isolate, "label")).ToLocal(
-            &labelVal);
-
-    label = GPULabel(isolate, labelVal);
-
-    descriptor.label = *label;
-
-
-    v8::Local<v8::Value> layoutVal;
-    options->Get(context, ConvertToV8String(isolate, "layout")).ToLocal(
-            &layoutVal);
-
-    CanvasGPUPipelineLayoutOrGPUAutoLayoutMode layout;
-
-    if (layoutVal->IsString()) {
-        layout = CanvasGPUPipelineLayoutOrGPUAutoLayoutMode{
-                CanvasGPUPipelineLayoutOrGPUAutoLayoutModeAuto
-        };
-    } else if (!layoutVal->IsNullOrUndefined() && layoutVal->IsObject()) {
-        auto pipeline = GPUPipelineLayoutImpl::GetPointer(layoutVal.As<v8::Object>());
-        layout = CanvasGPUPipelineLayoutOrGPUAutoLayoutMode{
-                CanvasGPUPipelineLayoutOrGPUAutoLayoutModeLayout,
-                layout.layout = pipeline->GetPipeline()
-        };
-    } else {
-        // todo throw ?
-        layout = CanvasGPUPipelineLayoutOrGPUAutoLayoutMode{
-                CanvasGPUPipelineLayoutOrGPUAutoLayoutModeAuto
-        };
-    }
-
-    descriptor.layout = layout;
-
-
-    v8::Local<v8::Value> multisampleValue;
-    options->Get(context, ConvertToV8String(isolate, "multisample")).ToLocal(
-            &multisampleValue);
-
-
-    CanvasMultisampleState *multisample = nullptr;
-
-    if (!multisampleValue.IsEmpty() && multisampleValue->IsObject()) {
-        auto multisampleObj = multisampleValue.As<v8::Object>();
-        multisample = new CanvasMultisampleState{};
-        multisample->alpha_to_coverage_enabled = true;
-        multisample->count = 1;
-        multisample->mask = 0xFFFFFFFF;
-
-        v8::Local<v8::Value> alphaToCoverageEnabled;
-        v8::Local<v8::Value> count;
-        v8::Local<v8::Value> mask;
-
-        multisampleObj->Get(context, ConvertToV8String(isolate, "alphaToCoverageEnabled")).
-                ToLocal(&alphaToCoverageEnabled);
-
-        if (!alphaToCoverageEnabled.IsEmpty() && alphaToCoverageEnabled->IsBoolean()) {
-            multisample->alpha_to_coverage_enabled = alphaToCoverageEnabled->BooleanValue(
-                    isolate);
-        }
-
-        multisampleObj->Get(context, ConvertToV8String(isolate, "count")).
-                ToLocal(&count);
-
-        if (!count.IsEmpty() && count->IsUint32()) {
-            multisample->count = count.As<v8::Uint32>()->Value();
-        }
-
-        multisampleObj->Get(context, ConvertToV8String(isolate, "mask")).
-                ToLocal(&mask);
-
-        if (!mask.IsEmpty() && mask->IsNumber()) {
-            // todo verify mask
-            auto maskValue = mask.As<v8::Number>()->Value();
-            multisample->mask = (uint64_t) maskValue;
-        }
-
-
-        descriptor.multisample = multisample;
-
-    }
-
-
-    v8::Local<v8::Value> primitiveValue;
-    options->Get(context, ConvertToV8String(isolate, "primitive")).ToLocal(
-            &primitiveValue);
-
-
-    CanvasPrimitiveState *primitive = nullptr;
-
-    if (!primitiveValue.IsEmpty() && primitiveValue->IsObject()) {
-        auto primitiveObj = primitiveValue.As<v8::Object>();
-        primitive = new CanvasPrimitiveState{};
-
-        primitive->cull_mode = CanvasCullMode::CanvasCullModeNone;
-        primitive->front_face = CanvasFrontFaceCcw;
-        primitive->strip_index_format = CanvasOptionalIndexFormat{
-                CanvasOptionalIndexFormatNone
-        };
-
-        primitive->topology = CanvasOptionalPrimitiveTopology{
-                CanvasOptionalPrimitiveTopologyNone
-        };
-
-        primitive->unclipped_depth = false;
-
-
-        v8::Local<v8::Value> cullModeValue;
-
-        if (primitiveObj->Get(context, ConvertToV8String(isolate, "cullMode")).ToLocal(
-                &cullModeValue)) {
-            if (cullModeValue->IsUint32()) {
-                auto cullMode = cullModeValue.As<v8::Uint32>()->Value();
-
-                switch (cullMode) {
-                    case 0:
-                        primitive->cull_mode = CanvasCullMode::CanvasCullModeNone;
-                        break;
-                    case 1:
-                        primitive->cull_mode = CanvasCullMode::CanvasCullModeFront;
-                        break;
-                    case 2:
-                        primitive->cull_mode = CanvasCullMode::CanvasCullModeBack;
-                        break;
-                    default:
-                        break;
-                }
-            } else if (cullModeValue->IsString()) {
-
-                auto cullMode = ConvertFromV8String(isolate, cullModeValue);
-
-                if (cullMode == "none") {
-                    primitive->cull_mode = CanvasCullMode::CanvasCullModeNone;
-                } else if (cullMode == "front") {
-                    primitive->cull_mode = CanvasCullMode::CanvasCullModeFront;
-                } else if (cullMode == "back") {
-                    primitive->cull_mode = CanvasCullMode::CanvasCullModeBack;
-                }
-            }
-
-        }
-
-        v8::Local<v8::Value> frontFaceValue;
-
-        if (primitiveObj->Get(context, ConvertToV8String(isolate, "frontFace")).ToLocal(
-                &frontFaceValue)) {
-            if (frontFaceValue->IsUint32()) {
-                auto frontFace = frontFaceValue.As<v8::Uint32>()->Value();
-                switch (frontFace) {
-                    case 0:
-                        primitive->front_face = CanvasFrontFace::CanvasFrontFaceCcw;
-                        break;
-                    case 1:
-                        primitive->front_face = CanvasFrontFace::CanvasFrontFaceCw;
-                        break;
-                    default:
-                        break;
-                }
-            } else if (frontFaceValue->IsString()) {
-                auto frontFace = ConvertFromV8String(isolate, frontFaceValue);
-                if (frontFace == "ccw") {
-                    primitive->front_face = CanvasFrontFace::CanvasFrontFaceCcw;
-                } else if (frontFace == "cw") {
-                    primitive->front_face = CanvasFrontFace::CanvasFrontFaceCw;
-                }
-            }
-        }
-
-
-        v8::Local<v8::Value> stripIndexFormatValue;
-
-        if (primitiveObj->Get(context, ConvertToV8String(isolate, "stripIndexFormat")).ToLocal(
-                &stripIndexFormatValue)) {
-            if (stripIndexFormatValue->IsUint32()) {
-                auto stripIndexFormat = stripIndexFormatValue.As<v8::Uint32>()->Value();
-                switch (stripIndexFormat) {
-                    case 0:
-                        primitive->strip_index_format = CanvasOptionalIndexFormat{
-                                CanvasOptionalIndexFormatSome,
-                                CanvasIndexFormat::CanvasIndexFormatUint16
-                        };
-                        break;
-                    case 1:
-                        primitive->strip_index_format = CanvasOptionalIndexFormat{
-                                CanvasOptionalIndexFormatSome,
-                                CanvasIndexFormat::CanvasIndexFormatUint32
-                        };
-                        break;
-                    default:
-                        break;
-                }
-            } else if (stripIndexFormatValue->IsString()) {
-                auto stripIndexFormat = ConvertFromV8String(isolate, stripIndexFormatValue);
-
-
-                if (stripIndexFormat == "uint16") {
-                    primitive->strip_index_format = CanvasOptionalIndexFormat{
-                            CanvasOptionalIndexFormatSome,
-                            CanvasIndexFormat::CanvasIndexFormatUint16
-                    };
-                } else if (stripIndexFormat == "uint32") {
-                    primitive->strip_index_format = CanvasOptionalIndexFormat{
-                            CanvasOptionalIndexFormatSome,
-                            CanvasIndexFormat::CanvasIndexFormatUint32
-                    };
-                }
-            }
-        }
-
-
-        v8::Local<v8::Value> topologyValue;
-
-        if (primitiveObj->Get(context, ConvertToV8String(isolate, "topology")).ToLocal(
-                &topologyValue)) {
-
-            if (topologyValue->IsUint32()) {
-                auto topology = topologyValue.As<v8::Uint32>()->Value();
-                switch (topology) {
-                    case 0:
-                        primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                        primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyPointList;
-                        break;
-                    case 1:
-                        primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                        primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyLineList;
-                        break;
-                    case 2:
-                        primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                        primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyLineStrip;
-                        break;
-                    case 3:
-                        primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                        primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyTriangleList;
-                        break;
-                    case 4:
-                        primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                        primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyTriangleStrip;
-                        break;
-                    default:
-                        break;
-                }
-            } else if (topologyValue->IsString()) {
-                auto topology = ConvertFromV8String(isolate, topologyValue);
-                if (topology == "line-list") {
-                    primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                    primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyLineList;
-                } else if (topology == "line-strip") {
-                    primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                    primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyLineStrip;
-                } else if (topology == "point-list") {
-                    primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                    primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyPointList;
-                } else if (topology == "triangle-list") {
-                    primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                    primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyTriangleList;
-                } else if (topology == "triangle-strip") {
-                    primitive->topology.tag = CanvasOptionalPrimitiveTopologySome;
-                    primitive->topology.some = CanvasPrimitiveTopology::CanvasPrimitiveTopologyTriangleStrip;
-                }
-            }
-
-        }
-
-
-        v8::Local<v8::Value> unclippedDepthValue;
-        primitiveObj->Get(context, ConvertToV8String(isolate, "unclippedDepth")).ToLocal(
-                &unclippedDepthValue);
-
-        if (!unclippedDepthValue.IsEmpty() && unclippedDepthValue->IsBoolean()) {
-            primitive->unclipped_depth = unclippedDepthValue->BooleanValue(isolate);
-        }
-
-        descriptor.primitive = primitive;
-
-    }
-
-
-    v8::Local<v8::Value> vertexValue;
-    options->Get(context, ConvertToV8String(isolate, "vertex")).ToLocal(
-            &vertexValue);
-
-
-    CanvasVertexState *vertex = nullptr;
-
-    std::vector<CanvasVertexBufferLayout> bufferLayout;
-
-    std::vector<std::vector<CanvasVertexAttribute>> attributes;
-
-    if (!vertexValue.IsEmpty() && vertexValue->IsObject()) {
-        auto vertexObj = vertexValue.As<v8::Object>();
-        vertex = new CanvasVertexState{};
-        vertex->entry_point = nullptr;
-
-        v8::Local<v8::Value> moduleVal;
-        vertexObj->Get(context, ConvertToV8String(isolate, "module")).ToLocal(&moduleVal);
-
-        auto module = GPUShaderModuleImpl::GetPointer(moduleVal.As<v8::Object>());
-
-        vertex->module = module->GetShaderModule();
-
-        v8::Local<v8::Value> constantsVal;
-        vertexObj->Get(context, ConvertToV8String(isolate, "constants")).ToLocal(&constantsVal);
-
-        if (!constantsVal.IsEmpty() && constantsVal->IsMap()) {
-            auto constants = constantsVal.As<v8::Map>();
-            auto keyValues = constants->AsArray();
-            auto len = keyValues->Length();
-            CanvasConstants *store = nullptr;
-
-            if (len > 0) {
-                store = canvas_native_webgpu_constants_create();
-                for (int i = 0; i < len; i += 2) {
-                    auto k = i;
-                    auto v = k + 1;
-
-                    v8::Local<v8::Value> keyVal;
-                    keyValues->Get(context, k).ToLocal(&keyVal);
-                    v8::Local<v8::Value> valueVal;
-                    keyValues->Get(context, v).ToLocal(&valueVal);
-
-
-                    if (!keyVal.IsEmpty() && keyVal->IsString() && !valueVal.IsEmpty() &&
-                        valueVal->IsNumber()) {
-                        canvas_native_webgpu_constants_insert(
-                                store,
-                                *v8::String::Utf8Value(isolate, keyVal),
-                                valueVal.As<v8::Number>()->Value()
-                        );
-                    }
-
-                }
-            }
-
-            vertex->constants = store;
-
-        }
-
-        v8::Local<v8::Value> buffersVal;
-        vertexObj->Get(context, ConvertToV8String(isolate, "buffers")).ToLocal(&buffersVal);
-
-        uint64_t stride = 0;
-        if (!buffersVal.IsEmpty() && buffersVal->IsArray()) {
-            auto buffers = buffersVal.As<v8::Array>();
-            auto len = buffers->Length();
-
-            for (int i = 0; i < len; i++) {
-                auto buffer = buffers->Get(context, i).ToLocalChecked().As<v8::Object>();
-
-                v8::Local<v8::Value> arrayStride;
-
-                buffer->Get(context, ConvertToV8String(isolate, "arrayStride")).ToLocal(
-                        &arrayStride);
-
-                if (!arrayStride.IsEmpty() && arrayStride->IsNumber()) {
-                    stride = (uint64_t) arrayStride.As<v8::Number>()->Value();
-                }
-
-                std::vector<CanvasVertexAttribute> attributes_;
-
-                v8::Local<v8::Value> attributesValue;
-
-                buffer->Get(context, ConvertToV8String(isolate, "attributes")).ToLocal(
-                        &attributesValue);
-
-                if (!attributesValue.IsEmpty() && attributesValue->IsArray()) {
-                    auto attributes_array = attributesValue.As<v8::Array>();
-                    auto attributes_len = attributes_array->Length();
-
-                    for (int j = 0; j < attributes_len; j++) {
-                        auto attr = attributes_array->Get(context,
-                                                          j).ToLocalChecked().As<v8::Object>();
-                        auto format = attr->Get(context, ConvertToV8String(isolate,
-                                                                           "format")).ToLocalChecked()->Uint32Value(
-                                context).ToChecked();
-
-                        auto offset = (uint64_t) attr->Get(context, ConvertToV8String(isolate,
-                                                                                      "offset")).ToLocalChecked()->NumberValue(
-                                context).ToChecked();
-                        auto shaderLocation = attr->Get(context, ConvertToV8String(isolate,
-                                                                                   "shaderLocation")).ToLocalChecked()->Uint32Value(
-                                context).ToChecked();
-
-                        auto attribute = CanvasVertexAttribute{
-                                (CanvasVertexFormat) format,
-                                offset,
-                                shaderLocation
-                        };
-
-                        attributes_.push_back(attribute);
-                    }
-
-                    attributes.push_back(attributes_);
-                }
-
-
-                CanvasVertexStepMode stepMode = CanvasVertexStepModeVertex;
-
-                v8::Local<v8::Value> stepModeVal;
-
-                buffer->Get(context, ConvertToV8String(isolate, "stepMode")).ToLocal(
-                        &stepModeVal);
-
-
-                if (!stepModeVal.IsEmpty()) {
-                    if (stepModeVal->IsUint32()) {
-                        switch (stepModeVal.As<v8::Uint32>()->Value()) {
-                            case 0:
-                                stepMode = CanvasVertexStepMode::CanvasVertexStepModeVertex;
-                                break;
-                            case 1:
-                                stepMode = CanvasVertexStepMode::CanvasVertexStepModeInstance;
-                                break;
-                        }
-                    } else if (stepModeVal->IsString()) {
-                        auto stepModeStr = ConvertFromV8String(isolate, stepModeVal);
-                        if (stepModeStr == "vertex") {
-                            stepMode = CanvasVertexStepMode::CanvasVertexStepModeVertex;
-                        } else if (stepModeStr == "instance") {
-                            stepMode = CanvasVertexStepMode::CanvasVertexStepModeInstance;
-                        }
-                    }
-                }
-
-                auto vertexBufferLayout = CanvasVertexBufferLayout{
-                        stride,
-                        stepMode,
-                        attributes[i].data(),
-                        attributes[i].size()
-                };
-
-                bufferLayout.push_back(vertexBufferLayout);
-            }
-
-            vertex->buffers = bufferLayout.data();
-            vertex->buffers_size = bufferLayout.size();
-
-        }
-
-
-        v8::Local<v8::Value> entryPoint;
-        vertexObj->Get(context, ConvertToV8String(isolate, "entryPoint")).ToLocal(&entryPoint);
-
-
-        if (!entryPoint.IsEmpty() && entryPoint->IsString()) {
-            auto ep = v8::String::Utf8Value(isolate, entryPoint);
-            char *entry_point = (char *) malloc(ep.length() + 1);
-            std::strcpy(entry_point, *ep);
-            vertex->entry_point = entry_point;
-        }
-
-        descriptor.vertex = vertex;
-
+    ParsedRenderPipelineDescriptor parsed;
+    if (!ParseRenderPipelineDescriptor(isolate, context, optionsVal.As<v8::Object>(), parsed)) {
+        args.GetReturnValue().SetUndefined();
+        return;
     }
 
     auto async_callback = new AsyncCallback(isolate, callback.As<v8::Function>(),
@@ -3222,7 +1836,7 @@ void GPUDeviceImpl::CreateRenderPipelineAsync(const v8::FunctionCallbackInfo<v8:
                                                             callback->Call(context,
                                                                            context->Global(),
                                                                            1,
-                                                                           args);  // ignore JS return value
+                                                                           args);
                                                             delete static_cast<AsyncCallback *>(data);
 
                                                             return;
@@ -3252,7 +1866,7 @@ void GPUDeviceImpl::CreateRenderPipelineAsync(const v8::FunctionCallbackInfo<v8:
                                                             callback->Call(context,
                                                                            context->Global(),
                                                                            1,
-                                                                           args);  // ignore JS return value
+                                                                           args);
                                                         } else {
 
                                                             auto ret = GPURenderPipelineImpl::NewInstance(
@@ -3267,7 +1881,7 @@ void GPUDeviceImpl::CreateRenderPipelineAsync(const v8::FunctionCallbackInfo<v8:
                                                             callback->Call(context,
                                                                            context->Global(),
                                                                            2,
-                                                                           args);  // ignore JS return value
+                                                                           args);
                                                         }
 
                                                         if (pipelineData != nullptr) {
@@ -3280,55 +1894,16 @@ void GPUDeviceImpl::CreateRenderPipelineAsync(const v8::FunctionCallbackInfo<v8:
                                                 }
                                             });
 
-    auto data = new RenderPipeLineAsyncData{
-            nullptr,
-            nullptr,
-            nullptr,
-            nullptr,
+    async_callback->inner_->data = new RenderPipeLineAsyncData{
             CanvasGPUErrorType::CanvasGPUErrorTypeNone,
-            nullptr,
-            nullptr,
-            nullptr,
-            nullptr,
             nullptr,
             nullptr
     };
 
-    if (fragment != nullptr) {
-        if (fragment->entry_point != nullptr) {
-            data->fragment_entry_point = (char *) fragment->entry_point;
-        }
-    }
-
-    if (primitive != nullptr) {
-        data->primitive = primitive;
-    }
-
-    if (multisample != nullptr) {
-        data->multisample = multisample;
-    }
-
-    if (vertex != nullptr) {
-        if (vertex->constants != nullptr) {
-            data->vertex_constants = (CanvasConstants *) vertex->constants;
-        }
-
-        if (vertex->entry_point != nullptr) {
-            data->vertex_entry_point = (char *) descriptor.vertex->entry_point;
-        }
-
-    }
-
-    if (stencil != nullptr) {
-        data->depth_stencil = stencil;
-    }
-
-    async_callback->inner_->data = data;
-
     async_callback->prepare();
 
     canvas_native_webgpu_device_create_render_pipeline_async(ptr->GetGPUDevice(),
-                                                             &descriptor, [](
+                                                             &parsed.descriptor, [](
                     const struct CanvasGPURenderPipeline *pipeline,
                     enum CanvasGPUErrorType type,
                     char *message,
@@ -3566,7 +2141,9 @@ void GPUDeviceImpl::CreateShaderModule(const v8::FunctionCallbackInfo<v8::Value>
                                                                        code.c_str());
 
         if (module != nullptr) {
-            auto instance = new GPUShaderModuleImpl(module);
+            auto instance = new GPUShaderModuleImpl(
+                    module,
+                    static_cast<int64_t>(code.size()) * 4);
             auto ret = GPUShaderModuleImpl::NewInstance(isolate, instance);
             args.GetReturnValue().Set(ret);
             return;

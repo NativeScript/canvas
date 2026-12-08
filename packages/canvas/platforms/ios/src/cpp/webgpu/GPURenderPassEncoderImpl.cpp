@@ -41,6 +41,26 @@ v8::CFunction GPURenderPassEncoderImpl::fast_draw_indirect_ = v8::CFunction::Mak
         GPURenderPassEncoderImpl::FastDrawIndirect);
 v8::CFunction GPURenderPassEncoderImpl::fast_draw_indexed_indirect_ = v8::CFunction::Make(
         GPURenderPassEncoderImpl::FastDrawIndexedIndirect);
+v8::CFunction GPURenderPassEncoderImpl::fast_end_ = v8::CFunction::Make(
+        GPURenderPassEncoderImpl::FastEnd);
+v8::CFunction GPURenderPassEncoderImpl::fast_destroy_ = v8::CFunction::Make(
+        GPURenderPassEncoderImpl::FastDestroy);
+
+void GPURenderPassEncoderImpl::FastEnd(v8::Local<v8::Object> receiver_obj) {
+    auto *ptr = GetPointer(receiver_obj);
+    if (ptr == nullptr) {
+        return;
+    }
+    canvas_native_webgpu_render_pass_encoder_end(ptr->GetPass());
+}
+
+void GPURenderPassEncoderImpl::FastDestroy(v8::Local<v8::Object> receiver_obj) {
+    auto *ptr = GetPointer(receiver_obj);
+    if (ptr == nullptr) {
+        return;
+    }
+    ptr->Release();
+}
 
 void GPURenderPassEncoderImpl::FastSetScissorRect(v8::Local<v8::Object> receiver_obj, uint32_t x,
                                                   uint32_t y, uint32_t width, uint32_t height) {
@@ -244,12 +264,12 @@ void GPURenderPassEncoderImpl::FastSetBindGroup(v8::Local<v8::Object> receiver_o
 
     if (!dynamic_offsets.IsEmpty() && dynamic_offsets->IsUint32Array()) {
         auto buf = dynamic_offsets.As<v8::Uint32Array>();
-        auto store = buf->Buffer()->GetBackingStore();
-        auto data = static_cast<uint8_t *>(store->Data()) + buf->ByteOffset();
-        canvas_native_webgpu_render_pass_encoder_set_bind_group(
-                ptr->GetPass(), index, bindGroup,
-                static_cast<const uint32_t *>(static_cast<void *>(data)), buf->Length(),
-                (size_t) start, (size_t) length);
+        WithTypedArrayData<uint32_t>(buf, [&](const uint32_t *data, size_t count) {
+            canvas_native_webgpu_render_pass_encoder_set_bind_group(
+                    ptr->GetPass(), index, bindGroup,
+                    data, count,
+                    static_cast<size_t>(start), static_cast<size_t>(length));
+        });
         return;
     }
 
@@ -322,9 +342,7 @@ v8::Local<v8::FunctionTemplate> GPURenderPassEncoderImpl::GetCtor(v8::Isolate *i
             ConvertToV8String(isolate, "multiDrawIndirect"),
             v8::FunctionTemplate::New(isolate, &MultiDrawIndirect));
 
-    tmpl->Set(
-            ConvertToV8String(isolate, "end"),
-            v8::FunctionTemplate::New(isolate, &End));
+    SetFastMethod(isolate, tmpl, "end", End, &fast_end_, v8::Local<v8::Value>());
     SetFastMethod(isolate, tmpl, "endOcclusionQuery", EndOcclusionQuery, &fast_end_occlusion_query_,
                   v8::Local<v8::Value>());
 
@@ -365,9 +383,7 @@ v8::Local<v8::FunctionTemplate> GPURenderPassEncoderImpl::GetCtor(v8::Isolate *i
     SetFastMethod(isolate, tmpl, "setViewport", SetViewport, &fast_set_viewport_,
                   v8::Local<v8::Value>());
 
-    tmpl->Set(
-            ConvertToV8String(isolate, "destroy"),
-            v8::FunctionTemplate::New(isolate, &Destroy));
+    SetFastMethod(isolate, tmpl, "destroy", Destroy, &fast_destroy_, v8::Local<v8::Value>());
 
     cache->GPURenderPassEncoderTmpl =
             std::make_unique<v8::Persistent<v8::FunctionTemplate>>(isolate, ctorTmpl);
@@ -741,17 +757,17 @@ void GPURenderPassEncoderImpl::SetBindGroup(const v8::FunctionCallbackInfo<v8::V
 
     if (dynamicOffsets->IsUint32Array()) {
         auto buf = dynamicOffsets.As<v8::Uint32Array>();
-        auto buffer = buf->Buffer();
-        auto store = buffer->GetBackingStore();
-        auto offset = buf->ByteOffset();
-        auto data = static_cast<uint8_t *>(buffer->GetBackingStore()->Data()) + offset;
-        auto size = buf->Length();
-        auto start = (size_t) dynamicOffsetsStart->NumberValue(context).FromJust();
-        auto offset_length = (size_t) dynamicOffsetsLength->NumberValue(context).FromJust();
-        canvas_native_webgpu_render_pass_encoder_set_bind_group(ptr->GetPass(), index,
-                                                                bindGroup,
-                                                                static_cast<const uint32_t *>(static_cast<void *>(data)),
-                                                                size, start, offset_length);
+        auto start = dynamicOffsetsStart->IsNumber()
+                     ? static_cast<size_t>(dynamicOffsetsStart.As<v8::Number>()->Value())
+                     : 0;
+        auto offset_length = dynamicOffsetsLength->IsNumber()
+                             ? static_cast<size_t>(dynamicOffsetsLength.As<v8::Number>()->Value())
+                             : buf->Length();
+        WithTypedArrayData<uint32_t>(buf, [&](const uint32_t *data, size_t count) {
+            canvas_native_webgpu_render_pass_encoder_set_bind_group(ptr->GetPass(), index,
+                                                                    bindGroup,
+                                                                    data, count, start, offset_length);
+        });
     } else {
         canvas_native_webgpu_render_pass_encoder_set_bind_group(ptr->GetPass(), index,
                                                                 bindGroup,

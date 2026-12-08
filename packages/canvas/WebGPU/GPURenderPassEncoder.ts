@@ -85,7 +85,9 @@ export class GPURenderPassEncoder {
 			const data = new Uint32Array(dynamicOffsetsData);
 			this[native_].setBindGroup(Number(index), group, data, 0, data.length);
 		} else if (dynamicOffsetsData instanceof Uint32Array) {
-			this[native_].setBindGroup(Number(index), group, dynamicOffsetsData, dynamicOffsetsDataStart, dynamicOffsetsDataLength);
+			const start = dynamicOffsetsDataStart ?? 0;
+			const length = dynamicOffsetsDataLength ?? dynamicOffsetsData.length - start;
+			this[native_].setBindGroup(Number(index), group, dynamicOffsetsData, start, length);
 		} else {
 			this[native_].setBindGroup(Number(index), group);
 		}

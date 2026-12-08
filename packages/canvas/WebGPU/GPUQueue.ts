@@ -6,6 +6,9 @@ import { GPUImageCopyExternalImage, GPUImageCopyTexture, GPUImageCopyTextureTagg
 import { GPUExtent3D } from './Types';
 import { isCanvasView, isOffscreenCanvas } from '../Canvas/utils';
 import { elementAsset, resolveElementSource } from '../Canvas/drawable/common';
+
+const _singleCommandBuffer: any[] = [null];
+
 export class GPUQueue {
 	[native_]: any;
 
@@ -215,19 +218,34 @@ export class GPUQueue {
 	}
 
 	submit(commands: GPUCommandBuffer[]) {
-		if (Array.isArray(commands)) {
-			this[native_].submit(
-				commands.map((command) => {
-					return command[native_];
-				}),
-			);
-			// submit() consumes the command buffers; release them now instead of via GC
-			for (let i = 0; i < commands.length; i++) {
-				const command = commands[i] as any;
-				command?.[native_]?.destroy?.();
-				if (command) {
-					command[native_] = null;
+		if (!Array.isArray(commands) || commands.length === 0) {
+			return;
+		}
+		if (commands.length === 1) {
+			const command = commands[0] as any;
+			const nativeCommand = command?.[native_];
+			if (nativeCommand) {
+				_singleCommandBuffer[0] = nativeCommand;
+				try {
+					this[native_].submit(_singleCommandBuffer);
+				} finally {
+					_singleCommandBuffer[0] = null;
 				}
+				nativeCommand.destroy?.();
+				command[native_] = null;
+			}
+			return;
+		}
+		const nativeCommands = new Array(commands.length);
+		for (let i = 0; i < commands.length; i++) {
+			nativeCommands[i] = commands[i]?.[native_];
+		}
+		this[native_].submit(nativeCommands);
+		for (let i = 0; i < commands.length; i++) {
+			const command = commands[i] as any;
+			command?.[native_]?.destroy?.();
+			if (command) {
+				command[native_] = null;
 			}
 		}
 	}
@@ -245,22 +263,56 @@ export class GPUQueue {
 	}
 
 	writeBuffer(buffer: GPUBuffer, bufferOffset: number, data: BufferSource | Array<number>, dataOffset: number = 0, size?: number) {
+		if (!data) return;
+
 		// WebGPU spec: when `data` is a TypedArray, `dataOffset` and `size` are in
 		// elements. When `data` is an ArrayBuffer or DataView, they are in bytes.
 		// Native expects bytes — so we normalize here.
-		let view: ArrayBufferView;
+		if (dataOffset < 0) dataOffset = 0;
+
 		if (Array.isArray(data)) {
-			view = new Uint8Array(data);
-		} else if (data instanceof ArrayBuffer) {
-			view = new Uint8Array(data);
-		} else {
-			view = data as ArrayBufferView;
+			const u8 = new Uint8Array(data);
+			const availableBytes = Math.max(0, u8.byteLength - dataOffset);
+			let writeBytes = size === undefined ? availableBytes : size;
+			if (writeBytes < 0) writeBytes = 0;
+			if (writeBytes > availableBytes) writeBytes = availableBytes;
+			if (writeBytes === 0) return;
+
+			const needsPad = (bufferOffset & 3) !== 0 || (writeBytes & 3) !== 0;
+			if (needsPad) {
+				const padded = new Uint8Array(this.alignTo4(writeBytes));
+				padded.set(u8.subarray(dataOffset, dataOffset + writeBytes));
+				this[native_].writeBuffer(buffer?.[native_], bufferOffset ?? 0, padded, 0, padded.byteLength);
+			} else {
+				this[native_].writeBuffer(buffer?.[native_], bufferOffset ?? 0, u8, dataOffset, writeBytes);
+			}
+			return;
 		}
 
-		const isTyped = ArrayBuffer.isView(view) && !(view instanceof DataView);
+		if (data instanceof ArrayBuffer) {
+			const availableBytes = Math.max(0, data.byteLength - dataOffset);
+			let writeBytes = size === undefined ? availableBytes : size;
+			if (writeBytes < 0) writeBytes = 0;
+			if (writeBytes > availableBytes) writeBytes = availableBytes;
+			if (writeBytes === 0) return;
+
+			const needsPad = (bufferOffset & 3) !== 0 || (writeBytes & 3) !== 0;
+			if (needsPad) {
+				const padded = new Uint8Array(this.alignTo4(writeBytes));
+				padded.set(new Uint8Array(data, dataOffset, writeBytes));
+				this[native_].writeBuffer(buffer?.[native_], bufferOffset ?? 0, padded, 0, padded.byteLength);
+			} else {
+				this[native_].writeBuffer(buffer?.[native_], bufferOffset ?? 0, data, dataOffset, writeBytes);
+			}
+			return;
+		}
+
+		const view = data as ArrayBufferView;
+		if (!ArrayBuffer.isView(view)) return;
+
+		const isTyped = !(view instanceof DataView);
 		const elemSize = isTyped ? ((view as any).BYTES_PER_ELEMENT ?? 1) : 1;
 
-		if (dataOffset < 0) dataOffset = 0;
 		const dataByteOffset = dataOffset * elemSize;
 		const availableBytes = Math.max(0, view.byteLength - dataByteOffset);
 		let writeBytes = size === undefined ? availableBytes : size * elemSize;
@@ -269,20 +321,16 @@ export class GPUQueue {
 
 		if (writeBytes === 0) return;
 
-		// Build a contiguous byte view at the requested offset (no copy).
-		const u8 = new Uint8Array(view.buffer, view.byteOffset + dataByteOffset, writeBytes);
-
 		// wgpu requires 4-byte alignment of bufferOffset and total size.
 		const needsPad = (bufferOffset & 3) !== 0 || (writeBytes & 3) !== 0;
 		if (needsPad) {
+			const u8 = new Uint8Array(view.buffer, view.byteOffset + dataByteOffset, writeBytes);
 			const padded = new Uint8Array(this.alignTo4(writeBytes));
 			padded.set(u8);
 			this[native_].writeBuffer(buffer?.[native_], bufferOffset ?? 0, padded, 0, padded.byteLength);
 		} else {
-			this[native_].writeBuffer(buffer?.[native_], bufferOffset ?? 0, u8, 0, writeBytes);
+			this[native_].writeBuffer(buffer?.[native_], bufferOffset ?? 0, view, dataByteOffset, writeBytes);
 		}
-
-		void view;
 	}
 
 	writeTexture(destination: GPUImageCopyTexture, data: BufferSource, dataLayout: GPUImageDataLayout, size: GPUExtent3D) {

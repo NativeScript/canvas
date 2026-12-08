@@ -822,10 +822,8 @@ pub unsafe extern "C" fn canvas_native_webgpu_queue_copy_gpu_context_to_texture(
     let mut texture = None;
     if let Some(current_texture) = context.current_texture.lock().as_ref() {
         texture = Some(Arc::clone(&current_texture.texture));
-    } else if let Some(drawing) = context.drawing.lock().as_ref() {
-        texture = Some(Arc::clone(&drawing.texture));
-    } else if let Some(read_back_texture) = context.read_back_texture.lock().as_ref() {
-        texture = Some(Arc::clone(&read_back_texture.texture));
+    } else if let Some((frame, _, _)) = crate::webgpu::gpu_canvas_context::last_frame(context) {
+        texture = Some(frame);
     }
 
     if let Some(texture) = texture {

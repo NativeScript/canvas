@@ -79,12 +79,18 @@ impl CanvasGPUBuffer {
 
     pub fn destroy(&self) {
         // After the queued work that may still use it.
-        super::gpu_device::timeline_of(&self.error_sink).drain();
-        self.buffer.destroy();
+        let buffer = Arc::clone(&self.buffer);
+        super::gpu_device::timeline_of(&self.error_sink)
+            .get()
+            .record(Box::new(move || buffer.destroy()));
     }
 
     pub fn unmap(&self) {
-        self.buffer.unmap();
+        // After a mapAsync still waiting on the queue thread, which this aborts.
+        let buffer = Arc::clone(&self.buffer);
+        super::gpu_device::timeline_of(&self.error_sink)
+            .get()
+            .record(Box::new(move || buffer.unmap()));
     }
 }
 
@@ -213,8 +219,6 @@ pub extern "C" fn canvas_native_webgpu_buffer_map_async(
         return;
     }
     let buffer = unsafe { &*buffer };
-    // Mapping must follow the queued submits that use the buffer.
-    super::gpu_device::timeline_of(&buffer.error_sink).drain();
     let offset: u64 = offset.try_into().ok().unwrap_or_default();
     let size: Option<u64> = size.try_into().ok();
 
@@ -256,11 +260,18 @@ pub extern "C" fn canvas_native_webgpu_buffer_map_async(
         }
     });
 
-    if buffer
-        .buffer
-        .map_async(mode, offset, size, Some(callback))
-        .is_some()
-    {
-        poll_mappings(Arc::clone(&buffer.instance));
-    }
+    // After the queued submits that use the buffer, without waiting for them.
+    let target = Arc::clone(&buffer.buffer);
+    let instance = Arc::clone(&buffer.instance);
+    let scopes = super::gpu_device::scopes_of(&buffer.error_sink);
+    super::gpu_device::timeline_of(&buffer.error_sink)
+        .get()
+        .enqueue(Box::new(move || {
+            let mapping = super::queue_thread::with_scopes(&scopes, || {
+                target.map_async(mode, offset, size, Some(callback))
+            });
+            if mapping.is_some() {
+                poll_mappings(instance);
+            }
+        }));
 }

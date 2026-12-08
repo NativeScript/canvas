@@ -158,10 +158,14 @@ pub(crate) struct GlShares {
 
 impl GlShares {
     /// The context current.
-    pub(crate) fn release(&mut self) {
+    pub(crate) fn release(&mut self) -> bool {
+        if self.slots.is_empty() {
+            return false;
+        }
         for slot in self.slots.drain(..) {
             slot.delete();
         }
+        true
     }
 }
 

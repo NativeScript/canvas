@@ -124,13 +124,18 @@ pub fn resize_gl(context: &mut CanvasRenderingContext2D, width: f32, height: f32
         return;
     }
 
+    if context.gl_context.as_ref().is_some_and(|gl| gl.is_shared()) {
+        Context::resize_gl(context, width, height, density, 0, 0, alpha, ppi);
+        return;
+    }
+
     let mut fb = [0];
     context.clear_rect(0., 0., width, height);
     context.flush_and_render_to_surface();
 
     // The view's layer changed size; its drawable follows, and is what the surface wraps.
     #[cfg(any(target_os = "ios", target_os = "visionos", target_os = "tvos"))]
-    if let Some(gl) = context.gl_context.as_mut() {
+    if let Some(gl) = context.gl_context.as_mut().and_then(|gl| gl.as_owned_mut()) {
         gl.resize_drawable(width as i32, height as i32);
         gl.bind_drawable();
     }
@@ -139,7 +144,7 @@ pub fn resize_gl(context: &mut CanvasRenderingContext2D, width: f32, height: f32
     #[cfg(any(target_os = "android", target_os = "linux"))]
     let color_space = context.surface_data().color_space();
     #[cfg(any(target_os = "android", target_os = "linux"))]
-    if let Some(gl) = context.gl_context.as_mut() {
+    if let Some(gl) = context.gl_context.as_mut().and_then(|gl| gl.as_owned_mut()) {
         if gl.is_pbuffer() {
             let mut attr = canvas_core::context_attributes::ContextAttributes::new(
                 alpha,
@@ -547,7 +552,7 @@ impl CanvasRenderingContext2D {
         }
 
         #[cfg(feature = "gl")]
-        if self.context.gl_context.is_some() {
+        if self.context.gl_context.as_ref().is_some_and(|gl| !gl.is_shared()) {
             self.context.present_to_window();
             if let Some(context) = self.context.gl_context.as_ref() {
                 context.swap_buffers();
@@ -584,9 +589,11 @@ impl CanvasRenderingContext2D {
 
     #[cfg(feature = "gl")]
     pub fn swap_buffers(&mut self) -> bool {
-        self.context.present_to_window();
-        if let Some(ref context) = self.context.gl_context {
-            return context.swap_buffers();
+        if self.context.gl_context.as_ref().is_some_and(|gl| !gl.is_shared()) {
+            self.context.present_to_window();
+            if let Some(ref context) = self.context.gl_context {
+                return context.swap_buffers();
+            }
         }
         false
     }

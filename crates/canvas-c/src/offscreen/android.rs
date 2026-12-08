@@ -61,15 +61,19 @@ pub fn update_2d_surface(
         } else {
             None
         };
-        let mut attr = surface_attributes(context);
-        if let Some(gl_context) = context.gl_context.as_mut() {
-            let handle = RawWindowHandle::AndroidNdk(AndroidNdkWindowHandle::new(window));
-            gl_context.set_window_surface(&mut attr, width, height, handle);
-            gl_context.make_current();
-        }
-        context.use_offscreen_for_window();
-        if let Some(pixels) = pixels {
-            context.draw_pixels(&pixels);
+        if context.gl_context.as_ref().is_some_and(|gl| gl.is_shared()) {
+            context.promote_gl_to_window(window, width, height, pixels.as_ref());
+        } else {
+            let mut attr = surface_attributes(context);
+            if let Some(gl_context) = context.gl_context.as_mut().and_then(|gl| gl.as_owned_mut()) {
+                let handle = RawWindowHandle::AndroidNdk(AndroidNdkWindowHandle::new(window));
+                gl_context.set_window_surface(&mut attr, width, height, handle);
+                gl_context.make_current();
+            }
+            context.use_offscreen_for_window();
+            if let Some(pixels) = pixels {
+                context.draw_pixels(&pixels);
+            }
         }
         if context.presents_through_window() {
             context.present_to_window();
@@ -100,8 +104,11 @@ pub fn detach_2d_surface(context: &mut CanvasRenderingContext2D) {
     let width = context.surface_data().width() as i32;
     let height = context.surface_data().height() as i32;
     let mut attr = surface_attributes(context);
+    if let Some(gl_context) = context.gl_context.as_ref() {
+        gl_context.make_current();
+    }
     context.flush_and_render_to_surface();
-    if let Some(gl_context) = context.gl_context.as_mut() {
+    if let Some(gl_context) = context.gl_context.as_mut().and_then(|gl| gl.as_owned_mut()) {
         gl_context.resize_pbuffer(&mut attr, width, height);
         gl_context.make_current();
     }

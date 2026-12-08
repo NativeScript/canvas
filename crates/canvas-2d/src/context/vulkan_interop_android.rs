@@ -159,10 +159,12 @@ pub(crate) struct VulkanInterop {
 
 impl VulkanInterop {
     /// The context current.
-    pub(crate) fn release(&mut self) {
+    pub(crate) fn release(&mut self) -> bool {
         if let (Some(import), Some(egl)) = (self.import.take(), egl()) {
             unsafe { import.delete(egl) };
+            return true;
         }
+        false
     }
 }
 

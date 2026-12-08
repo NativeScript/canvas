@@ -156,7 +156,7 @@ fn apply_clips(canvas: &Canvas, clips: &[DeviceClip]) {
     }
 }
 
-fn apply_state(canvas: &Canvas, stack: &[State], current: &State, matrix: &M44) {
+pub(crate) fn apply_state(canvas: &Canvas, stack: &[State], current: &State, matrix: &M44) {
     for level in stack {
         apply_clips(canvas, &level.clips);
         canvas.set_matrix(&level.saved_matrix);

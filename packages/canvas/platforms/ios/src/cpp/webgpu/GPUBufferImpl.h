@@ -5,6 +5,7 @@
 #ifndef CANVAS_ANDROID_GPUBUFFERIMPL_H
 #define CANVAS_ANDROID_GPUBUFFERIMPL_H
 
+#include <limits>
 #include "Helpers.h"
 #include "ObjectWrapperImpl.h"
 #include "ArcHandle.h"
@@ -14,7 +15,7 @@ class GPUBufferImpl : ObjectWrapperImpl {
 public:
     explicit GPUBufferImpl(const CanvasGPUBuffer *buffer);
 
-    ~GPUBufferImpl() = default;
+    ~GPUBufferImpl() override { ReleaseExternalMemory(); }
 
     const CanvasGPUBuffer *GetGPUBuffer();
 
@@ -32,6 +33,11 @@ public:
         SetNativeType(buffer, NativeType::GPUBuffer);
         object->SetAlignedPointerInInternalField(0, buffer, ObjectWrapperImpl::kInternalFieldTag);
         buffer->BindFinalizer(isolate, object);
+        uint64_t size = canvas_native_webgpu_buffer_size(buffer->GetGPUBuffer());
+        int64_t clamped = size > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())
+                          ? std::numeric_limits<int64_t>::max()
+                          : static_cast<int64_t>(size);
+        buffer->SetExternalMemory(isolate, clamped);
         return scope.Escape(object);
     }
 

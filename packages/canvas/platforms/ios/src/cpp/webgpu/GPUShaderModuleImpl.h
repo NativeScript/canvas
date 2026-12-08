@@ -12,9 +12,10 @@
 
 class GPUShaderModuleImpl : ObjectWrapperImpl {
 public:
-    explicit GPUShaderModuleImpl(const CanvasGPUShaderModule *shaderModule);
+    explicit GPUShaderModuleImpl(const CanvasGPUShaderModule *shaderModule,
+                                 int64_t estimatedBytes = 0);
 
-    ~GPUShaderModuleImpl() = default;
+    ~GPUShaderModuleImpl() override { ReleaseExternalMemory(); }
 
     const CanvasGPUShaderModule *GetShaderModule();
 
@@ -33,6 +34,7 @@ public:
         SetNativeType(shaderModule, NativeType::GPUShaderModule);
         object->SetAlignedPointerInInternalField(0, shaderModule, ObjectWrapperImpl::kInternalFieldTag);
         shaderModule->BindFinalizer(isolate, object);
+        shaderModule->SetExternalMemory(isolate, shaderModule->estimatedBytes_);
         return scope.Escape(object);
     }
 
@@ -43,6 +45,7 @@ public:
 
 private:
     ArcHandle<CanvasGPUShaderModule, canvas_native_webgpu_shader_module_release> shaderModule_;
+    int64_t estimatedBytes_ = 0;
 };
 
 

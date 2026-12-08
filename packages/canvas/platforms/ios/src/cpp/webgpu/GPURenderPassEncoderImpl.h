@@ -26,6 +26,12 @@ public:
     static v8::CFunction fast_draw_indirect_;
     static v8::CFunction fast_draw_indexed_indirect_;
     static v8::CFunction fast_set_index_buffer_;
+    static v8::CFunction fast_end_;
+    static v8::CFunction fast_destroy_;
+
+    static void FastEnd(v8::Local<v8::Object> receiver_obj);
+
+    static void FastDestroy(v8::Local<v8::Object> receiver_obj);
 
     // indexFormat: 0 = uint16, 1 = uint32.
     static void FastSetIndexBuffer(v8::Local<v8::Object> receiver_obj,

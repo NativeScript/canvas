@@ -273,6 +273,65 @@ public:
     std::unique_ptr<v8::Persistent<v8::FunctionTemplate>> GPUCompilationMessageTmpl = std::unique_ptr<v8::Persistent<v8::FunctionTemplate>>(
             nullptr);
 
+    struct WebGPUKeys {
+        v8::Eternal<v8::String> label;
+        v8::Eternal<v8::String> colorAttachments;
+        v8::Eternal<v8::String> clearValue;
+        v8::Eternal<v8::String> view;
+        v8::Eternal<v8::String> resolveTarget;
+        v8::Eternal<v8::String> loadOp;
+        v8::Eternal<v8::String> storeOp;
+        v8::Eternal<v8::String> maxDrawCount;
+        v8::Eternal<v8::String> depthStencilAttachment;
+        v8::Eternal<v8::String> depthClearValue;
+        v8::Eternal<v8::String> depthLoadOp;
+        v8::Eternal<v8::String> depthStoreOp;
+        v8::Eternal<v8::String> depthReadOnly;
+        v8::Eternal<v8::String> stencilClearValue;
+        v8::Eternal<v8::String> stencilLoadOp;
+        v8::Eternal<v8::String> stencilStoreOp;
+        v8::Eternal<v8::String> stencilReadOnly;
+        v8::Eternal<v8::String> occlusionQuerySet;
+        v8::Eternal<v8::String> timestampWrites;
+        v8::Eternal<v8::String> querySet;
+        v8::Eternal<v8::String> beginningOfPassWriteIndex;
+        v8::Eternal<v8::String> endOfPassWriteIndex;
+        v8::Eternal<v8::String> r;
+        v8::Eternal<v8::String> g;
+        v8::Eternal<v8::String> b;
+        v8::Eternal<v8::String> a;
+        v8::Eternal<v8::String> width;
+        v8::Eternal<v8::String> height;
+        v8::Eternal<v8::String> depthOrArrayLayers;
+        v8::Eternal<v8::String> aspect;
+        v8::Eternal<v8::String> arrayLayerCount;
+        v8::Eternal<v8::String> mipLevelCount;
+        v8::Eternal<v8::String> baseArrayLayer;
+        v8::Eternal<v8::String> baseMipLevel;
+        v8::Eternal<v8::String> format;
+        v8::Eternal<v8::String> dimension;
+        v8::Eternal<v8::String> usage;
+        v8::Eternal<v8::String> texture;
+        v8::Eternal<v8::String> mipLevel;
+        v8::Eternal<v8::String> origin;
+        v8::Eternal<v8::String> x;
+        v8::Eternal<v8::String> y;
+        v8::Eternal<v8::String> z;
+        v8::Eternal<v8::String> offset;
+        v8::Eternal<v8::String> bytesPerRow;
+        v8::Eternal<v8::String> rowsPerImage;
+    } webgpu_keys_;
+
+    inline static v8::Local<v8::String>
+    GetKey(v8::Isolate *isolate, v8::Eternal<v8::String> &slot, const char *name) {
+        if (slot.IsEmpty()) {
+            slot.Set(isolate,
+                     v8::String::NewFromUtf8(isolate, name, v8::NewStringType::kInternalized)
+                             .ToLocalChecked());
+        }
+        return slot.Get(isolate);
+    }
+
 private:
     static std::shared_ptr<ConcurrentMap<v8::Isolate *,
             std::shared_ptr<Caches>>>

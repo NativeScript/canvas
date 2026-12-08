@@ -5,8 +5,10 @@
 #ifndef CANVAS_ANDROID_GPUUTILS_H
 #define CANVAS_ANDROID_GPUUTILS_H
 
+#include <string_view>
 #include "Common.h"
 #include "Helpers.h"
+#include "Caches.h"
 #include "ObjectWrapperImpl.h"
 #include "GPUSamplerImpl.h"
 #include "GPUTextureViewImpl.h"
@@ -18,13 +20,16 @@ ParseCanvasStoreOp(v8::Isolate *isolate, const v8::Local<v8::Value> &obj) {
     auto ret = CanvasStoreOp::CanvasStoreOpStore;
     if (!obj.IsEmpty()) {
         if (obj->IsUint32()) {
-            ret = (CanvasStoreOp) obj->Uint32Value(isolate->GetCurrentContext()).ToChecked();
+            ret = (CanvasStoreOp) obj.As<v8::Uint32>()->Value();
         } else if (obj->IsString()) {
-            auto val = ConvertFromV8String(isolate, obj);
-            if (val == "discard") {
-                ret = CanvasStoreOp::CanvasStoreOpDiscard;
-            } else if (val == "store") {
-                ret = CanvasStoreOp::CanvasStoreOpStore;
+            v8::String::Utf8Value utf8(isolate, obj);
+            if (*utf8 != nullptr) {
+                std::string_view val(*utf8, static_cast<size_t>(utf8.length()));
+                if (val == "discard") {
+                    ret = CanvasStoreOp::CanvasStoreOpDiscard;
+                } else if (val == "store") {
+                    ret = CanvasStoreOp::CanvasStoreOpStore;
+                }
             }
         }
     }
@@ -36,13 +41,16 @@ ParseCanvasLoadOp(v8::Isolate *isolate, const v8::Local<v8::Value> &obj) {
     auto ret = CanvasLoadOp::CanvasLoadOpClear;
     if (!obj.IsEmpty()) {
         if (obj->IsUint32()) {
-            ret = (CanvasLoadOp) obj->Uint32Value(isolate->GetCurrentContext()).ToChecked();
+            ret = (CanvasLoadOp) obj.As<v8::Uint32>()->Value();
         } else if (obj->IsString()) {
-            auto val = ConvertFromV8String(isolate, obj);
-            if (val == "clear") {
-                ret = CanvasLoadOp::CanvasLoadOpClear;
-            } else if (val == "load") {
-                ret = CanvasLoadOp::CanvasLoadOpLoad;
+            v8::String::Utf8Value utf8(isolate, obj);
+            if (*utf8 != nullptr) {
+                std::string_view val(*utf8, static_cast<size_t>(utf8.length()));
+                if (val == "clear") {
+                    ret = CanvasLoadOp::CanvasLoadOpClear;
+                } else if (val == "load") {
+                    ret = CanvasLoadOp::CanvasLoadOpLoad;
+                }
             }
         }
     }
@@ -657,38 +665,40 @@ ParseExtent3d(v8::Isolate *isolate, const v8::Local<v8::Value> &obj) {
             v8::Local<v8::Value> width;
             if (array->Get(context, 0).ToLocal(&width) &&
                 width->IsUint32()) {
-                ret.width = width->Uint32Value(context).FromJust();
+                ret.width = width.As<v8::Uint32>()->Value();
             }
 
             v8::Local<v8::Value> height;
             if (array->Get(context, 1).ToLocal(&height) &&
                 height->IsUint32()) {
-                ret.height = height->Uint32Value(context).FromJust();
+                ret.height = height.As<v8::Uint32>()->Value();
             }
 
             v8::Local<v8::Value> depthOrArrayLayers;
             if (array->Get(context, 2).ToLocal(
                     &depthOrArrayLayers) && depthOrArrayLayers->IsUint32()) {
-                ret.depth_or_array_layers = depthOrArrayLayers->Uint32Value(context).FromJust();
+                ret.depth_or_array_layers = depthOrArrayLayers.As<v8::Uint32>()->Value();
             }
         } else if (obj->IsObject()) {
+            auto cache = Caches::Get(isolate);
+            auto &keys = cache->webgpu_keys_;
             auto extObj = obj.As<v8::Object>();
             v8::Local<v8::Value> width;
-            if (extObj->Get(context, ConvertToV8String(isolate, "width")).ToLocal(&width) &&
+            if (extObj->Get(context, Caches::GetKey(isolate, keys.width, "width")).ToLocal(&width) &&
                 width->IsUint32()) {
-                ret.width = width->Uint32Value(context).FromJust();
+                ret.width = width.As<v8::Uint32>()->Value();
             }
 
             v8::Local<v8::Value> height;
-            if (extObj->Get(context, ConvertToV8String(isolate, "height")).ToLocal(&height) &&
+            if (extObj->Get(context, Caches::GetKey(isolate, keys.height, "height")).ToLocal(&height) &&
                 height->IsUint32()) {
-                ret.height = height->Uint32Value(context).FromJust();
+                ret.height = height.As<v8::Uint32>()->Value();
             }
 
             v8::Local<v8::Value> depthOrArrayLayers;
-            if (extObj->Get(context, ConvertToV8String(isolate, "depthOrArrayLayers")).ToLocal(
+            if (extObj->Get(context, Caches::GetKey(isolate, keys.depthOrArrayLayers, "depthOrArrayLayers")).ToLocal(
                     &depthOrArrayLayers) && depthOrArrayLayers->IsUint32()) {
-                ret.depth_or_array_layers = depthOrArrayLayers->Uint32Value(context).FromJust();
+                ret.depth_or_array_layers = depthOrArrayLayers.As<v8::Uint32>()->Value();
             }
         }
     }
@@ -715,28 +725,30 @@ ParseColor(v8::Isolate *isolate, const v8::Local<v8::Value> &obj) {
             };
             if (array->Get(context, 0).ToLocal(&r) &&
                 r->IsNumber()) {
-                ret.some.r = r->NumberValue(context).FromJust();
+                ret.some.r = r.As<v8::Number>()->Value();
             }
 
             v8::Local<v8::Value> g;
             if (array->Get(context, 1).ToLocal(&g) &&
                 g->IsNumber()) {
-                ret.some.g = g->NumberValue(context).FromJust();
+                ret.some.g = g.As<v8::Number>()->Value();
             }
 
             v8::Local<v8::Value> b;
             if (array->Get(context, 2).ToLocal(
                     &b) && b->IsNumber()) {
-                ret.some.b = b->NumberValue(context).FromJust();
+                ret.some.b = b.As<v8::Number>()->Value();
             }
 
 
             v8::Local<v8::Value> a;
             if (array->Get(context, 3).ToLocal(
                     &a) && a->IsNumber()) {
-                ret.some.a = a->NumberValue(context).FromJust();
+                ret.some.a = a.As<v8::Number>()->Value();
             }
         } else if (obj->IsObject()) {
+            auto cache = Caches::Get(isolate);
+            auto &keys = cache->webgpu_keys_;
             auto colorObj = obj.As<v8::Object>();
             v8::Local<v8::Value> r;
 
@@ -745,27 +757,27 @@ ParseColor(v8::Isolate *isolate, const v8::Local<v8::Value> &obj) {
                     0, 0, 0, 0
             };
 
-            if (colorObj->Get(context, ConvertToV8String(isolate, "r")).ToLocal(&r) &&
+            if (colorObj->Get(context, Caches::GetKey(isolate, keys.r, "r")).ToLocal(&r) &&
                 r->IsNumber()) {
-                ret.some.r = r->NumberValue(context).FromJust();
+                ret.some.r = r.As<v8::Number>()->Value();
             }
 
             v8::Local<v8::Value> g;
-            if (colorObj->Get(context, ConvertToV8String(isolate, "g")).ToLocal(&g) &&
+            if (colorObj->Get(context, Caches::GetKey(isolate, keys.g, "g")).ToLocal(&g) &&
                 g->IsNumber()) {
-                ret.some.g = g->NumberValue(context).FromJust();
+                ret.some.g = g.As<v8::Number>()->Value();
             }
 
             v8::Local<v8::Value> b;
-            if (colorObj->Get(context, ConvertToV8String(isolate, "b")).ToLocal(
+            if (colorObj->Get(context, Caches::GetKey(isolate, keys.b, "b")).ToLocal(
                     &b) && b->IsNumber()) {
-                ret.some.b = b->NumberValue(context).FromJust();
+                ret.some.b = b.As<v8::Number>()->Value();
             }
 
             v8::Local<v8::Value> a;
-            if (colorObj->Get(context, ConvertToV8String(isolate, "a")).ToLocal(
+            if (colorObj->Get(context, Caches::GetKey(isolate, keys.a, "a")).ToLocal(
                     &a) && a->IsNumber()) {
-                ret.some.a = a->NumberValue(context).FromJust();
+                ret.some.a = a.As<v8::Number>()->Value();
             }
         }
     }

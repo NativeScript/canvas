@@ -22,6 +22,26 @@ v8::CFunction GPUComputePassEncoderImpl::fast_set_bind_group_[2] = {
         v8::CFunction::Make(GPUComputePassEncoderImpl::FastSetBindGroupNoOffsets),
         v8::CFunction::Make(GPUComputePassEncoderImpl::FastSetBindGroup),
 };
+v8::CFunction GPUComputePassEncoderImpl::fast_end_ = v8::CFunction::Make(
+        GPUComputePassEncoderImpl::FastEnd);
+v8::CFunction GPUComputePassEncoderImpl::fast_destroy_ = v8::CFunction::Make(
+        GPUComputePassEncoderImpl::FastDestroy);
+
+void GPUComputePassEncoderImpl::FastEnd(v8::Local<v8::Object> receiver_obj) {
+    auto *ptr = GetPointer(receiver_obj);
+    if (ptr == nullptr) {
+        return;
+    }
+    canvas_native_webgpu_compute_pass_encoder_end(ptr->GetComputePass());
+}
+
+void GPUComputePassEncoderImpl::FastDestroy(v8::Local<v8::Object> receiver_obj) {
+    auto *ptr = GetPointer(receiver_obj);
+    if (ptr == nullptr) {
+        return;
+    }
+    ptr->Release();
+}
 
 void GPUComputePassEncoderImpl::FastDispatchWorkgroups(v8::Local<v8::Object> receiver_obj,
                                                        uint32_t x, uint32_t y, uint32_t z) {
@@ -103,12 +123,12 @@ void GPUComputePassEncoderImpl::FastSetBindGroup(v8::Local<v8::Object> receiver_
 
     if (!dynamic_offsets.IsEmpty() && dynamic_offsets->IsUint32Array()) {
         auto buf = dynamic_offsets.As<v8::Uint32Array>();
-        auto store = buf->Buffer()->GetBackingStore();
-        auto data = static_cast<uint8_t *>(store->Data()) + buf->ByteOffset();
-        canvas_native_webgpu_compute_pass_encoder_set_bind_group(
-                ptr->GetComputePass(), index, bindGroup,
-                static_cast<const uint32_t *>(static_cast<void *>(data)), buf->Length(),
-                (size_t) start, (size_t) length);
+        WithTypedArrayData<uint32_t>(buf, [&](const uint32_t *data, size_t count) {
+            canvas_native_webgpu_compute_pass_encoder_set_bind_group(
+                    ptr->GetComputePass(), index, bindGroup,
+                    data, count,
+                    static_cast<size_t>(start), static_cast<size_t>(length));
+        });
         return;
     }
 
@@ -168,9 +188,7 @@ v8::Local<v8::FunctionTemplate> GPUComputePassEncoderImpl::GetCtor(v8::Isolate *
     SetFastMethod(isolate, tmpl, "dispatchWorkgroupsIndirect", DispatchWorkgroupsIndirect,
                   &fast_dispatch_workgroups_indirect_, v8::Local<v8::Value>());
 
-    tmpl->Set(
-            ConvertToV8String(isolate, "end"),
-            v8::FunctionTemplate::New(isolate, &End));
+    SetFastMethod(isolate, tmpl, "end", End, &fast_end_, v8::Local<v8::Value>());
 
     tmpl->Set(
             ConvertToV8String(isolate, "insertDebugMarker"),
@@ -190,9 +208,7 @@ v8::Local<v8::FunctionTemplate> GPUComputePassEncoderImpl::GetCtor(v8::Isolate *
     SetFastMethod(isolate, tmpl, "setPipeline", SetPipeline, &fast_set_pipeline_,
                   v8::Local<v8::Value>());
 
-    tmpl->Set(
-            ConvertToV8String(isolate, "destroy"),
-            v8::FunctionTemplate::New(isolate, &Destroy));
+    SetFastMethod(isolate, tmpl, "destroy", Destroy, &fast_destroy_, v8::Local<v8::Value>());
 
 
     cache->GPUComputePassEncoderTmpl =
@@ -367,19 +383,19 @@ void GPUComputePassEncoderImpl::SetBindGroup(const v8::FunctionCallbackInfo<v8::
     auto index = indexVal->Uint32Value(context).FromJust();
 
 
-    if (dynamicOffsets->IsUint8Array()) {
+    if (dynamicOffsets->IsUint32Array()) {
         auto buf = dynamicOffsets.As<v8::Uint32Array>();
-        auto buffer = buf->Buffer();
-        auto store = buffer->GetBackingStore();
-        auto offset = buf->ByteOffset();
-        auto data = static_cast<uint8_t *>(buffer->GetBackingStore()->Data()) + offset;
-        auto size = buf->Length();
-        auto start = (size_t) dynamicOffsetsStart->NumberValue(context).FromJust();
-        auto offset_length = (size_t) dynamicOffsetsLength->NumberValue(context).FromJust();
-        canvas_native_webgpu_compute_pass_encoder_set_bind_group(ptr->GetComputePass(), index,
-                                                                 bindGroup,
-                                                                 static_cast<const uint32_t *>(static_cast<void *>(data)),
-                                                                 size, start, offset_length);
+        auto start = dynamicOffsetsStart->IsNumber()
+                     ? static_cast<size_t>(dynamicOffsetsStart.As<v8::Number>()->Value())
+                     : 0;
+        auto offset_length = dynamicOffsetsLength->IsNumber()
+                             ? static_cast<size_t>(dynamicOffsetsLength.As<v8::Number>()->Value())
+                             : buf->Length();
+        WithTypedArrayData<uint32_t>(buf, [&](const uint32_t *data, size_t count) {
+            canvas_native_webgpu_compute_pass_encoder_set_bind_group(ptr->GetComputePass(), index,
+                                                                     bindGroup,
+                                                                     data, count, start, offset_length);
+        });
     } else {
         canvas_native_webgpu_compute_pass_encoder_set_bind_group(ptr->GetComputePass(), index,
                                                                  bindGroup,

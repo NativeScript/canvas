@@ -12,10 +12,25 @@
 
 class GPUCommandBufferImpl : ObjectWrapperImpl {
 public:
+    static constexpr int64_t kNominalExternalBytes = 4096;
+
+    static v8::CFunction fast_destroy_;
+
+    static void FastDestroy(v8::Local<v8::Object> receiver_obj);
+
     explicit GPUCommandBufferImpl(const CanvasGPUCommandBuffer *commandBuffer);
 
+    ~GPUCommandBufferImpl() override { ReleaseExternalMemory(); }
+
     // Deterministic dispose, called from Destroy() at queue.submit(). See ArcHandle.h.
-    void Release() { commandBuffer_.reset(); }
+    void Release() {
+        commandBuffer_.reset();
+        ReleaseExternalMemory();
+    }
+
+    void ClearExternalMemory(v8::Isolate *isolate) {
+        SetExternalMemory(isolate, 0);
+    }
 
     const CanvasGPUCommandBuffer *GetGPUCommandBuffer();
 
@@ -36,6 +51,7 @@ public:
         SetNativeType(commandBuffer, NativeType::GPUCommandBuffer);
         object->SetAlignedPointerInInternalField(0, commandBuffer, ObjectWrapperImpl::kInternalFieldTag);
         commandBuffer->BindFinalizer(isolate, object);
+        commandBuffer->SetExternalMemory(isolate, kNominalExternalBytes);
         return scope.Escape(object);
     }
 

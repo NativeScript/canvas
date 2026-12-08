@@ -305,6 +305,8 @@ declare module org {
 				public initContext(type: string, alpha: boolean, antialias: boolean, depth: boolean, failIfMajorPerformanceCaveat: boolean, powerPreference: number, premultipliedAlpha: boolean, preserveDrawingBuffer: boolean, stencil: boolean, desynchronized: boolean, xrCompatible: boolean): void;
 				public initContextWithJsonString(value: string, key: string): void;
 				public setIgnoreTouchEvents(value: boolean): void;
+				public getAspectAxis(): number;
+				public setAspectAxis(value: number): void;
 				public getListener(): org.nativescript.canvas.NSCCanvas.Listener;
 				public static setForceGL(value: boolean): void;
 				public static loadLib(): void;

@@ -929,8 +929,8 @@ pub unsafe extern "C" fn canvas_native_webgpu_queue_submit(
         .collect::<Vec<_>>();
 
     let target = Arc::clone(&queue.queue);
-    let scopes = super::gpu_device::scopes_of(&queue.error_sink);
-    super::gpu_device::timeline_of(&queue.error_sink)
+    let (timeline, scopes) = super::gpu_device::timeline_and_scopes_of(&queue.error_sink);
+    timeline
         .get()
         .enqueue(Box::new(move || {
             let command_buffers = buffers
@@ -1091,8 +1091,8 @@ pub unsafe extern "C" fn canvas_native_webgpu_queue_write_texture(
 
     let bytes = data.to_vec();
     let target = Arc::clone(&queue.queue);
-    let scopes = super::gpu_device::scopes_of(&queue.error_sink);
-    super::gpu_device::timeline_of(&queue.error_sink)
+    let (timeline, scopes) = super::gpu_device::timeline_and_scopes_of(&queue.error_sink);
+    timeline
         .get()
         .record(Box::new(move || {
             super::queue_thread::with_scopes(&scopes, || {

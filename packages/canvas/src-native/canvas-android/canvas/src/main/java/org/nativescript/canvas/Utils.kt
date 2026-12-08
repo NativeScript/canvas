@@ -2,6 +2,8 @@ package org.nativescript.canvas
 
 import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
+import android.opengl.EGL14
+import android.opengl.EGLContext
 import android.opengl.GLES20
 import android.os.Build
 import android.os.Environment
@@ -208,12 +210,25 @@ object Utils {
     }
 
 
+    /** The last element is the EGL context the texture lives in; compare with [current2DContextEGL]. */
     @JvmStatic
     fun create2DContextSurfaceTexture(context: Long): Array<Any>? {
         if (!nativeMake2DContextCurrent(context)) return null
         val render = TextureRender()
         render.surfaceCreated()
-        return arrayOf(SurfaceTexture(render.textureId), render.textureId, render)
+        return arrayOf(
+            SurfaceTexture(render.textureId),
+            render.textureId,
+            render,
+            EGL14.eglGetCurrentContext()
+        )
+    }
+
+    /** A 2D canvas moves to a new EGL context when its view surface arrives. */
+    @JvmStatic
+    fun current2DContextEGL(context: Long): EGLContext? {
+        if (!nativeMake2DContextCurrent(context)) return null
+        return EGL14.eglGetCurrentContext()
     }
 
 

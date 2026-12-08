@@ -114,6 +114,7 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 	int _glTextureId = -1;
 	volatile boolean _glHasFrame = false;
 	Object _glRender; // TextureRender — kept alive to own the OES texture
+	Object _glEglContext;
 	private boolean _glInitFailed = false;
 	// Tracks which path currently owns the player's video surface to prevent conflicts.
 	private enum SurfaceOwner { NONE, WEBGL, GL2D, BITMAP, GPU }
@@ -329,6 +330,7 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 
 		private Method canvasCreate2DContextSurfaceTexture;
 		private Method canvasDrawVideoFrameGL;
+		private Method canvasCurrent2DContextEGL;
 
 		private Method canvasUpdateTexImageFor3D;
 		private Method canvasUpdateTexSubImageFor3D;
@@ -368,6 +370,11 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 				if (IS_DEBUG) {
 					android.util.Log.d("JS", "GL fast-path unavailable: " + e);
 				}
+			}
+
+			try {
+				canvasCurrent2DContextEGL = canvasUtils.getDeclaredMethod("current2DContextEGL", Long.TYPE);
+			} catch (Exception ignored) {
 			}
 	
 			try {
@@ -483,6 +490,16 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 				return null;
 			} catch (InvocationTargetException e) {
 				if (IS_DEBUG) android.util.Log.d("JS", "create2DContextSurfaceTexture: " + e.getCause());
+				return null;
+			}
+		}
+
+		/** Null when unknown (older canvas). */
+		Object current2DContextEGL(long context) {
+			if (canvasCurrent2DContextEGL == null) return null;
+			try {
+				return canvasCurrent2DContextEGL.invoke(null, context);
+			} catch (Exception e) {
 				return null;
 			}
 		}
@@ -1138,6 +1155,7 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 		_glSt = (SurfaceTexture) result[0];
 		_glTextureId = (Integer) result[1];
 		_glRender = result[2];
+		_glEglContext = result.length > 3 ? result[3] : null;
 		_glSt.setOnFrameAvailableListener(st -> {
 			_glHasFrame = true;
 			if (_callback != null) _callback.onVideoFrame();
@@ -1165,6 +1183,13 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 			ensureGL2DSurface(context);
 			if (_glSt == null) {
 				return drawFrame2DBitmap(context, sx, sy, sw, sh, dx, dy, dw, dh);
+			}
+		}
+
+		if (_glEglContext != null) {
+			Object current = _utils.current2DContextEGL(context);
+			if (current != null && !current.equals(_glEglContext)) {
+				return recreateGL2DSurface(context, sx, sy, sw, sh, dx, dy, dw, dh);
 			}
 		}
 
@@ -1198,6 +1223,30 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 		setupBitmapSurface();
 		// First frame after transition may be null (decoder just switched surfaces).
 		return drawFrame2DBitmap(context, sx, sy, sw, sh, dx, dy, dw, dh);
+	}
+
+	// A SurfaceTexture only updates on the EGL context it was made on. The old texture is left to
+	// the old context: making that current is not ours to do.
+	private boolean recreateGL2DSurface(long context, float sx, float sy, float sw, float sh, float dx, float dy, float dw, float dh) {
+		SurfaceTexture oldSt = _glSt;
+		Surface oldSurface = _glSurface;
+		oldSt.setOnFrameAvailableListener(null);
+		_glSt = null;
+		_glSurface = null;
+		_glRender = null;
+		_glTextureId = -1;
+		_glEglContext = null;
+		_glHasFrame = false;
+		// Redirect the player before the old surface is released.
+		ensureGL2DSurface(context);
+		boolean recreated = _glSt != null;
+		if (!recreated && _surfaceOwner == SurfaceOwner.GL2D) {
+			_surfaceOwner = SurfaceOwner.NONE;
+			setupBitmapSurface();
+		}
+		try { if (oldSurface != null) oldSurface.release(); } catch (Throwable ignored) {}
+		try { oldSt.release(); } catch (Throwable ignored) {}
+		return recreated ? false : drawFrame2DBitmap(context, sx, sy, sw, sh, dx, dy, dw, dh);
 	}
 
 	public void setPlayer() {

@@ -1188,7 +1188,7 @@ pub extern "C" fn canvas_native_webgl_EXT_disjoint_timer_query_destroy(
 pub struct EXT_sRGB;
 
 #[no_mangle]
-pub extern "C" fn canvas_native_webgl_EXT_sRGB_destroy(value: *mut EXT_disjoint_timer_query) {
+pub extern "C" fn canvas_native_webgl_EXT_sRGB_destroy(value: *mut EXT_sRGB) {
     if value.is_null() {
         return;
     }

@@ -787,6 +787,8 @@ typedef struct EXT_color_buffer_half_float EXT_color_buffer_half_float;
 
 typedef struct EXT_disjoint_timer_query EXT_disjoint_timer_query;
 
+typedef struct EXT_sRGB EXT_sRGB;
+
 typedef struct EXT_shader_texture_lod EXT_shader_texture_lod;
 
 typedef struct EXT_texture_filter_anisotropic EXT_texture_filter_anisotropic;
@@ -4417,7 +4419,7 @@ void canvas_native_webgl_EXT_color_buffer_half_float_destroy(struct EXT_color_bu
 
 void canvas_native_webgl_EXT_disjoint_timer_query_destroy(struct EXT_disjoint_timer_query *value);
 
-void canvas_native_webgl_EXT_sRGB_destroy(struct EXT_disjoint_timer_query *value);
+void canvas_native_webgl_EXT_sRGB_destroy(struct EXT_sRGB *value);
 
 void canvas_native_webgl_EXT_shader_texture_lod_destroy(struct EXT_shader_texture_lod *value);
 

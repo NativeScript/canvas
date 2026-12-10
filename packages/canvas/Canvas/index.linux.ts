@@ -15,6 +15,7 @@ declare const gtk_gesture_drag_new: any, gtk_event_controller_scroll_new: any, g
 declare const gtk_widget_add_controller: any, gtk_widget_remove_controller: any, gtk_widget_set_focusable: any, gtk_widget_grab_focus: any;
 declare const gtk_widget_get_scale_factor: any, gtk_widget_get_root: any, gtk_widget_translate_coordinates: any, gtk_widget_get_width: any, gtk_widget_get_height: any;
 declare const gtk_event_controller_set_propagation_phase: any, gtk_gesture_single_set_button: any, gtk_window_get_default_size: any;
+declare const g_object_ref: any, g_object_unref: any;
 declare const g_signal_connect_data: any, g_signal_handler_disconnect: any, gdk_keyval_name: any, gdk_keyval_to_unicode: any;
 declare const gtk_event_controller_motion_new: any, gtk_event_controller_get_current_event_device: any, gtk_gesture_single_get_current_button: any, gdk_device_get_source: any;
 declare const gtk_root_get_focus: any, gtk_widget_is_ancestor: any, gtk_window_is_active: any, gtk_widget_set_cursor: any, gtk_widget_set_cursor_from_name: any, gtk_widget_get_cursor: any;
@@ -276,6 +277,8 @@ export class Canvas extends NapiCanvas {
 	private _pointerAt: [number, number] | null = null;
 	private _buttons = 0;
 	private _lock: PointerLock | null = null;
+	/** The surface whose scale the canvas follows, and its notify::scale disconnect. */
+	private _scaleSurface: [any, () => void] | null = null;
 
 	constructor(nativeInstance?: any) {
 		super();
@@ -451,6 +454,8 @@ export class Canvas extends NapiCanvas {
 
 	disposeNativeView(): void {
 		this._detachWindow();
+		this._scaleSurface?.[1]();
+		this._scaleSurface = null;
 		for (const disconnect of this._disconnects.splice(0)) {
 			disconnect();
 		}
@@ -754,14 +759,38 @@ export class Canvas extends NapiCanvas {
 	onLayout(left: number, top: number, right: number, bottom: number) {
 		super.onLayout(left, top, right, bottom);
 		this._attachWindow();
+		// the surface to follow exists from here
+		this._syncScale();
 		// Layout units on Linux are DIPs.
 		this._onViewSize(right - left, bottom - top);
 	}
 
+	/** Device pixels per DIP: the surface's scale, fractional too (GTK 4.12+), else the integer factor. */
 	_syncScale() {
 		const widget = this._widget;
 		if (widget) {
-			const scale = gtk_widget_get_scale_factor(widget) || 1;
+			const native = gtk_widget_get_native(widget);
+			const surface = native ? gtk_native_get_surface(native) : null;
+			const getScale = (globalThis as any).gdk_surface_get_scale;
+			// A fractional scale arrives after the window maps, and notify::scale-factor misses it.
+			if (getScale && addressOf(surface) !== addressOf(this._scaleSurface?.[0])) {
+				this._scaleSurface?.[1]();
+				const ref = new WeakRef(this);
+				this._scaleSurface = null;
+				if (addressOf(surface)) {
+					// held, so the disconnect is safe after the window goes
+					g_object_ref(surface);
+					const disconnect = connect(surface, 'notify::scale', ['pointer'], () => ref.deref()?._syncScale());
+					this._scaleSurface = [
+						surface,
+						() => {
+							disconnect();
+							g_object_unref(surface);
+						},
+					];
+				}
+			}
+			const scale = (addressOf(surface) && getScale?.(surface)) || gtk_widget_get_scale_factor(widget) || 1;
 			this._onViewScale(scale, scale);
 		}
 	}

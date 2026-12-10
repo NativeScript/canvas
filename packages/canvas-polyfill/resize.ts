@@ -29,7 +29,8 @@ function liveMetric(name: string, read: () => number) {
 
 // On Windows and Linux the scale and size come from the app window, which does not exist yet when this
 // module loads (the screen reports 1x, 1920x1080 until then).
-liveMetric('devicePixelRatio', () => Screen.mainScreen.scale || 1);
+// Linux lays out in DIPs (scale is 1); its device pixels per DIP are nativeScale, fractional too.
+liveMetric('devicePixelRatio', () => (typeof __LINUX__ !== 'undefined' && __LINUX__ && (Screen.mainScreen as any).nativeScale) || Screen.mainScreen.scale || 1);
 
 // const screenWidth = Screen.mainScreen.widthPixels;
 // const screenHeight = Screen.mainScreen.heightPixels;

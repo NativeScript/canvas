@@ -379,6 +379,8 @@ pub fn canvas_native_webgl2_copy_tex_sub_image3d(
     state: &mut WebGLState,
 ) {
     state.make_current();
+    #[cfg(target_os = "android")]
+    let _resolved = ResolvedRead::take(state, x, y, width, height);
     unsafe {
         gl_bindings::CopyTexSubImage3D(
             target, level, xoffset, yoffset, zoffset, x, y, width, height,

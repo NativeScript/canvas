@@ -104,6 +104,17 @@ export function checkAntialias(gl: any, requested: boolean) {
 	gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
 	arrayEqual(pixel, [0, 255, 0, 255], 'copied pixel');
 	gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+	gl.clearColor(0, 0, 1, 1);
+	gl.clear(gl.COLOR_BUFFER_BIT);
+	gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, 2, 2);
+	equal(gl.getError(), gl.NO_ERROR, 'copyTexSubImage2D from the drawing buffer');
+	gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+	gl.readPixels(1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+	arrayEqual(pixel, [0, 0, 255, 255], 'sub-copied pixel');
+	gl.readPixels(3, 3, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+	arrayEqual(pixel, [0, 255, 0, 255], 'pixel outside the sub-copy');
+	gl.bindFramebuffer(gl.FRAMEBUFFER, null);
 	gl.deleteFramebuffer(fb);
 	gl.deleteTexture(texture);
 }

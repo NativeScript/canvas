@@ -145,7 +145,7 @@ pub(crate) struct WebGLStateInner {
 }
 
 #[cfg(target_os = "android")]
-struct HeldFrame {
+pub(crate) struct HeldFrame {
     framebuffer: u32,
     renderbuffer: u32,
     width: i32,
@@ -235,6 +235,140 @@ impl Drop for HeldFrame {
         unsafe {
             gl_bindings::DeleteFramebuffers(1, &self.framebuffer);
             gl_bindings::DeleteRenderbuffers(1, &self.renderbuffer);
+        }
+    }
+}
+
+/// Android draws into the EGL surface, and drivers need not resolve a multisampled one for
+/// copyTex*: copies from it read a resolved single-sample framebuffer instead. It is blitted on
+/// ES 3, and read back into a texture on an ES 2 context.
+#[cfg(target_os = "android")]
+pub(crate) enum ResolvedRead {
+    Blit(HeldFrame),
+    Readback { framebuffer: u32, texture: u32 },
+}
+
+#[cfg(target_os = "android")]
+impl ResolvedRead {
+    /// `None` unless a copy of `x, y, width, height` reads the multisampled drawing buffer.
+    pub(crate) fn take(
+        state: &WebGLState,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+    ) -> Option<Self> {
+        if !state.get_context_attributes().get_antialias() {
+            return None;
+        }
+        let v2 = state.get_webgl_version() == WebGLVersion::V2;
+        let mut binding = 0;
+        unsafe {
+            gl_bindings::GetIntegerv(
+                if v2 {
+                    gl_bindings::READ_FRAMEBUFFER_BINDING
+                } else {
+                    gl_bindings::FRAMEBUFFER_BINDING
+                },
+                &mut binding,
+            );
+        }
+        if binding != 0 {
+            return None;
+        }
+        let (surface_width, surface_height) = (
+            state.get_drawing_buffer_width(),
+            state.get_drawing_buffer_height(),
+        );
+        if let Some(frame) = unsafe { HeldFrame::take(surface_width, surface_height) } {
+            unsafe {
+                gl_bindings::BindFramebuffer(gl_bindings::READ_FRAMEBUFFER, frame.framebuffer)
+            };
+            return Some(Self::Blit(frame));
+        }
+
+        // Only the part of the copy inside the surface is read; GL handles the rest as before.
+        let (left, bottom) = (x.max(0), y.max(0));
+        let right = x.saturating_add(width).min(surface_width);
+        let top = y.saturating_add(height).min(surface_height);
+        if right <= left || top <= bottom {
+            return None;
+        }
+        let (read_width, read_height) = (right - left, top - bottom);
+        let mut pixels = vec![0u8; read_width as usize * read_height as usize * 4];
+        unsafe {
+            gl_bindings::ReadPixels(
+                left,
+                bottom,
+                read_width,
+                read_height,
+                gl_bindings::RGBA,
+                gl_bindings::UNSIGNED_BYTE,
+                pixels.as_mut_ptr() as *mut c_void,
+            );
+
+            let mut previous = 0;
+            gl_bindings::GetIntegerv(gl_bindings::TEXTURE_BINDING_2D, &mut previous);
+            let mut texture = 0;
+            gl_bindings::GenTextures(1, &mut texture);
+            gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, texture);
+            gl_bindings::TexImage2D(
+                gl_bindings::TEXTURE_2D,
+                0,
+                gl_bindings::RGBA as i32,
+                surface_width,
+                surface_height,
+                0,
+                gl_bindings::RGBA,
+                gl_bindings::UNSIGNED_BYTE,
+                std::ptr::null(),
+            );
+            gl_bindings::TexSubImage2D(
+                gl_bindings::TEXTURE_2D,
+                0,
+                left,
+                bottom,
+                read_width,
+                read_height,
+                gl_bindings::RGBA,
+                gl_bindings::UNSIGNED_BYTE,
+                pixels.as_ptr() as *const c_void,
+            );
+            gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, previous as u32);
+
+            let mut framebuffer = 0;
+            gl_bindings::GenFramebuffers(1, &mut framebuffer);
+            gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, framebuffer);
+            gl_bindings::FramebufferTexture2D(
+                gl_bindings::FRAMEBUFFER,
+                gl_bindings::COLOR_ATTACHMENT0,
+                gl_bindings::TEXTURE_2D,
+                texture,
+                0,
+            );
+            Some(Self::Readback {
+                framebuffer,
+                texture,
+            })
+        }
+    }
+}
+
+#[cfg(target_os = "android")]
+impl Drop for ResolvedRead {
+    fn drop(&mut self) {
+        unsafe {
+            match self {
+                Self::Blit(_) => gl_bindings::BindFramebuffer(gl_bindings::READ_FRAMEBUFFER, 0),
+                Self::Readback {
+                    framebuffer,
+                    texture,
+                } => {
+                    gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, 0);
+                    gl_bindings::DeleteFramebuffers(1, framebuffer);
+                    gl_bindings::DeleteTextures(1, texture);
+                }
+            }
         }
     }
 }

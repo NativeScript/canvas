@@ -141,7 +141,9 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
                 (NSString *)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
 #if !TARGET_OS_SIMULATOR
                 (NSString *)kCVPixelBufferIOSurfacePropertiesKey:  @{},
+#if !TARGET_OS_VISION
                 (NSString *)kCVPixelBufferOpenGLESCompatibilityKey: @YES,
+#endif
                 (NSString *)kCVPixelBufferOpenGLCompatibilityKey: @YES,
 #endif
                 (NSString *)kCVPixelBufferMetalCompatibilityKey: @YES,

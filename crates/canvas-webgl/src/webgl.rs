@@ -753,6 +753,8 @@ pub fn canvas_native_webgl_copy_tex_image2d(
         return;
     }
     state.make_current();
+    #[cfg(target_os = "android")]
+    let _resolved = ResolvedRead::take(state, x, y, width, height);
     unsafe {
         gl_bindings::CopyTexImage2D(target, level, internalformat, x, y, width, height, border)
     }
@@ -770,6 +772,8 @@ pub fn canvas_native_webgl_copy_tex_sub_image2d(
     state: &mut WebGLState,
 ) {
     state.make_current();
+    #[cfg(target_os = "android")]
+    let _resolved = ResolvedRead::take(state, x, y, width, height);
     unsafe { gl_bindings::CopyTexSubImage2D(target, level, xoffset, yoffset, x, y, width, height) }
 }
 

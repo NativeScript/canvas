@@ -16,6 +16,7 @@ import { registerImageBitmapSpec } from './imagebitmap';
 import { registerWebGLSpec } from './webgl';
 import { registerWebGPUSpec } from './webgpu';
 import { registerCanvasSourceSpec } from './canvassource';
+import { registerNativeImageSpec } from './nativeimage';
 import { registerScalingSpec } from './scaling';
 import { registerContextLossSpec } from './contextloss';
 import { registerAudioSpec } from './audio';
@@ -49,6 +50,7 @@ export async function runSpecTests(group: SpecGroup = 'all') {
 	registerWebGLSpec();
 	registerWebGPUSpec();
 	registerCanvasSourceSpec();
+	registerNativeImageSpec();
 	registerScalingSpec();
 	registerLifecycleSpec();
 	registerOffscreenCanvasSpec();

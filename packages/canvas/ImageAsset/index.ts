@@ -288,7 +288,7 @@ export class ImageAsset extends Observable {
 				return (<any>org).nativescript.canvas.NSCImageAsset.loadImageFromBitmap(asset, image);
 			}
 
-			if (__IOS__) {
+			if (__APPLE__) {
 				const asset = NSString.stringWithString(this.native.__getRef());
 				return NSCImageAsset.loadImageFromImageSync(asset.longLongValue, image);
 			}
@@ -321,7 +321,7 @@ export class ImageAsset extends Observable {
 				return;
 			}
 
-			if (__IOS__) {
+			if (__APPLE__) {
 				const asset = NSString.stringWithString(this.native.__getRef());
 				try {
 					NSCImageAsset.loadImageFromImage(asset.longLongValue, image, (done) => {

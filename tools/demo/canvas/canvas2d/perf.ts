@@ -89,6 +89,25 @@ function bench(group: string, name: string, fn: (n: number) => void, opts: Bench
 	console.log(`PERF|${group}|${name}|${iters * callsPerIter}|${best.toFixed(3)}|${nsPerOp.toFixed(1)}|${t}`);
 }
 
+function nativePerfImage(size: number): any {
+	const g = global as any;
+	if (__ANDROID__) {
+		const bitmap = g.android.graphics.Bitmap.createBitmap(size, size, g.android.graphics.Bitmap.Config.ARGB_8888);
+		bitmap.eraseColor(g.android.graphics.Color.rgb(200, 80, 40));
+		return bitmap;
+	}
+	if (__APPLE__) {
+		const format = g.UIGraphicsImageRendererFormat.defaultFormat();
+		format.scale = 1;
+		const renderer = g.UIGraphicsImageRenderer.alloc().initWithSizeFormat(g.CGSizeMake(size, size), format);
+		return renderer.imageWithActions((context) => {
+			g.UIColor.colorWithRedGreenBlueAlpha(0.8, 0.3, 0.15, 1).setFill();
+			context.fillRect(g.CGRectMake(0, 0, size, size));
+		});
+	}
+	return null;
+}
+
 export function runCanvasPerf(canvas: Canvas, willReadFrequently = false) {
 	// `willReadFrequently` swaps the GPU surface for a CPU raster one, which is
 	// the only way getImageData/putImageData stop costing a GPU round trip. Run
@@ -506,6 +525,38 @@ export function runCanvasPerf(canvas: Canvas, willReadFrequently = false) {
 				}
 			},
 			{ iters: 20_000 },
+		);
+	}
+
+	// A native image (Bitmap / UIImage) through drawImage, against the native helper that converts
+	// it on every call (few calls: on Android that path runs out of memory within thousands).
+	const native = nativePerfImage(256);
+	if (native) {
+		bench(
+			'wrapper',
+			'drawImage (native image)',
+			(n) => {
+				for (let i = 0; i < n; i++) {
+					ctx.drawImage(native, 10, 10);
+				}
+			},
+			{ iters: 2_000 },
+		);
+
+		const ptr = ctx.native.__getPointer();
+		bench(
+			'native',
+			'drawImage (native image, converted per call)',
+			(n) => {
+				for (let i = 0; i < n; i++) {
+					if (__ANDROID__) {
+						(global as any).org.nativescript.canvas.NSCCanvasRenderingContext2D.drawImage((global as any).long(ptr), native, 10, 10);
+					} else {
+						(global as any).NSCCanvasRenderingContext2D.drawImage(ptr, native, 10, 10);
+					}
+				}
+			},
+			{ iters: 200 },
 		);
 	}
 

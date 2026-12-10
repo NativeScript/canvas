@@ -36,6 +36,11 @@ for ARCH in $ARCHS; do
     exit 1
   fi
   rm -rf "$DEST/angle-$ARCH"
-  (cd "$DEST" && unzip -q "$ZIP")
+  # Newer Windows runner images ship no unzip; Windows' own tar.exe (bsdtar) reads zip.
+  if command -v unzip >/dev/null; then
+    (cd "$DEST" && unzip -q "$ZIP")
+  else
+    (cd "$DEST" && "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(basename "$ZIP")")
+  fi
   echo "$DEST/angle-$ARCH ($(cat "$DEST/angle-$ARCH/commit.txt"))"
 done

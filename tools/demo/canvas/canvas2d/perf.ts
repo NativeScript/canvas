@@ -560,6 +560,47 @@ export function runCanvasPerf(canvas: Canvas, willReadFrequently = false) {
 		);
 	}
 
+	// Few calls: a threaded canvas keeps every copy until its frame is drawn.
+	for (const [size, iters] of [
+		[256, 200],
+		[1024, 10],
+	]) {
+		const glCanvas = Canvas.createCustomView();
+		(glCanvas as any).width = size;
+		(glCanvas as any).height = size;
+		const gl = glCanvas.getContext('webgl') as any;
+		if (!gl) {
+			break;
+		}
+		gl.clearColor(0, 1, 0, 1);
+		gl.clear(gl.COLOR_BUFFER_BIT);
+		bench(
+			'wrapper',
+			`drawImage (webgl canvas ${size})`,
+			(n) => {
+				for (let i = 0; i < n; i++) {
+					ctx.drawImage(glCanvas, 10, 10);
+				}
+			},
+			{ iters },
+		);
+		// Unthreaded: each copy is released before the next, as with one draw a frame.
+		const direct = Canvas.createCustomView();
+		(direct as any).width = width;
+		(direct as any).height = height;
+		const directCtx = direct.getContext('2d', { threaded: false }) as any;
+		bench(
+			'wrapper',
+			`drawImage (webgl canvas ${size}, unthreaded 2d)`,
+			(n) => {
+				for (let i = 0; i < n; i++) {
+					directCtx.drawImage(glCanvas, 10, 10);
+				}
+			},
+			{ iters: size > 256 ? 50 : 200 },
+		);
+	}
+
 	// ---------------------------------------------------------------- pixels
 	// GPU-backed surfaces have to read back, so these are expected to be orders
 	// of magnitude above everything else; the point is to know by how much.

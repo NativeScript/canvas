@@ -1,8 +1,5 @@
-//! Linux: decoded video frames from @nativescript/canvas-media (`NSCVideoFrame.address`).
-//!
-//! A GL frame is a texture on GDK's EGL display, which canvases share: WebGL copies it on the
-//! GPU through its EGLImage; WebGPU has the producer blit it into an exportable Vulkan image
-//! (`webgpu::linux_video_frame`). Other frames are RGBA rows in memory, uploaded once.
+//! Linux: canvas-media video frames. GL frames are read through their EGLImage (WebGPU's path is
+//! `webgpu::linux_video_frame`); others are RGBA rows in memory.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -255,8 +252,7 @@ impl Unpack {
     }
 }
 
-/// Where a frame goes: `texImage2D/3D` (a 1-deep volume) defines the level unless the texture is
-/// immutable, `texSubImage` writes at the offset.
+/// texImage defines the level (unless immutable); texSubImage writes at the offset.
 #[derive(Clone, Copy)]
 struct Destination {
     target: u32,
@@ -454,9 +450,7 @@ unsafe fn copy(frame: &mut CanvasLinuxVideoFrame, dst: &Destination, flip_y: boo
     }
 }
 
-/// WebGL `texImage2D/3D(video)` from a canvas-media frame: `three_d` writes one slice (`zoffset`),
-/// `sub` the offsets. The frame is RGBA8: sized RGBA formats are kept, others become RGBA.
-/// `false` leaves the caller on its pixel path.
+/// texImage/texSubImage 2D/3D from a canvas-media frame. `false`: upload pixels instead.
 #[no_mangle]
 pub unsafe extern "C" fn canvas_native_webgl_tex_image_video_frame(
     frame: *mut c_void,

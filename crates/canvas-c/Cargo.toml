@@ -33,6 +33,8 @@ raw-window-handle.workspace = true
 wgpu-core = { workspace = true, features = ["wgsl"] }
 wgpu-hal = { workspace = true }
 infer = "0.16.0"
+# WebGL canvases drawn into 2D as GPU textures; the same crate canvas-2d draws with.
+skia-safe.workspace = true
 image = { version = "0.25.5", optional = true }
 
 [target.'cfg(target_os="ios")'.dependencies]
@@ -67,7 +69,6 @@ wgpu-hal = { workspace = true, features = ["dx12"] }
 # gpu_shared_frame: D3D12 types for wgpu-hal's texture_from_raw (it does not re-export them).
 # c2d/d3d, render_thread: threaded 2D (handles, D3D11 for XAML surfaces, thread setup).
 windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Direct3D11", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_System_Com", "Win32_System_Threading"] }
-skia-safe.workspace = true
 
 # Linux: WebGPU on Vulkan, frames shown through exportable image memory.
 [target.'cfg(target_os="linux")'.dependencies]

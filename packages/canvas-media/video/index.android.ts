@@ -127,6 +127,14 @@ export class Video extends VideoBase {
 		return this._readyState;
 	}
 
+	get videoWidth(): number {
+		return this._videoWidth;
+	}
+
+	get videoHeight(): number {
+		return this._videoHeight;
+	}
+
 	static createCustomView() {
 		const video = new Video();
 		video._isCustom = true;

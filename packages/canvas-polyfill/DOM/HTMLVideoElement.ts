@@ -26,6 +26,14 @@ export class HTMLVideoElement extends HTMLElement {
 		}
 	}
 
+	get videoWidth(): number {
+		return this._video?.videoWidth ?? 0;
+	}
+
+	get videoHeight(): number {
+		return this._video?.videoHeight ?? 0;
+	}
+
 	canPlayType(type: string): '' | 'probably' | 'maybe' {
 		if (!this._video) return '';
 		return this._video.canPlayType(type);

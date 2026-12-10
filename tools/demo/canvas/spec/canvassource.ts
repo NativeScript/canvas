@@ -20,8 +20,6 @@ const GREEN: [number, number, number, number] = [0, 255, 0, 255];
 /** Opaque blue, used for WebGPU clears. */
 const BLUE: [number, number, number, number] = [0, 0, 255, 255];
 
-declare const __WINDOWS__: boolean;
-const WINDOWS = typeof __WINDOWS__ !== 'undefined' && __WINDOWS__;
 
 /** A canvas whose 2d context has been filled with a solid colour. */
 function make2DSource(size = 32, colour = 'red') {
@@ -43,6 +41,50 @@ function makeWebGLSource(size = 32, version: 'webgl' | 'webgl2' = 'webgl') {
 	gl.clear(gl.COLOR_BUFFER_BIT);
 	gl.flush();
 	return { canvas, gl };
+}
+
+/** A WebGL canvas, top half red and bottom half green, to catch a source drawn upside down. */
+function makeWebGLTwoTone(size = 32, version: 'webgl' | 'webgl2' = 'webgl') {
+	const source = makeWebGLSource(size, version);
+	if (!source) {
+		return null;
+	}
+	const { gl } = source;
+	gl.enable(gl.SCISSOR_TEST);
+	// GL rows count up from the bottom.
+	gl.scissor(0, size / 2, size, size / 2);
+	gl.clearColor(1, 0, 0, 1);
+	gl.clear(gl.COLOR_BUFFER_BIT);
+	gl.disable(gl.SCISSOR_TEST);
+	gl.flush();
+	return source;
+}
+
+/** A WebGPU canvas, top half red and bottom half blue. */
+async function makeWebGPUTwoTone(size = 32) {
+	const adapter = await navigator.gpu?.requestAdapter();
+	const device = await adapter?.requestDevice();
+	if (!device) {
+		return null;
+	}
+	const canvas = makeCanvas(size, size);
+	const ctx = canvas.getContext('webgpu') as any;
+	const format = navigator.gpu.getPreferredCanvasFormat();
+	ctx.configure({ device, format, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST });
+	const bgra = format.startsWith('bgra');
+	const data = new Uint8Array(size * size * 4);
+	for (let y = 0; y < size; y++) {
+		const [r, g, b] = y < size / 2 ? RED : BLUE;
+		for (let x = 0; x < size; x++) {
+			const i = (y * size + x) * 4;
+			data[i] = bgra ? b : r;
+			data[i + 1] = g;
+			data[i + 2] = bgra ? r : b;
+			data[i + 3] = 255;
+		}
+	}
+	device.queue.writeTexture({ texture: ctx.getCurrentTexture() }, data, { bytesPerRow: size * 4 }, [size, size, 1]);
+	return { canvas, ctx, device };
 }
 
 /** Compare a pixel with a small tolerance — a GPU blit need not be bit exact. */
@@ -123,6 +165,95 @@ export function registerCanvasSourceSpec() {
 
 			const pixel = pixelAt(ctx, 24, 24);
 			ok(pixelNear(pixel, RED), `expected the pattern to tile red, got ${describePixel(pixel)}`);
+		});
+
+		test('drawImage keeps a webgl canvas upright', () => {
+			const source = makeWebGLTwoTone(32);
+			ok(source, 'could not create a webgl context');
+			const { ctx } = make2D(32, 32);
+			ctx.drawImage(source.canvas, 0, 0);
+			const top = pixelAt(ctx, 16, 4);
+			const bottom = pixelAt(ctx, 16, 28);
+			ok(pixelNear(top, RED) && pixelNear(bottom, GREEN), `expected red over green, got ${describePixel(top)} over ${describePixel(bottom)}`);
+		});
+
+		test('drawImage accepts a webgpu canvas', async () => {
+			const source = await makeWebGPUTwoTone(32);
+			ok(source, 'no webgpu device');
+			const { ctx } = make2D(32, 32);
+			ctx.drawImage(source.canvas, 0, 0);
+			const top = pixelAt(ctx, 16, 4);
+			const bottom = pixelAt(ctx, 16, 28);
+			ok(pixelNear(top, RED) && pixelNear(bottom, BLUE), `expected red over blue, got ${describePixel(top)} over ${describePixel(bottom)}`);
+		});
+
+		test('drawImage scales a webgpu canvas', async () => {
+			const source = await makeWebGPUTwoTone(32);
+			ok(source, 'no webgpu device');
+			const { ctx } = make2D(64, 64);
+			ctx.drawImage(source.canvas, 0, 0, 64, 64);
+			const pixel = pixelAt(ctx, 32, 56);
+			ok(pixelNear(pixel, BLUE), `expected blue, got ${describePixel(pixel)}`);
+		});
+
+		test('createPattern accepts a webgpu canvas', async () => {
+			const source = await makeWebGPUTwoTone(32);
+			ok(source, 'no webgpu device');
+			const { ctx } = make2D(64, 64);
+			const pattern = ctx.createPattern(source.canvas, 'repeat');
+			ok(pattern, 'createPattern returned null for a webgpu canvas');
+			ctx.fillStyle = pattern;
+			ctx.fillRect(0, 0, 64, 64);
+			// The tile repeats every 32 rows: row 36 is in the second tile's red half.
+			const pixel = pixelAt(ctx, 16, 36);
+			ok(pixelNear(pixel, RED), `expected red, got ${describePixel(pixel)}`);
+		});
+
+		test('createPattern accepts a webgl canvas', () => {
+			const source = makeWebGLTwoTone(32);
+			ok(source, 'could not create a webgl context');
+			const { ctx } = make2D(32, 32);
+			const pattern = ctx.createPattern(source.canvas, 'repeat');
+			ok(pattern, 'createPattern returned null for a webgl canvas');
+			ctx.fillStyle = pattern;
+			ctx.fillRect(0, 0, 32, 32);
+			const pixel = pixelAt(ctx, 16, 28);
+			ok(pixelNear(pixel, GREEN), `expected green, got ${describePixel(pixel)}`);
+		});
+
+		test('createImageBitmap takes a webgl canvas, upright', async () => {
+			const source = makeWebGLTwoTone(32);
+			ok(source, 'could not create a webgl context');
+			const bitmap = await (global as any).createImageBitmap(source.canvas);
+			equal(bitmap.width, 32, 'width');
+			const { ctx } = make2D(32, 32);
+			ctx.drawImage(bitmap, 0, 0);
+			const top = pixelAt(ctx, 16, 4);
+			const bottom = pixelAt(ctx, 16, 28);
+			ok(pixelNear(top, RED) && pixelNear(bottom, GREEN), `expected red over green, got ${describePixel(top)} over ${describePixel(bottom)}`);
+		});
+
+		test('createImageBitmap takes a webgpu canvas, upright', async () => {
+			const source = await makeWebGPUTwoTone(32);
+			ok(source, 'no webgpu device');
+			const bitmap = await (global as any).createImageBitmap(source.canvas);
+			equal(bitmap.width, 32, 'width');
+			const { ctx } = make2D(32, 32);
+			ctx.drawImage(bitmap, 0, 0);
+			const top = pixelAt(ctx, 16, 4);
+			const bottom = pixelAt(ctx, 16, 28);
+			ok(pixelNear(top, RED) && pixelNear(bottom, BLUE), `expected red over blue, got ${describePixel(top)} over ${describePixel(bottom)}`);
+		});
+
+		test('createImageBitmap crops a webgpu canvas', async () => {
+			const source = await makeWebGPUTwoTone(32);
+			ok(source, 'no webgpu device');
+			const bitmap = await (global as any).createImageBitmap(source.canvas, 0, 16, 32, 16);
+			equal(bitmap.height, 16, 'height');
+			const { ctx } = make2D(32, 16);
+			ctx.drawImage(bitmap, 0, 0);
+			const pixel = pixelAt(ctx, 16, 8);
+			ok(pixelNear(pixel, BLUE), `expected the bottom (blue) half, got ${describePixel(pixel)}`);
 		});
 	});
 
@@ -278,8 +409,7 @@ void main() { gl_FragColor = texture2D(tex, uv); }`,
 			ok(pixelNear(result.pixels, GREEN), `expected green, got ${describePixel(result.pixels)}`);
 		});
 
-		// Node-API hosts only so far; the iOS and Android bindings do not take a WebGPU source yet.
-		if (WINDOWS) {
+		{
 			/** A canvas whose WebGPU context has been cleared to opaque blue. */
 			async function makeWebGPUSource(size = 32) {
 				const adapter = await navigator.gpu?.requestAdapter();
@@ -564,5 +694,65 @@ void main() { gl_FragColor = texture2D(tex, uv); }`,
 			const pixel = await copyAndReadBack(device, source.canvas);
 			ok(pixelNear(pixel, GREEN), `expected green, got ${describePixel(pixel)}`);
 		});
+
+		test('copyExternalImageToTexture accepts a webgpu canvas, upright', async () => {
+			const source = await makeWebGPUTwoTone(32);
+			ok(source, 'no webgpu device');
+			const top = await copyAndReadBack(source.device, source.canvas, 32, { at: [16, 4] });
+			const bottom = await copyAndReadBack(source.device, source.canvas, 32, { at: [16, 28] });
+			ok(pixelNear(top, RED) && pixelNear(bottom, BLUE), `expected red over blue, got ${describePixel(top)} over ${describePixel(bottom)}`);
+		});
+	});
+
+	suite('canvassource.webgl2', () => {
+		/** Upload `source` into layer 0 of a 2D array texture and read back one pixel; `at` counts rows from texture row 0. */
+		function upload3DAndReadBack(source: any, size: number, sub: boolean, at: [number, number]) {
+			const canvas = makeCanvas(size, size);
+			const gl = canvas.getContext('webgl2') as any;
+			if (!gl) {
+				return null;
+			}
+			const texture = gl.createTexture();
+			gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);
+			if (sub) {
+				gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, size, size, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+				gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, source);
+			} else {
+				gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, size, size, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+			}
+			const error = gl.getError();
+			if (error !== gl.NO_ERROR) {
+				return { error };
+			}
+			const framebuffer = gl.createFramebuffer();
+			gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+			gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, texture, 0, 0);
+			const pixels = new Uint8Array(4);
+			gl.readPixels(at[0], at[1], 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+			return { pixels };
+		}
+
+		for (const sub of [false, true]) {
+			const name = sub ? 'texSubImage3D' : 'texImage3D';
+
+			test(`${name} accepts a webgl canvas`, () => {
+				const source = makeWebGLTwoTone(32);
+				ok(source, 'could not create the source webgl context');
+				// Texture row 0 is the source's top row.
+				const result = upload3DAndReadBack(source.canvas, 32, sub, [16, 4]);
+				ok(result, 'could not create a webgl2 context');
+				ok(!result.error, `${name} raised GL error ${result.error}`);
+				ok(pixelNear(result.pixels, RED), `expected red, got ${describePixel(result.pixels)}`);
+			});
+
+			test(`${name} accepts a webgpu canvas`, async () => {
+				const source = await makeWebGPUTwoTone(32);
+				ok(source, 'no webgpu device');
+				const result = upload3DAndReadBack(source.canvas, 32, sub, [16, 28]);
+				ok(result, 'could not create a webgl2 context');
+				ok(!result.error, `${name} raised GL error ${result.error}`);
+				ok(pixelNear(result.pixels, BLUE), `expected blue, got ${describePixel(result.pixels)}`);
+			});
+		}
 	});
 }

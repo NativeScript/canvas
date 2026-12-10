@@ -26,16 +26,18 @@ use canvas_c::{
     canvas_native_paint_style_get_color_string,
     CanvasRenderingContext2D as CCanvasRenderingContext2D, PaintStyle, PaintStyleType,
 };
-use napi::bindgen_prelude::{Either, Either3, Either5, ObjectFinalize, Unknown};
+use napi::bindgen_prelude::{Either, Either3, Either6, ObjectFinalize, Unknown};
 use napi::*;
 use napi_derive::napi;
 use crate::frame::FrameSlot;
 use crate::gl::web_g_l_rendering_context;
 use crate::gl2::web_g_l_2_rendering_context;
+use crate::gpu::context::g_p_u_canvas_context;
 use crate::image_bitmap::ImageBitmap;
 use std::cell::Cell;
 use std::ffi::{c_void, CString};
 use std::rc::Rc;
+use std::sync::Arc;
 
 #[napi(custom_finalize)]
 pub struct CanvasRenderingContext2D {
@@ -806,28 +808,49 @@ impl CanvasRenderingContext2D {
   }
 
   /// Sources are the native objects `packages/canvas` passes: an ImageAsset, an ImageBitmap or
-  /// another canvas's 2D context.
+  /// another canvas's 2D, WebGL or WebGPU context.
   #[napi]
   pub fn create_pattern(
     &self,
-    image: Either3<&ImageAsset, &ImageBitmap, &CanvasRenderingContext2D>,
+    image: Either6<
+      &ImageAsset,
+      &ImageBitmap,
+      &CanvasRenderingContext2D,
+      &web_g_l_rendering_context,
+      &web_g_l_2_rendering_context,
+      &g_p_u_canvas_context,
+    >,
     repetition_value: Option<String>,
   ) -> Option<CanvasPattern> {
     let repetition = repetition(repetition_value.as_deref());
     let style = match image {
-      Either3::A(asset) => canvas_c::canvas_native_context_create_pattern_asset(
+      Either6::A(asset) => canvas_c::canvas_native_context_create_pattern_asset(
         self.context,
         asset.asset.as_ref(),
         repetition,
       ),
-      Either3::B(bitmap) => canvas_c::canvas_native_context_create_pattern_asset(
+      Either6::B(bitmap) => canvas_c::canvas_native_context_create_pattern_asset(
         self.context,
         bitmap.asset.as_ref(),
         repetition,
       ),
-      Either3::C(source) => {
+      Either6::C(source) => {
         source.flush_pending();
         canvas_c::canvas_native_context_create_pattern_canvas2d(source.context, self.context, repetition)
+      }
+      Either6::D(gl) => {
+        canvas_c::canvas_native_context_create_pattern_webgl(gl.state, self.context, repetition)
+      }
+      Either6::E(gl) => {
+        canvas_c::canvas_native_context_create_pattern_webgl(gl.state, self.context, repetition)
+      }
+      Either6::F(gpu) => {
+        let snapshot = crate::image_asset::snapshot_webgpu(gpu.context)?;
+        canvas_c::canvas_native_context_create_pattern_asset(
+          self.context,
+          Arc::as_ptr(&snapshot),
+          repetition,
+        )
       }
     };
     (!style.is_null()).then(|| CanvasPattern { style })
@@ -864,17 +887,18 @@ impl CanvasRenderingContext2D {
   }
 
   /// `drawImage(image, dx, dy)`, `(image, dx, dy, dw, dh)` and the 9-argument form. `image` is the
-  /// native object `packages/canvas` passes: ImageAsset, ImageBitmap, or another canvas's 2D or
-  /// WebGL context.
+  /// native object `packages/canvas` passes: ImageAsset, ImageBitmap, or another canvas's 2D,
+  /// WebGL or WebGPU context.
   #[napi]
   pub fn draw_image(
     &self,
-    image: Either5<
+    image: Either6<
       &ImageAsset,
       &ImageBitmap,
       &CanvasRenderingContext2D,
       &web_g_l_rendering_context,
       &web_g_l_2_rendering_context,
+      &g_p_u_canvas_context,
     >,
     a: f64,
     b: f64,
@@ -890,15 +914,23 @@ impl CanvasRenderingContext2D {
       Context(*mut CCanvasRenderingContext2D),
       WebGL(*mut canvas_c::WebGLState),
     }
+    let snapshot;
     let source = match image {
-      Either5::A(asset) => Source::Asset(asset.asset.as_ref()),
-      Either5::B(bitmap) => Source::Asset(bitmap.asset.as_ref()),
-      Either5::C(context) => {
+      Either6::A(asset) => Source::Asset(asset.asset.as_ref()),
+      Either6::B(bitmap) => Source::Asset(bitmap.asset.as_ref()),
+      Either6::C(context) => {
         context.flush_pending();
         Source::Context(context.context)
       }
-      Either5::D(gl) => Source::WebGL(gl.state),
-      Either5::E(gl) => Source::WebGL(gl.state),
+      Either6::D(gl) => Source::WebGL(gl.state),
+      Either6::E(gl) => Source::WebGL(gl.state),
+      Either6::F(gpu) => {
+        snapshot = crate::image_asset::snapshot_webgpu(gpu.context);
+        match &snapshot {
+          Some(asset) => Source::Asset(Arc::as_ptr(asset)),
+          None => return,
+        }
+      }
     };
     let ctx = self.context;
     let (a, b) = (a as f32, b as f32);

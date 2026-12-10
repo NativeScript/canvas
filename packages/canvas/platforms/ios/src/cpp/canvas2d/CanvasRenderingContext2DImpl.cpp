@@ -6,6 +6,7 @@
 #include "Caches.h"
 #include "OneByteStringResource.h"
 #include "WebGLRenderingContextBase.h"
+#include "CanvasSnapshot.h"
 #include <vector>
 #include <cstring>
 #include <cctype>
@@ -2297,6 +2298,34 @@ CanvasRenderingContext2DImpl::CreatePattern(const v8::FunctionCallbackInfo<v8::V
                 }
                 return;
             }
+            case NativeType::GPUCanvasContext: {
+                CanvasSnapshot snapshot(valueType, value.As<v8::Object>());
+                if (snapshot.get() == nullptr) {
+                    args.GetReturnValue().SetNull();
+                    return;
+                }
+                auto rep = ConvertFromV8String(isolate, args[1]);
+                CanvasRepetition repetition;
+                if (rep == "no-repeat") {
+                    repetition = CanvasRepetitionNoRepeat;
+                } else if (rep == "repeat") {
+                    repetition = CanvasRepetitionRepeat;
+                } else if (rep == "repeat-x") {
+                    repetition = CanvasRepetitionRepeatX;
+                } else if (rep == "repeat-y") {
+                    repetition = CanvasRepetitionRepeatY;
+                } else {
+                    args.GetReturnValue().SetUndefined();
+                    return;
+                }
+                auto style = canvas_native_context_create_pattern_asset(ptr->GetContext(), snapshot.get(), repetition);
+                if (style == nullptr) {
+                    args.GetReturnValue().SetNull();
+                    return;
+                }
+                args.GetReturnValue().Set(CanvasPattern::NewInstance(isolate, new CanvasPattern(style)));
+                return;
+            }
             default:
                 args.GetReturnValue().SetNull();
                 return;
@@ -2570,6 +2599,20 @@ CanvasRenderingContext2DImpl::DrawAtlas(const v8::FunctionCallbackInfo<v8::Value
                 }
             }
                 break;
+            case NativeType::WebGLRenderingContextBase:
+            case NativeType::GPUCanvasContext: {
+                CanvasSnapshot snapshot(imageType, image);
+                if (snapshot.get() != nullptr) {
+                    canvas_native_context_draw_atlas_asset(ptr->GetContext(), snapshot.get(),
+                                                           xform.data(), xform.size(),
+                                                           tex.data(), tex.size(),
+                                                           colors.empty() ? nullptr
+                                                                          : colors_ref.data(),
+                                                           colors_ref.size(), mode);
+                    ptr->UpdateInvalidateState();
+                }
+            }
+                break;
             case NativeType::CanvasRenderingContext2D: {
                 auto image_canvas = CanvasRenderingContext2DImpl::GetPointer(image);
                 if (image_canvas != nullptr) {
@@ -2659,6 +2702,15 @@ CanvasRenderingContext2DImpl::DrawImage(const v8::FunctionCallbackInfo<v8::Value
                             gl->GetState(),
                             dx, dy
                     );
+                    ptr->UpdateInvalidateState();
+                }
+            }
+                break;
+            case NativeType::GPUCanvasContext: {
+                CanvasSnapshot snapshot(imageType, image);
+                if (snapshot.get() != nullptr) {
+                    canvas_native_context_draw_image_dx_dy_asset(ptr->GetContext(), snapshot.get(), dx, dy);
+                    ptr->UpdateInvalidateState();
                 }
             }
                 break;
@@ -2720,6 +2772,15 @@ CanvasRenderingContext2DImpl::DrawImage(const v8::FunctionCallbackInfo<v8::Value
                             gl->GetState(),
                             dx, dy, dWidth, dHeight
                     );
+                    ptr->UpdateInvalidateState();
+                }
+            }
+                break;
+            case NativeType::GPUCanvasContext: {
+                CanvasSnapshot snapshot(imageType, image);
+                if (snapshot.get() != nullptr) {
+                    canvas_native_context_draw_image_dx_dy_dw_dh_asset(ptr->GetContext(), snapshot.get(), dx, dy, dWidth, dHeight);
+                    ptr->UpdateInvalidateState();
                 }
             }
                 break;
@@ -2792,6 +2853,15 @@ CanvasRenderingContext2DImpl::DrawImage(const v8::FunctionCallbackInfo<v8::Value
                             dx,
                             dy, dWidth, dHeight
                     );
+                    ptr->UpdateInvalidateState();
+                }
+            }
+                break;
+            case NativeType::GPUCanvasContext: {
+                CanvasSnapshot snapshot(imageType, image);
+                if (snapshot.get() != nullptr) {
+                    canvas_native_context_draw_image_asset(ptr->GetContext(), snapshot.get(), sx, sy, sWidth, sHeight, dx, dy, dWidth, dHeight);
+                    ptr->UpdateInvalidateState();
                 }
             }
                 break;

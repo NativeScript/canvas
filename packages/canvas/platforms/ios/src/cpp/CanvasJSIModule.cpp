@@ -9,6 +9,7 @@
 #include "Helpers.h"
 #include "WorkerPool.h"
 #include "V8BufferHelper.h"
+#include "CanvasSnapshot.h"
 
 struct GLOptions {
 	int32_t version;
@@ -851,6 +852,21 @@ void CanvasJSIModule::CreateImageBitmap(const v8::FunctionCallbackInfo<v8::Value
 					options.flipY, options.premultiplyAlpha,
 					options.colorSpaceConversion, options.resizeQuality,
 					options.resizeWidth, options.resizeHeight, output);
+		}
+	} else if (type == NativeType::WebGLRenderingContextBase || type == NativeType::GPUCanvasContext) {
+		// Read here, like a 2D canvas, so transferToImageBitmap can stay synchronous.
+		CanvasSnapshot snapshot(type, image.As<v8::Object>());
+		if (snapshot.get() != nullptr) {
+			done = rect.has_value()
+					   ? canvas_native_image_bitmap_create_from_asset_src_rect_with_output(
+								 snapshot.get(), rect->x, rect->y, rect->width, rect->height,
+								 options.flipY, options.premultiplyAlpha,
+								 options.colorSpaceConversion, options.resizeQuality,
+								 options.resizeWidth, options.resizeHeight, output)
+					   : canvas_native_image_bitmap_create_from_asset_with_output(
+								 snapshot.get(), options.flipY, options.premultiplyAlpha,
+								 options.colorSpaceConversion, options.resizeQuality,
+								 options.resizeWidth, options.resizeHeight, output);
 		}
 	}
 

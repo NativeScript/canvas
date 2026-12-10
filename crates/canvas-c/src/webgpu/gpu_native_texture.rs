@@ -52,7 +52,7 @@ const FRAME_FORMAT: wgt::TextureFormat = wgt::TextureFormat::Rgba8Unorm;
 ///
 /// `uv_transform` is `(scale.x, scale.y, offset.x, offset.y)`, applied to the triangle's
 /// UVs. It selects the source sub-rect and, with a negative y scale, performs `flipY`.
-/// `options.x` set unpremultiplies a premultiplied source.
+/// `options.x` set unpremultiplies a premultiplied source; `options.y` set makes it opaque.
 const BLIT_WGSL: &str = r#"
 struct Blit {
     uv_transform: vec4<f32>,
@@ -83,6 +83,9 @@ fn vs_main(@builtin(vertex_index) vertex_index: u32) -> VertexOutput {
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let color = textureSampleLevel(src_texture, src_sampler, in.uv, 0.0);
+    if (blit.options.y > 0.5) {
+        return vec4<f32>(color.rgb, 1.0);
+    }
     if (blit.options.x > 0.5 && color.a > 0.0) {
         return vec4<f32>(color.rgb / color.a, color.a);
     }
@@ -463,6 +466,43 @@ pub(crate) unsafe fn blit_texture_with(
     destination_origin: (u32, u32),
     size: wgt::Extent3d,
 ) -> bool {
+    blit_texture_alpha(
+        queue,
+        source_texture,
+        frame_width,
+        frame_height,
+        source_origin_x,
+        source_origin_y,
+        flip_y,
+        unpremultiply,
+        false,
+        destination_texture,
+        destination_mip_level,
+        destination_layer,
+        destination_origin,
+        size,
+    )
+}
+
+/// `blit_texture_with`, writing alpha 1 when `opaque` is set (an `opaque` canvas's alpha is
+/// undefined).
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn blit_texture_alpha(
+    queue: &CanvasGPUQueue,
+    source_texture: &Arc<wgpu_core::resource::Texture>,
+    frame_width: u32,
+    frame_height: u32,
+    source_origin_x: u32,
+    source_origin_y: u32,
+    flip_y: bool,
+    unpremultiply: bool,
+    opaque: bool,
+    destination_texture: &Arc<wgpu_core::resource::Texture>,
+    destination_mip_level: u32,
+    destination_layer: u32,
+    destination_origin: (u32, u32),
+    size: wgt::Extent3d,
+) -> bool {
     // Runs here, not queued: wait for the queued work it must follow.
     super::gpu_device::timeline_of(&queue.error_sink).drain();
     let device = &queue.device_id;
@@ -512,7 +552,12 @@ pub(crate) unsafe fn blit_texture_with(
     } else {
         [scale_x, scale_y, offset_x, offset_y]
     };
-    let options: [f32; 4] = [if unpremultiply { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0];
+    let options: [f32; 4] = [
+        if unpremultiply { 1.0 } else { 0.0 },
+        if opaque { 1.0 } else { 0.0 },
+        0.0,
+        0.0,
+    ];
 
     let mut cache = queue.blit.lock();
     let cache = cache.get_or_insert_with(|| BlitCache::new(device));

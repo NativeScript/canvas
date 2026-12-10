@@ -816,61 +816,62 @@ pub unsafe extern "C" fn canvas_native_webgpu_queue_copy_gpu_context_to_texture(
     if source.source.is_null() || destination.texture.is_null() {
         return;
     }
-    let context =
-        &mut *(source.source as *mut crate::webgpu::gpu_canvas_context::CanvasGPUCanvasContext);
+    let context = &*source.source;
+    let queue_ref = &*queue;
 
-    let mut texture = None;
-    if let Some(current_texture) = context.current_texture.lock().as_ref() {
-        texture = Some(Arc::clone(&current_texture.texture));
-    } else if let Some((frame, _, _)) = crate::webgpu::gpu_canvas_context::last_frame(context) {
-        texture = Some(frame);
-    }
+    let current = context
+        .current_texture
+        .lock()
+        .as_ref()
+        .map(|current| (Arc::clone(&current.texture), current.width, current.height));
+    let frame = current.or_else(|| crate::webgpu::gpu_canvas_context::last_frame(context));
+    let alpha = context.data.lock().as_ref().map(|data| {
+        (
+            data.previous_configuration.alpha_mode == wgt::CompositeAlphaMode::PreMultiplied,
+            data.requested_alpha == wgt::CompositeAlphaMode::Opaque,
+        )
+    });
 
-    if let Some(texture) = texture {
-        let queue = &*queue;
-        // Runs here, not queued: wait for the queued work it must follow.
-        super::gpu_device::timeline_of(&queue.error_sink).drain();
-
-        if let Some(data) = context.data.lock().as_ref() {
-            let label = Cow::Borrowed("copyExternalImageToTexture:Encoder");
-            let encoder = data.device.device.create_command_encoder(
-                &wgt::CommandEncoderDescriptor {
-                    label: wgpu_core::Label::from(label),
-                },
-            );
-
-            let source = wgt::TexelCopyTextureInfo {
-                texture,
-                mip_level: data.texture_data.mip_level_count,
-                origin: wgt::Origin3d {
-                    x: source.origin.x,
-                    y: source.origin.y,
-                    z: 0,
-                },
-                aspect: Default::default(),
-            };
-            let destination_texture = unsafe { &*destination.texture };
-            let dest = wgt::TexelCopyTextureInfo {
-                texture: Arc::clone(&destination_texture.texture),
-                mip_level: destination.mip_level,
-                origin: destination.origin.into(),
-                aspect: destination.aspect.into(),
-            };
-
-            let size = *size;
-
-            let size: wgt::Extent3d = size.into();
-
-            encoder.copy_texture_to_texture(&source, &dest, &size);
-
-            // Submit, or the copy is recorded and dropped.
-            let command_buffer = encoder.finish(&wgt::CommandBufferDescriptor {
-                label: Some(Cow::Borrowed("copyGPUContextToTexture:CommandBuffer")),
-            });
-
-            queue.queue.id.submit(&[command_buffer]);
+    // Sampled, so the formats need not match and flipY and alpha come for free.
+    if let (Some((texture, width, height)), Some((premultiplied, opaque))) = (frame, alpha) {
+        if texture
+            .descriptor()
+            .usage
+            .contains(wgt::TextureUsages::TEXTURE_BINDING)
+            && super::gpu_native_texture::blit_texture_alpha(
+                queue_ref,
+                &texture,
+                width,
+                height,
+                source.origin.x,
+                source.origin.y,
+                source.flip_y,
+                premultiplied && !opaque,
+                opaque,
+                &(*destination.texture).texture,
+                destination.mip_level,
+                destination.origin.z,
+                (destination.origin.x, destination.origin.y),
+                (*size).into(),
+            )
+        {
+            return;
         }
     }
+
+    let Some((width, height, pixels)) = crate::webgpu::gpu_canvas_context::read_rgba8(context)
+    else {
+        return;
+    };
+    let image = CanvasImageCopyExternalImage {
+        source: pixels.as_ptr(),
+        source_size: pixels.len(),
+        origin: source.origin,
+        flip_y: source.flip_y,
+        width,
+        height,
+    };
+    canvas_native_webgpu_queue_copy_external_image_to_texture(queue, &image, destination, size);
 }
 
 #[no_mangle]

@@ -17,6 +17,20 @@ pub struct ImageAsset {
   pub(crate) asset: Arc<CImageAsset>,
 }
 
+/// A WebGL canvas's drawing buffer as an image.
+pub(crate) fn snapshot_webgl(state: *mut canvas_c::WebGLState) -> Option<Arc<CImageAsset>> {
+  let asset = canvas_c::canvas_native_image_asset_create_from_webgl(state);
+  (!asset.is_null()).then(|| unsafe { Arc::from_raw(asset) })
+}
+
+/// A WebGPU canvas's frame as an image; `None` before `configure`.
+pub(crate) fn snapshot_webgpu(
+  context: *const canvas_c::webgpu::gpu_canvas_context::CanvasGPUCanvasContext,
+) -> Option<Arc<CImageAsset>> {
+  let asset = canvas_c::canvas_native_image_asset_create_from_webgpu(context);
+  (!asset.is_null()).then(|| unsafe { Arc::from_raw(asset) })
+}
+
 fn load_url(asset: &CImageAsset, url: &str) -> bool {
   match CString::new(url) {
     Ok(url) => canvas_native_image_asset_load_from_url(asset, url.as_ptr()),

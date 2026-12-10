@@ -120,6 +120,14 @@ export class Video extends VideoBase {
 		return this.helper.readyState;
 	}
 
+	get videoWidth(): number {
+		return Math.round(this.helper?.videoSize?.width ?? 0);
+	}
+
+	get videoHeight(): number {
+		return Math.round(this.helper?.videoSize?.height ?? 0);
+	}
+
 	getCurrentFrame(context) {
 		//@ts-ignore
 		const flipY = context?.__flipY ?? false;

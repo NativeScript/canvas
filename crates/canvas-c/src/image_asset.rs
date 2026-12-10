@@ -421,3 +421,53 @@ pub extern "C" fn canvas_native_image_asset_has_error(asset: *const ImageAsset) 
     }
     true
 }
+
+/// A WebGL canvas's drawing buffer as an image, read where the context lives.
+#[no_mangle]
+pub extern "C" fn canvas_native_image_asset_create_from_webgl(
+    state: *const crate::webgl::WebGLState,
+) -> *const ImageAsset {
+    if state.is_null() {
+        return std::ptr::null();
+    }
+    let state = unsafe { &*state };
+    let (width, height, pixels, alpha, premultiplied) = state.sync(|state| {
+        let (width, height, pixels) =
+            canvas_webgl::webgl::canvas_native_webgl_read_drawing_buffer(state);
+        (width, height, pixels, state.get_alpha(), state.get_premultiplied_alpha())
+    });
+    if width <= 0 || height <= 0 {
+        return std::ptr::null();
+    }
+    let asset = canvas_core::image_asset::ImageAsset::new();
+    // Without alpha every pixel reads back opaque, so either tag is right.
+    let loaded = if alpha && premultiplied {
+        asset.load_from_raw_bytes_rgba_premultiplied(width as u32, height as u32, pixels)
+    } else {
+        asset.load_from_raw_bytes_rgba(width as u32, height as u32, pixels)
+    };
+    if !loaded {
+        return std::ptr::null();
+    }
+    Arc::into_raw(Arc::new(ImageAsset(asset)))
+}
+
+/// A WebGPU canvas's current or last presented frame as an image. Null before `configure`.
+#[no_mangle]
+pub extern "C" fn canvas_native_image_asset_create_from_webgpu(
+    context: *const crate::webgpu::gpu_canvas_context::CanvasGPUCanvasContext,
+) -> *const ImageAsset {
+    if context.is_null() {
+        return std::ptr::null();
+    }
+    let Some((width, height, pixels)) =
+        crate::webgpu::gpu_canvas_context::read_rgba8(unsafe { &*context })
+    else {
+        return std::ptr::null();
+    };
+    let asset = canvas_core::image_asset::ImageAsset::new();
+    if !asset.load_from_raw_bytes_rgba(width, height, pixels) {
+        return std::ptr::null();
+    }
+    Arc::into_raw(Arc::new(ImageAsset(asset)))
+}

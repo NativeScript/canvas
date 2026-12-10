@@ -3,6 +3,7 @@
 //
 
 #include "WebGL2RenderingContext.h"
+#include "CanvasSnapshot.h"
 
 v8::CFunction WebGL2RenderingContext::fast_begin_query_(
                                                         v8::CFunction::Make(WebGL2RenderingContext::FastBeginQuery));
@@ -2444,6 +2445,14 @@ void WebGL2RenderingContext::TexImage3D(const v8::FunctionCallbackInfo<v8::Value
                 }
                 return;
             }
+            case NativeType::WebGLRenderingContextBase:
+            case NativeType::GPUCanvasContext: {
+                CanvasSnapshot snapshot(imageType, imageOrPixelsOrOffset.As<v8::Object>());
+                if (snapshot.get() != nullptr) {
+                    canvas_native_webgl2_tex_image3d_asset(target, level, internalformat, width, height, depth, border, format, type, snapshot.get(), ptr->GetState());
+                }
+                return;
+            }
             case NativeType::ImageAsset: {
                 auto image_asset = ImageAssetImpl::GetPointer(
                                                               imageOrPixelsOrOffset.As<v8::Object>());
@@ -2716,6 +2725,14 @@ void WebGL2RenderingContext::TexSubImage3D(const v8::FunctionCallbackInfo<v8::Va
 
 
         switch (imageType) {
+            case NativeType::WebGLRenderingContextBase:
+            case NativeType::GPUCanvasContext: {
+                CanvasSnapshot snapshot(imageType, imageOrPixelsOrOffsetObject.As<v8::Object>());
+                if (snapshot.get() != nullptr) {
+                    canvas_native_webgl2_tex_sub_image3d_asset(target, level, xoffset, yoffset, zoffset, width, height, depth, format, type, snapshot.get(), ptr->GetState());
+                }
+                break;
+            }
             case NativeType::ImageAsset:
             {
                 auto asset = ImageAssetImpl::GetPointer(imageOrPixelsOrOffsetObject.As<v8::Object>());

@@ -491,8 +491,9 @@ export abstract class NapiCanvas extends CanvasBase {
 		if (!this._canvas) {
 			return;
 		}
-		const scale = Screen.mainScreen.scale || 1;
-		const surface = { width: Math.floor(this._canvas.surfaceWidth / scale), height: Math.floor(this._canvas.surfaceHeight / scale) };
+		const scaleX = this._viewScaleX || Screen.mainScreen.scale || 1;
+		const scaleY = this._viewScaleY || Screen.mainScreen.scale || 1;
+		const surface = { width: Math.floor(this._canvas.surfaceWidth / scaleX), height: Math.floor(this._canvas.surfaceHeight / scaleY) };
 		this._canvas.fit = fitForStyle(this.style.width, this.style.height, surface, { width: this._viewWidth, height: this._viewHeight });
 		this._layoutSurface();
 	}

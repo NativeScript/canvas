@@ -146,6 +146,48 @@ export function registerMediaSpec() {
 			equal(pixel[3], 255, 'the texture holds the frame (opaque)');
 		});
 
+		test('createImageBitmap(video) takes the current frame', async () => {
+			const video = await playingVideo();
+			const inner = video._video;
+			equal(video.videoWidth, inner.videoWidth, 'HTMLVideoElement.videoWidth');
+			const bitmap = await (global as any).createImageBitmap(video);
+			equal(bitmap.width, inner.videoWidth, 'width');
+			equal(bitmap.height, inner.videoHeight, 'height');
+			const { ctx } = make2D(64, 64);
+			ctx.fillStyle = 'magenta';
+			ctx.fillRect(0, 0, 64, 64);
+			ctx.drawImage(bitmap, 0, 0, 64, 64);
+			const pixel = pixelAt(ctx, 32, 32);
+			ok(!isMagenta(pixel), `the frame was not drawn: [${pixel.join(', ')}]`);
+			equal(pixel[3], 255, 'opaque');
+		});
+
+		test('createImageBitmap(VideoFrame) takes its pixels', async () => {
+			const video = await playingVideo();
+			const frame = video.captureFrame();
+			const bitmap = await (global as any).createImageBitmap(frame);
+			equal(bitmap.width, frame.codedWidth, 'width');
+			const { ctx } = make2D(64, 64);
+			ctx.fillStyle = 'magenta';
+			ctx.fillRect(0, 0, 64, 64);
+			ctx.drawImage(bitmap, 0, 0, 64, 64);
+			frame.close();
+			const pixel = pixelAt(ctx, 32, 32);
+			ok(!isMagenta(pixel), `the frame was not drawn: [${pixel.join(', ')}]`);
+		});
+
+		test('createImageBitmap(video) before any frame is an InvalidStateError', async () => {
+			const video = document.createElement('video');
+			let error: any = null;
+			try {
+				await (global as any).createImageBitmap(video);
+			} catch (e) {
+				error = e;
+			}
+			ok(error, 'expected a rejection');
+			equal(error.name, 'InvalidStateError', 'error name');
+		});
+
 		test('captureFrame() returns an RGBA VideoFrame', async () => {
 			const video = await playingVideo();
 			const frame = video.captureFrame();

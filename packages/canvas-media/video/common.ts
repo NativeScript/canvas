@@ -32,6 +32,8 @@ export abstract class VideoBase extends MediaBase {
 	public static readonly HAVE_FUTURE_DATA = 3;
 	public static readonly HAVE_ENOUGH_DATA = 4;
 	public abstract readonly readyState;
+	public abstract readonly videoWidth: number;
+	public abstract readonly videoHeight: number;
 	get _realSize(): { width: number; height: number } {
 		return {
 			width: this.getSize(this.style.width, this.getMeasuredWidth(), 'width'),

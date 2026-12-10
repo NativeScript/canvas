@@ -46,7 +46,7 @@ pub struct SurfaceData {
     /// The page's view formats, for the textures it draws into.
     view_formats: Vec<TextureFormat>,
     /// The alpha mode the page configured.
-    requested_alpha: wgt::CompositeAlphaMode,
+    pub(crate) requested_alpha: wgt::CompositeAlphaMode,
     /// Opaque canvas on a surface that can't composite opaque: present drops alpha.
     force_opaque: bool,
     present_blit: Arc<parking_lot::Mutex<Option<super::present_blit::PresentBlit>>>,
@@ -359,8 +359,9 @@ fn offscreen_current_texture(context: &CanvasGPUCanvasContext) -> *const CanvasG
         return std::ptr::null();
     };
     let data = surface_data.texture_data;
-    // present_surface copies it into the read-back texture.
-    let usage = data.usage | wgt::TextureUsages::COPY_SRC;
+    // present_surface copies it into the read-back texture; using the canvas as an image source
+    // samples it.
+    let usage = data.usage | wgt::TextureUsages::COPY_SRC | wgt::TextureUsages::TEXTURE_BINDING;
 
     #[cfg(target_os = "linux")]
     let shown = context
@@ -596,7 +597,9 @@ fn ensure_read_back(read_back: &mut Option<ReadBackTexture>, data: &SurfaceData)
     {
         return;
     }
-    let usage = wgt::TextureUsages::COPY_SRC | wgt::TextureUsages::COPY_DST;
+    let usage = wgt::TextureUsages::COPY_SRC
+        | wgt::TextureUsages::COPY_DST
+        | wgt::TextureUsages::TEXTURE_BINDING;
     let texture = data.device.device.create_texture(&wgt::TextureDescriptor {
         label: Some(Cow::Borrowed("ContextReadBack")),
         size: wanted.size,
@@ -795,17 +798,18 @@ fn with_mapped_texture<R>(
     }
 }
 
-/// The canvas's frame as tightly packed, unpremultiplied RGBA8: the current texture if one is
-/// out, else the last presented frame. `None` before `configure` or for a non-8-bit format.
+/// The canvas's frame as tightly packed, unpremultiplied RGBA8 (alpha 255 for an `opaque`
+/// canvas): the current texture if one is out, else the last presented frame. `None` before `configure` or for a non-8-bit format.
 pub(crate) fn read_rgba8(context: &CanvasGPUCanvasContext) -> Option<(u32, u32, Vec<u8>)> {
     drain_queue(context);
-    let (device, format, premultiplied) = {
+    let (device, format, premultiplied, opaque) = {
         let data = context.data.lock();
         let data = data.as_ref()?;
         (
             Arc::clone(&data.device),
             data.texture_data.format,
             data.previous_configuration.alpha_mode == wgt::CompositeAlphaMode::PreMultiplied,
+            data.requested_alpha == wgt::CompositeAlphaMode::Opaque,
         )
     };
     let is_bgra = match format {
@@ -830,7 +834,9 @@ pub(crate) fn read_rgba8(context: &CanvasGPUCanvasContext) -> Option<(u32, u32, 
             if is_bgra {
                 px.swap(0, 2);
             }
-            if premultiplied && px[3] != 0 && px[3] != 255 {
+            if opaque {
+                px[3] = 255;
+            } else if premultiplied && px[3] != 0 && px[3] != 255 {
                 let a = px[3] as u32;
                 for c in &mut px[..3] {
                     *c = ((*c as u32 * 255 + a / 2) / a).min(255) as u8;

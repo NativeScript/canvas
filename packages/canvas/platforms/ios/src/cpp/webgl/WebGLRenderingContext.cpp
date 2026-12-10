@@ -3,6 +3,7 @@
 //
 
 #include "WebGLRenderingContext.h"
+#include "CanvasSnapshot.h"
 #include "OneByteStringResource.h"
 
 v8::CFunction WebGLRenderingContext::fast_disable_(
@@ -3948,6 +3949,13 @@ WebGLRenderingContext::TexImage2D(const v8::FunctionCallbackInfo<v8::Value> &arg
         auto pixelsType = GetNativeType(pixels);
 
         switch (pixelsType) {
+            case NativeType::GPUCanvasContext: {
+                CanvasSnapshot snapshot(pixelsType, pixels.As<v8::Object>());
+                if (snapshot.get() != nullptr) {
+                    canvas_native_webgl_tex_image2d_image_asset(target, level, internalformat, format, type, snapshot.get(), ptr->GetState());
+                }
+                return;
+            }
             case NativeType::ImageAsset: {
                 auto image_asset = ImageAssetImpl::GetPointer(pixels.As<v8::Object>());
 
@@ -4142,6 +4150,13 @@ WebGLRenderingContext::TexImage2D(const v8::FunctionCallbackInfo<v8::Value> &arg
             auto objectType = GetNativeType(value);
 
             switch (objectType) {
+                case NativeType::GPUCanvasContext: {
+                    CanvasSnapshot snapshot(objectType, value.As<v8::Object>());
+                    if (snapshot.get() != nullptr) {
+                        canvas_native_webgl2_tex_image2d_image_asset(target, level, internalformat, width, height, border, format, type, snapshot.get(), ptr->GetState());
+                    }
+                    return;
+                }
                 case NativeType::ImageAsset: {
                     auto image_asset = ImageAssetImpl::GetPointer(value.As<v8::Object>());
 
@@ -4328,6 +4343,13 @@ WebGLRenderingContext::TexSubImage2D(const v8::FunctionCallbackInfo<v8::Value> &
         auto pixelsType = GetNativeType(pixels);
 
         switch (pixelsType) {
+            case NativeType::GPUCanvasContext: {
+                CanvasSnapshot snapshot(pixelsType, pixels.As<v8::Object>());
+                if (snapshot.get() != nullptr) {
+                    canvas_native_webgl_tex_sub_image2d_asset(target, level, xoffset, yoffset, format, type, snapshot.get(), ptr->GetState());
+                }
+                return;
+            }
             case NativeType::ImageAsset: {
                 auto asset = ImageAssetImpl::GetPointer(pixels.As<v8::Object>());
                 if (asset != nullptr) {

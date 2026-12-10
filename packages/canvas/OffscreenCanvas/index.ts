@@ -45,8 +45,8 @@ function enforceRange(value: any, prefix: string): number {
 	return integer;
 }
 
-/** A 2D context's bitmap. The callback runs synchronously for a context source. */
-function bitmapFrom2D(native: any): ImageBitmap | null {
+/** A context's bitmap, read where the context lives. The callback runs synchronously for a context source. */
+function bitmapFromContext(native: any): ImageBitmap | null {
 	let result = null;
 	global.CanvasModule.createImageBitmap(native, (_error, value) => {
 		result = value ?? null;
@@ -54,62 +54,10 @@ function bitmapFrom2D(native: any): ImageBitmap | null {
 	return ImageBitmap.fromNative(result);
 }
 
-function bitmapFromPixels(width: number, height: number, pixels: Uint8Array, premultiplied: boolean): ImageBitmap | null {
+/** Transparent black at the canvas size: a WebGPU canvas with no frame yet. */
+function transparentBitmap(width: number, height: number): ImageBitmap | null {
 	const asset = new global.CanvasModule.ImageAsset();
-	if (!asset.fromBytesSync(width, height, pixels, premultiplied)) {
-		return null;
-	}
-	return ImageBitmap.fromNative(global.CanvasModule.ImageBitmap.fromAsset(asset));
-}
-
-const FRAMEBUFFER = 0x8d40;
-const FRAMEBUFFER_BINDING = 0x8ca6;
-const PIXEL_PACK_BUFFER = 0x88eb;
-const PIXEL_PACK_BUFFER_BINDING = 0x88ed;
-const RGBA = 0x1908;
-const UNSIGNED_BYTE = 0x1401;
-
-/** The drawing buffer (not a bound framebuffer), top row first. */
-function bitmapFromWebGL(gl: any): ImageBitmap | null {
-	const width = gl.drawingBufferWidth;
-	const height = gl.drawingBufferHeight;
-	if (!width || !height) {
-		return null;
-	}
-	const framebuffer = gl.getParameter(FRAMEBUFFER_BINDING);
-	const packBuffer = gl._type === 'webgl2' ? gl.getParameter(PIXEL_PACK_BUFFER_BINDING) : null;
-	if (framebuffer) {
-		gl.bindFramebuffer(FRAMEBUFFER, null);
-	}
-	if (packBuffer) {
-		gl.bindBuffer(PIXEL_PACK_BUFFER, null);
-	}
-	const rows = new Uint8Array(width * height * 4);
-	gl.native.readPixels(0, 0, width, height, RGBA, UNSIGNED_BYTE, rows);
-	if (framebuffer) {
-		gl.bindFramebuffer(FRAMEBUFFER, framebuffer);
-	}
-	if (packBuffer) {
-		gl.bindBuffer(PIXEL_PACK_BUFFER, packBuffer);
-	}
-
-	const stride = width * 4;
-	const pixels = new Uint8Array(rows.length);
-	for (let y = 0; y < height; y++) {
-		pixels.set(rows.subarray((height - 1 - y) * stride, (height - y) * stride), y * stride);
-	}
-	const attributes = gl.getContextAttributes?.() ?? {};
-	return bitmapFromPixels(width, height, pixels, attributes.alpha !== false && attributes.premultipliedAlpha !== false);
-}
-
-function bitmapFromDataURL(url: string): ImageBitmap | null {
-	const comma = typeof url === 'string' ? url.indexOf(',') : -1;
-	if (comma < 0 || comma === url.length - 1) {
-		return null;
-	}
-	const [, buffer] = Helpers.base64Decode(url.substring(comma + 1));
-	const asset = new global.CanvasModule.ImageAsset();
-	if (!buffer || !asset.fromEncodedBytesSync(new Uint8Array(buffer))) {
+	if (!asset.fromBytesSync(width, height, new Uint8Array(width * height * 4), false)) {
 		return null;
 	}
 	return ImageBitmap.fromNative(global.CanvasModule.ImageBitmap.fromAsset(asset));
@@ -132,6 +80,8 @@ function clear2D(ctx: any, width: number, height: number) {
 	ctx.restore();
 }
 
+const FRAMEBUFFER = 0x8d40;
+const FRAMEBUFFER_BINDING = 0x8ca6;
 const SCISSOR_TEST = 0x0c11;
 const COLOR_CLEAR_VALUE = 0x0c22;
 const COLOR_WRITEMASK = 0x0c23;
@@ -357,20 +307,20 @@ export class OffscreenCanvas {
 		let bitmap: ImageBitmap | null = null;
 		switch (this._contextId) {
 			case '2d':
-				bitmap = bitmapFrom2D(context.native);
+				bitmap = bitmapFromContext(context.native);
 				clear2D(context, this._width, this._height);
 				break;
 			case 'bitmaprenderer':
-				bitmap = bitmapFrom2D(context.native);
+				bitmap = bitmapFromContext(context.native);
 				context.transferFromImageBitmap(null);
 				break;
 			case 'webgl':
 			case 'webgl2':
-				bitmap = bitmapFromWebGL(context);
+				bitmap = bitmapFromContext(context.native);
 				clearWebGL(context);
 				break;
 			case 'webgpu':
-				bitmap = bitmapFromDataURL(context.__toDataURL('image/png', 1));
+				bitmap = bitmapFromContext(context.native) ?? transparentBitmap(this._width, this._height);
 				// The next getCurrentTexture() starts a new frame.
 				try {
 					if (context.native?.hasCurrentTexture !== false) {

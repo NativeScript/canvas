@@ -14,6 +14,7 @@
 #include "ImageDataImpl.h"
 #include "CanvasRenderingContext2DImpl.h"
 #include "WebGLRenderingContextBase.h"
+#include "GPUCanvasContextImpl.h"
 
 GPUQueueImpl::GPUQueueImpl(const CanvasGPUQueue *queue) : queue_(queue) {}
 
@@ -139,6 +140,7 @@ void GPUQueueImpl::CopyExternalImageToTexture(const v8::FunctionCallbackInfo<v8:
         const ImageAsset *imageAsset = nullptr;
         const WebGLState *gl = nullptr;
         const CanvasRenderingContext2D *c2d = nullptr;
+        const CanvasGPUCanvasContext *gpuContext = nullptr;
         if (sourceType == NativeType::ImageBitmap) {
             auto bitmap = ImageBitmapImpl::GetPointer(sourceSourceValue.As<v8::Object>());
             imageAsset = bitmap->GetImageAsset();
@@ -156,6 +158,11 @@ void GPUQueueImpl::CopyExternalImageToTexture(const v8::FunctionCallbackInfo<v8:
         } else if (sourceType == NativeType::WebGLRenderingContextBase) {
             auto webgl = WebGLRenderingContextBase::GetPointer(sourceSourceValue.As<v8::Object>());
             gl = webgl->GetState();
+        } else if (sourceType == NativeType::GPUCanvasContext) {
+            auto gpu = GPUCanvasContextImpl::GetPointer(sourceSourceValue.As<v8::Object>());
+            if (gpu != nullptr) {
+                gpuContext = gpu->GetContext();
+            }
         }
 
         // A decoded video frame that is already on the GPU: the source object carries a
@@ -181,7 +188,7 @@ void GPUQueueImpl::CopyExternalImageToTexture(const v8::FunctionCallbackInfo<v8:
         }
 
         if (buffer == nullptr && imageAsset == nullptr && gl == nullptr && c2d == nullptr &&
-            nativeTexture == nullptr) {
+            gpuContext == nullptr && nativeTexture == nullptr) {
             // todo error ??
             return;
         }
@@ -331,6 +338,18 @@ void GPUQueueImpl::CopyExternalImageToTexture(const v8::FunctionCallbackInfo<v8:
             canvas_native_webgpu_queue_copy_context_to_texture(ptr->GetGPUQueue(), &source,
                                                                &destination,
                                                                &extent3D);
+            return;
+        }
+
+        if (gpuContext != nullptr) {
+            CanvasImageCopyGPUContext source{
+                    gpuContext,
+                    sourceOrigin,
+                    flipY,
+            };
+            canvas_native_webgpu_queue_copy_gpu_context_to_texture(ptr->GetGPUQueue(), &source,
+                                                                   &destination,
+                                                                   &extent3D);
             return;
         }
 

@@ -347,6 +347,20 @@ fn bitmap_error(callback: &BitmapCallback, message: &str) -> Result<()> {
   Ok(())
 }
 
+/// A WebGL or WebGPU context's frame as an image: `None` when `image` is neither, `Some(None)`
+/// when it has nothing to read.
+fn canvas_snapshot(image: &Unknown) -> Option<Option<Arc<canvas_c::ImageAsset>>> {
+  if let Some(gl) = downcast::<crate::gl::web_g_l_rendering_context>(image) {
+    Some(crate::image_asset::snapshot_webgl(gl.state))
+  } else if let Some(gl) = downcast::<crate::gl2::web_g_l_2_rendering_context>(image) {
+    Some(crate::image_asset::snapshot_webgl(gl.state))
+  } else if let Some(gpu) = downcast::<crate::gpu::context::g_p_u_canvas_context>(image) {
+    Some(crate::image_asset::snapshot_webgpu(gpu.context))
+  } else {
+    None
+  }
+}
+
 /// `createImageBitmap(source, callback)`, `(source, options, callback)`,
 /// `(source, sx, sy, sw, sh, callback)` or `(source, sx, sy, sw, sh, options, callback)`, calling
 /// `callback(null, bitmap)` or `callback(message, null)` as the V8 bindings do. Sources are the
@@ -425,6 +439,15 @@ pub fn create_image_bitmap(
     // Its pixels are read here, on the thread that owns its surface.
     context.flush_pending();
     return match image_bitmap::from_context(&context, rect, options) {
+      Some(asset) => {
+        callback.call(FnArgs::from((None, Some(ImageBitmap::new(asset)))))?;
+        Ok(())
+      }
+      None => bitmap_error(&callback, NOT_DECODED),
+    };
+  } else if let Some(snapshot) = canvas_snapshot(&image) {
+    // Read here, like a 2D canvas, so transferToImageBitmap can stay synchronous.
+    return match snapshot.and_then(|asset| image_bitmap::decode(&BitmapSource::Asset(asset), rect, options)) {
       Some(asset) => {
         callback.call(FnArgs::from((None, Some(ImageBitmap::new(asset)))))?;
         Ok(())

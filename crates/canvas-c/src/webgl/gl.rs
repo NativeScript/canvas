@@ -6,7 +6,6 @@ use crate::enums::CanvasRepetition;
 use crate::image_asset::ImageAsset;
 use crate::webgl::result::WebGLResultType;
 use crate::BoolBuffer;
-use canvas_2d::utils::image::from_image_slice;
 use canvas_core::context_attributes::{ColorSpace, PowerPreference};
 use canvas_core::gpu::gl::GLContext;
 use canvas_webgl::prelude::WebGLVersion;
@@ -160,40 +159,23 @@ pub extern "C" fn canvas_native_context_create_pattern_webgl(
     assert!(!source.is_null());
     let context = unsafe { &mut *context };
 
-    let source = unsafe { &*source };
-
     context.remove_if_current();
-    let (width, height, buf) = source.sync(|state| {
-        state.make_current();
-        let width = state.get_drawing_buffer_width();
-        let height = state.get_drawing_buffer_height();
-
-        let mut buf = vec![0u8; (width * height * 4) as usize];
-
-        unsafe {
-            gl_bindings::Flush();
-            gl_bindings::ReadPixels(
-                0,
-                0,
-                width,
-                height,
-                gl_bindings::RGBA,
-                gl_bindings::UNSIGNED_BYTE,
-                buf.as_mut_ptr() as *mut c_void,
-            );
-        }
-        (width, height, buf)
-    });
-
+    let asset = crate::canvas_native_image_asset_create_from_webgl(source);
     #[cfg(feature = "gl")]
     {
         context.make_current();
     }
-
-    let ret = from_image_slice(buf.as_slice(), width, height).map(|image| {
-        canvas_2d::context::fill_and_stroke_styles::paint::PaintStyle::Pattern(
-            context.context.create_pattern(image, repetition.into()),
-        )
+    if asset.is_null() {
+        return std::ptr::null_mut();
+    }
+    let asset = unsafe { std::sync::Arc::from_raw(asset) };
+    let mut ret = None;
+    asset.0.with_skia_image(|image| {
+        ret = image.map(|image| {
+            canvas_2d::context::fill_and_stroke_styles::paint::PaintStyle::Pattern(
+                context.context.create_pattern(image.clone(), repetition.into()),
+            )
+        });
     });
 
     match ret {

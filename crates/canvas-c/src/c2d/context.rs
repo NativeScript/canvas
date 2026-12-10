@@ -2,6 +2,7 @@ use std::cmp::PartialEq;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_void};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 
 use canvas_2d::context::compositing::composite_operation_type::CompositeOperationType;
 use canvas_2d::context::fill_and_stroke_styles::paint::paint_style_set_color_with_string;
@@ -15,7 +16,6 @@ use canvas_2d::context::Context;
 use canvas_2d::utils::color::{parse_color, to_parsed_color};
 use canvas_2d::utils::image::{from_bitmap_slice, from_image_slice, from_image_slice_encoded};
 use canvas_core::context_attributes::ColorSpace;
-use canvas_webgl::utils::gl::bytes_per_pixel;
 
 use crate::buffers::{F32Buffer, U8Buffer};
 use crate::c2d::enums::{CanvasFillRule, CanvasRepetition};
@@ -2593,36 +2593,10 @@ pub extern "C" fn canvas_native_context_draw_image_context(
     }
 }
 
-/// Read a WebGL canvas's drawing buffer back so it can be used as an image source.
-///
-/// `format` is the pixel format (`GL_RGBA`), `pixel_type` the component type
-/// (`GL_UNSIGNED_BYTE`) -- swapping them fails with `GL_INVALID_ENUM` and writes nothing.
-fn canvas_native_context_read_webgl_pixels(
-    source: &mut canvas_webgl::prelude::WebGLState,
-    format: i32,
-    pixel_type: i32,
-) -> (i32, i32, Vec<u8>) {
-    source.make_current();
-    let width = source.get_drawing_buffer_width();
-    let height = source.get_drawing_buffer_height();
-
-    let row_size = bytes_per_pixel(pixel_type as u32, format as u32) as i32;
-
-    let mut buf = vec![255u8; (width * height * row_size) as usize];
-    unsafe {
-        gl_bindings::Flush();
-        gl_bindings::ReadPixels(
-            0,
-            0,
-            width,
-            height,
-            format as u32,
-            pixel_type as u32,
-            buf.as_mut_ptr() as *mut c_void,
-        );
-    }
-
-    (width, height, buf)
+/// A WebGL canvas as an image: its drawing buffer, upright, whatever framebuffer it has bound.
+fn webgl_snapshot(source: *mut WebGLState) -> Option<Arc<ImageAsset>> {
+    let asset = crate::canvas_native_image_asset_create_from_webgl(source);
+    (!asset.is_null()).then(|| unsafe { Arc::from_raw(asset) })
 }
 
 #[no_mangle]
@@ -2632,25 +2606,11 @@ pub extern "C" fn canvas_native_context_draw_image_dx_dy_webgl(
     dx: f32,
     dy: f32,
 ) {
+    assert!(!context.is_null());
     assert!(!source.is_null());
-
-    // let context = unsafe { &*context };
-    let source = unsafe { &*source };
-    // Read where the context lives: a threaded one is only touched on the WebGL thread.
-    let ((width, height), pixels) = source.sync(|state| {
-        state.make_current();
-        let (w, h) = state.get_dimensions();
-        let pixels = canvas_native_context_read_webgl_pixels(
-            state,
-            gl_bindings::RGBA as i32,
-            gl_bindings::UNSIGNED_BYTE as i32,
-        );
-        ((w as f32, h as f32), pixels)
-    });
-
-    let ptr = pixels.2.as_ptr();
-    let size = pixels.2.len();
-    canvas_native_context_draw_image_dx_dy(context, ptr, size, width, height, dx, dy);
+    if let Some(asset) = webgl_snapshot(source) {
+        canvas_native_context_draw_image_dx_dy_asset(context, Arc::as_ptr(&asset), dx, dy);
+    }
 }
 
 #[no_mangle]
@@ -2664,27 +2624,16 @@ pub extern "C" fn canvas_native_context_draw_image_dx_dy_dw_dh_webgl(
 ) {
     assert!(!context.is_null());
     assert!(!source.is_null());
-
-    //  let context = unsafe { &*context };
-    let source = unsafe { &*source };
-    // Read where the context lives: a threaded one is only touched on the WebGL thread.
-    let ((width, height), pixels) = source.sync(|state| {
-        state.make_current();
-        let (w, h) = state.get_dimensions();
-        let pixels = canvas_native_context_read_webgl_pixels(
-            state,
-            gl_bindings::RGBA as i32,
-            gl_bindings::UNSIGNED_BYTE as i32,
+    if let Some(asset) = webgl_snapshot(source) {
+        canvas_native_context_draw_image_dx_dy_dw_dh_asset(
+            context,
+            Arc::as_ptr(&asset),
+            dx,
+            dy,
+            d_width,
+            d_height,
         );
-        ((w as f32, h as f32), pixels)
-    });
-
-    let ptr = pixels.2.as_ptr();
-    let size = pixels.2.len();
-
-    canvas_native_context_draw_image_dx_dy_dw_dh(
-        context, ptr, size, width, height, dx, dy, d_width, d_height,
-    );
+    }
 }
 
 #[no_mangle]
@@ -2702,27 +2651,20 @@ pub extern "C" fn canvas_native_context_draw_image_webgl(
 ) {
     assert!(!context.is_null());
     assert!(!source.is_null());
-
-    // let context = unsafe { &*context };
-    let source = unsafe { &*source };
-    // Read where the context lives: a threaded one is only touched on the WebGL thread.
-    let ((width, height), pixels) = source.sync(|state| {
-        state.make_current();
-        let (w, h) = state.get_dimensions();
-        let pixels = canvas_native_context_read_webgl_pixels(
-            state,
-            gl_bindings::RGBA as i32,
-            gl_bindings::UNSIGNED_BYTE as i32,
+    if let Some(asset) = webgl_snapshot(source) {
+        canvas_native_context_draw_image_asset(
+            context,
+            Arc::as_ptr(&asset),
+            sx,
+            sy,
+            s_width,
+            s_height,
+            dx,
+            dy,
+            d_width,
+            d_height,
         );
-        ((w as f32, h as f32), pixels)
-    });
-
-    let ptr = pixels.2.as_ptr();
-    let size = pixels.2.len();
-
-    canvas_native_context_draw_image(
-        context, ptr, size, width, height, sx, sy, s_width, s_height, dx, dy, d_width, d_height,
-    );
+    }
 }
 
 #[no_mangle]

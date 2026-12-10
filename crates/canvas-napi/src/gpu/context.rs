@@ -12,7 +12,7 @@ use canvas_c::webgpu::gpu_canvas_context::{
   CanvasGPUCanvasContext, CanvasGPUPresentMode, CanvasGPUSurfaceAlphaMode,
   CanvasGPUSurfaceConfiguration,
 };
-use canvas_c::webgpu::wgt::{CompositeAlphaMode, PresentMode};
+use canvas_c::webgpu::wgt::PresentMode;
 use canvas_c::StringBuffer;
 use napi::bindgen_prelude::{BigInt, ObjectFinalize, ToNapiValue, Unknown};
 use napi::{Env, Result};
@@ -136,16 +136,6 @@ fn present_mode(value: Option<Unknown>) -> Option<CanvasGPUPresentMode> {
   })
 }
 
-fn composite_to_alpha_mode(mode: &CompositeAlphaMode) -> CanvasGPUSurfaceAlphaMode {
-  match mode {
-    CompositeAlphaMode::Auto => CanvasGPUSurfaceAlphaMode::Auto,
-    CompositeAlphaMode::Opaque => CanvasGPUSurfaceAlphaMode::Opaque,
-    CompositeAlphaMode::PreMultiplied => CanvasGPUSurfaceAlphaMode::PreMultiplied,
-    CompositeAlphaMode::PostMultiplied => CanvasGPUSurfaceAlphaMode::PostMultiplied,
-    CompositeAlphaMode::Inherit => CanvasGPUSurfaceAlphaMode::Inherit,
-  }
-}
-
 fn present_to_present_mode(mode: &PresentMode) -> CanvasGPUPresentMode {
   match mode {
     PresentMode::AutoVsync => CanvasGPUPresentMode::AutoVsync,
@@ -179,7 +169,9 @@ impl g_p_u_canvas_context {
     let Some(device) = class::<g_p_u_device>(&options, c"device") else {
       return;
     };
-    let mut alpha_mode = alpha_mode(field(&options, c"alphaMode"));
+    // Passed as asked: configure negotiates the surface's mode and remembers the page's, which
+    // decides how the canvas reads back as an image.
+    let alpha_mode = alpha_mode(field(&options, c"alphaMode"));
     let mut present_mode = present_mode(field(&options, c"presentMode"));
 
     let capabilities =
@@ -189,12 +181,6 @@ impl g_p_u_canvas_context {
         &device.adapter,
       );
     if let Some(capabilities) = capabilities.as_ref() {
-      let mode: CompositeAlphaMode = alpha_mode.into();
-      if !capabilities.alpha_modes.contains(&mode) {
-        if let Some(first) = capabilities.alpha_modes.first() {
-          alpha_mode = composite_to_alpha_mode(first);
-        }
-      }
       if present_mode.is_none() {
         present_mode = capabilities
           .present_modes

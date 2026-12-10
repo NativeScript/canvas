@@ -5,7 +5,6 @@ import { TextMetrics } from '../TextMetrics';
 import { ImageSource, Screen, Color, ImageAsset as NSImageAsset } from '@nativescript/core';
 import { ImageAsset, fromSvgSource, getSvgNaturalSize, resolveSvgSource, svgToImageAsset } from '../../ImageAsset';
 import { CanvasPattern } from '../CanvasPattern';
-import type { Canvas } from '../../Canvas';
 
 import { Helpers } from '../../helpers';
 import { DOMMatrix } from '../DOMMatrix';
@@ -153,18 +152,6 @@ function toBlendMode(value: string): number {
 		default:
 			null;
 	}
-}
-
-function _canvasToImageAssetIOS(canvas: Canvas): any {
-	const dataUrl = canvas.toDataURL('image/png');
-	const comma = dataUrl.indexOf(',');
-	if (comma < 0) return null;
-	const b64 = dataUrl.substring(comma + 1);
-	const nsData = NSData.alloc().initWithBase64EncodedStringOptions(b64, 1 /* NSDataBase64DecodingIgnoreUnknownCharacters */);
-	if (!nsData || nsData.length === 0) return null;
-	const tempAsset = new ImageAsset();
-	tempAsset.loadFromEncodedBytesSync(new Uint8Array(interop.bufferFromData(nsData)));
-	return tempAsset.native;
 }
 
 // Caps the SVG raster under extreme scales.
@@ -1139,11 +1126,7 @@ export class CanvasRenderingContext2D implements CanvasRenderingContext {
 		} else if (__APPLE__ && image instanceof UIImage) {
 			isNativeSource = true;
 		} else if (isCanvasView(image) || isOffscreenCanvas(image)) {
-			if (__APPLE__ && isCanvasView(image)) {
-				image = _canvasToImageAssetIOS(image as Canvas);
-			} else {
-				image = (image as any).native;
-			}
+			image = (image as any).native;
 		} else if (image && typeof image.tagName === 'string' && (image.tagName === 'IMG' || image.tagName === 'IMAGE')) {
 			if (image._imageSource instanceof ImageSource && NAPI_HOST) {
 				image = imageAssetFor(image._imageSource)?.native;
@@ -1169,11 +1152,7 @@ export class CanvasRenderingContext2D implements CanvasRenderingContext {
 				image.fromFileSync(image.src);
 			}
 		} else if (image && typeof image.tagName === 'string' && image.tagName === 'CANVAS' && isCanvasView(image._canvas)) {
-			if (__APPLE__) {
-				image = _canvasToImageAssetIOS(image._canvas as Canvas);
-			} else {
-				image = image._canvas.native;
-			}
+			image = image._canvas.native;
 		} else if (image instanceof ImageBitmap) {
 			image = (image as any).native;
 		}

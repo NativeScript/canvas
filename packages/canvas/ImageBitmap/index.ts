@@ -6,6 +6,7 @@ import { Helpers } from '../helpers';
 import { NAPI_HOST } from '../platform';
 import { imageAssetFor } from '../platform/index';
 import { isCanvasView, isOffscreenCanvas } from '../Canvas/utils';
+import { OffscreenCanvas } from '../OffscreenCanvas';
 
 function parseOptions(options) {
 	if (__ANDROID__) {
@@ -56,6 +57,36 @@ function invalidSource(source: any) {
 	const error: any = new TypeError(`Failed to execute 'createImageBitmap' : The provided value is not of type '(HTMLImageElement or SVGImageElement or HTMLVideoElement or HTMLCanvasElement or ImageBitmap or OffscreenCanvas or VideoFrame or Blob or ImageData)'.`);
 	error.__source = source;
 	return error;
+}
+
+/**
+ * A video's current frame, drawn into a 2D canvas the size of the video, or a VideoFrame's pixels.
+ * `undefined` when `source` is neither, `null` when it has no frame to give.
+ */
+function videoSource(source: any): any {
+	const video = typeof source?.tagName === 'string' && source.tagName.toUpperCase() === 'VIDEO' ? source._video : source;
+	if (typeof video?.drawImageFrame === 'function') {
+		const width = video.videoWidth | 0;
+		const height = video.videoHeight | 0;
+		if (!width || !height) {
+			return null;
+		}
+		const ctx = new OffscreenCanvas(width, height).getContext('2d') as any;
+		if (!ctx) {
+			return null;
+		}
+		video.drawImageFrame(ctx, [video, 0, 0]);
+		return ctx.native;
+	}
+	if (typeof source?.copyTo === 'function' && typeof source?.allocationSize === 'function' && typeof source?.codedWidth === 'number') {
+		const pixels = source.pixelData;
+		const asset = new global.CanvasModule.ImageAsset();
+		if (!pixels || !asset.fromBytesSync(source.codedWidth, source.codedHeight, pixels, false)) {
+			return null;
+		}
+		return asset;
+	}
+	return undefined;
 }
 
 /** `undefined` for an unrecognised source, so the caller rejects instead of hanging. */
@@ -181,7 +212,22 @@ export class ImageBitmap {
 				return;
 			}
 
-			const realSource = resolveSource(source);
+			let video;
+			try {
+				video = videoSource(source);
+			} catch (e) {
+				// A closed VideoFrame.
+				reject(e);
+				return;
+			}
+			if (video === null) {
+				const error: any = new Error(`Failed to execute 'createImageBitmap' : The video has no frame yet.`);
+				error.name = 'InvalidStateError';
+				reject(error);
+				return;
+			}
+
+			const realSource = video ?? resolveSource(source);
 
 			if (realSource === undefined || realSource === null) {
 				reject(invalidSource(source));

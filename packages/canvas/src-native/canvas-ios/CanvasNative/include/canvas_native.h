@@ -4353,6 +4353,16 @@ const char *canvas_native_image_asset_get_error(const struct ImageAsset *asset);
 
 bool canvas_native_image_asset_has_error(const struct ImageAsset *asset);
 
+/**
+ * A WebGL canvas's drawing buffer as an image, read where the context lives.
+ */
+const struct ImageAsset *canvas_native_image_asset_create_from_webgl(const struct WebGLState *state);
+
+/**
+ * A WebGPU canvas's current or last presented frame as an image. Null before `configure`.
+ */
+const struct ImageAsset *canvas_native_image_asset_create_from_webgpu(const struct CanvasGPUCanvasContext *context);
+
 void canvas_native_text_decoder_release(struct TextDecoder *value);
 
 struct TextDecoder *canvas_native_text_decoder_create(const char *decoding);

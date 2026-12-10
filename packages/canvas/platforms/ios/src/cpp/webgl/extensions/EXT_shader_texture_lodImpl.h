@@ -20,6 +20,7 @@ public:
         ctorTmpl->SetClassName(ConvertToV8String(isolate, "EXT_shader_texture_lod"));
 
         auto tmpl = ctorTmpl->InstanceTemplate();
+        tmpl->SetInternalFieldCount(2);
 
         tmpl->Set(ConvertToV8String(isolate, "ext_name"),
                   ConvertToV8String(isolate, "EXT_shader_texture_lod"));

@@ -698,6 +698,9 @@ typedef enum WebGLExtensionType {
   WebGLExtensionTypeWebGLExtensionTypeOES_fbo_render_mipmap,
   WebGLExtensionTypeWebGLExtensionTypeNone,
   WebGLExtensionTypeWebGLExtensionTypeKHR_parallel_shader_compile,
+  WebGLExtensionTypeWebGLExtensionTypeEXT_texture_compression_bptc,
+  WebGLExtensionTypeWebGLExtensionTypeWEBGL_multi_draw,
+  WebGLExtensionTypeWebGLExtensionTypeEXT_disjoint_timer_query_webgl2,
 } WebGLExtensionType;
 
 typedef enum WebGLResultType {
@@ -711,6 +714,7 @@ typedef enum WebGLResultType {
   WebGLResultTypeF32,
   WebGLResultTypeString,
   WebGLResultTypeNone,
+  WebGLResultTypeF64,
 } WebGLResultType;
 
 typedef struct ANGLE_instanced_arrays ANGLE_instanced_arrays;
@@ -787,9 +791,13 @@ typedef struct EXT_color_buffer_half_float EXT_color_buffer_half_float;
 
 typedef struct EXT_disjoint_timer_query EXT_disjoint_timer_query;
 
+typedef struct EXT_disjoint_timer_query_webgl2 EXT_disjoint_timer_query_webgl2;
+
 typedef struct EXT_sRGB EXT_sRGB;
 
 typedef struct EXT_shader_texture_lod EXT_shader_texture_lod;
+
+typedef struct EXT_texture_compression_bptc EXT_texture_compression_bptc;
 
 typedef struct EXT_texture_filter_anisotropic EXT_texture_filter_anisotropic;
 
@@ -874,6 +882,8 @@ typedef struct WEBGL_depth_texture WEBGL_depth_texture;
 typedef struct WEBGL_draw_buffers WEBGL_draw_buffers;
 
 typedef struct WEBGL_lose_context WEBGL_lose_context;
+
+typedef struct WEBGL_multi_draw WEBGL_multi_draw;
 
 typedef struct WebGLActiveInfo WebGLActiveInfo;
 
@@ -4429,6 +4439,12 @@ void canvas_native_webgl_EXT_color_buffer_half_float_destroy(struct EXT_color_bu
 
 void canvas_native_webgl_EXT_disjoint_timer_query_destroy(struct EXT_disjoint_timer_query *value);
 
+void canvas_native_webgl_EXT_disjoint_timer_query_webgl2_destroy(struct EXT_disjoint_timer_query_webgl2 *value);
+
+void canvas_native_webgl_EXT_texture_compression_bptc_destroy(struct EXT_texture_compression_bptc *value);
+
+void canvas_native_webgl_WEBGL_multi_draw_destroy(struct WEBGL_multi_draw *value);
+
 void canvas_native_webgl_EXT_sRGB_destroy(struct EXT_sRGB *value);
 
 void canvas_native_webgl_EXT_shader_texture_lod_destroy(struct EXT_shader_texture_lod *value);
@@ -4513,6 +4529,10 @@ enum WebGLExtensionType canvas_native_webgl_context_extension_get_type(const str
 
 struct EXT_disjoint_timer_query *canvas_native_webgl_context_extension_to_ext_disjoint_timer_query(struct WebGLExtension *extension);
 
+struct EXT_disjoint_timer_query_webgl2 *canvas_native_webgl_context_extension_to_ext_disjoint_timer_query_webgl2(struct WebGLExtension *extension);
+
+struct WEBGL_multi_draw *canvas_native_webgl_context_extension_to_webgl_multi_draw(struct WebGLExtension *extension);
+
 struct ANGLE_instanced_arrays *canvas_native_webgl_context_extension_to_angle_instanced_arrays(struct WebGLExtension *extension);
 
 struct WEBGL_lose_context *canvas_native_webgl_context_extension_to_lose_context(struct WebGLExtension *extension);
@@ -4546,6 +4566,11 @@ uint32_t canvas_native_webgl_result_get_u32(const struct WebGLResult *result);
 int32_t canvas_native_webgl_result_get_i32(const struct WebGLResult *result);
 
 float canvas_native_webgl_result_get_f32(const struct WebGLResult *result);
+
+/**
+ * Any numeric result as a double; the only lossless read of an `F64` (timer query) result.
+ */
+double canvas_native_webgl_result_get_f64(const struct WebGLResult *result);
 
 const char *canvas_native_webgl_result_get_string(const struct WebGLResult *result);
 
@@ -4587,6 +4612,58 @@ int32_t canvas_native_webgl_ext_disjoint_timer_query_get_query_ext(uint32_t targ
 struct WebGLResult *canvas_native_webgl_ext_disjoint_timer_query_get_query_object_ext(uint32_t target,
                                                                                       uint32_t pname,
                                                                                       const struct EXT_disjoint_timer_query *query);
+
+void canvas_native_webgl_ext_disjoint_timer_query_webgl2_query_counter_ext(uint32_t value,
+                                                                           uint32_t target,
+                                                                           const struct EXT_disjoint_timer_query_webgl2 *query);
+
+void canvas_native_webgl_multi_draw_arrays(uint32_t mode,
+                                           const int32_t *firsts,
+                                           uintptr_t firsts_len,
+                                           int32_t firsts_offset,
+                                           const int32_t *counts,
+                                           uintptr_t counts_len,
+                                           int32_t counts_offset,
+                                           int32_t drawcount,
+                                           const struct WEBGL_multi_draw *ext);
+
+void canvas_native_webgl_multi_draw_elements(uint32_t mode,
+                                             const int32_t *counts,
+                                             uintptr_t counts_len,
+                                             int32_t counts_offset,
+                                             uint32_t type_,
+                                             const int32_t *offsets,
+                                             uintptr_t offsets_len,
+                                             int32_t offsets_offset,
+                                             int32_t drawcount,
+                                             const struct WEBGL_multi_draw *ext);
+
+void canvas_native_webgl_multi_draw_arrays_instanced(uint32_t mode,
+                                                     const int32_t *firsts,
+                                                     uintptr_t firsts_len,
+                                                     int32_t firsts_offset,
+                                                     const int32_t *counts,
+                                                     uintptr_t counts_len,
+                                                     int32_t counts_offset,
+                                                     const int32_t *instance_counts,
+                                                     uintptr_t instance_counts_len,
+                                                     int32_t instance_counts_offset,
+                                                     int32_t drawcount,
+                                                     const struct WEBGL_multi_draw *ext);
+
+void canvas_native_webgl_multi_draw_elements_instanced(uint32_t mode,
+                                                       const int32_t *counts,
+                                                       uintptr_t counts_len,
+                                                       int32_t counts_offset,
+                                                       uint32_t type_,
+                                                       const int32_t *offsets,
+                                                       uintptr_t offsets_len,
+                                                       int32_t offsets_offset,
+                                                       const int32_t *instance_counts,
+                                                       uintptr_t instance_counts_len,
+                                                       int32_t instance_counts_offset,
+                                                       int32_t drawcount,
+                                                       const struct WEBGL_multi_draw *ext);
 
 void canvas_native_webgl_angle_instanced_arrays_draw_arrays_instanced_angle(uint32_t mode,
                                                                             int32_t first,

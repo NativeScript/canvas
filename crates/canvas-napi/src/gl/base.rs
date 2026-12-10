@@ -492,9 +492,6 @@ macro_rules! impl_webgl_context {
         let name = name.into_utf8()?;
         let name = name.as_str()?;
 
-        if name == "EXT_disjoint_timer_query_webgl2" {
-            return Null.to_js(env);
-        }
         let state = unsafe { &mut *self.state };
 
         let ext = state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_extension(
@@ -532,6 +529,26 @@ macro_rules! impl_webgl_context {
                     "EXT_disjoint_timer_query" => {
                         let ext = canvas_c::canvas_native_webgl_context_extension_to_ext_disjoint_timer_query(ext);
                         EXT_disjoint_timer_query(ext)
+                            .to_js(env)
+                    }
+                    "EXT_disjoint_timer_query_webgl2" => {
+                        let ext = canvas_c::canvas_native_webgl_context_extension_to_ext_disjoint_timer_query_webgl2(ext);
+                        EXT_disjoint_timer_query_webgl2(ext)
+                            .to_js(env)
+                    }
+                    "EXT_texture_compression_bptc" => {
+                        canvas_c::canvas_native_webgl_extension_destroy(ext);
+                        EXT_texture_compression_bptc
+                            .to_js(env)
+                    }
+                    "WEBGL_compressed_texture_s3tc_srgb" => {
+                        canvas_c::canvas_native_webgl_extension_destroy(ext);
+                        WEBGL_compressed_texture_s3tc_srgb
+                            .to_js(env)
+                    }
+                    "WEBGL_multi_draw" => {
+                        let ext = canvas_c::canvas_native_webgl_context_extension_to_webgl_multi_draw(ext);
+                        WEBGL_multi_draw(ext)
                             .to_js(env)
                     }
                     "EXT_sRGB" => {
@@ -853,6 +870,9 @@ macro_rules! impl_webgl_context {
             }
             WebGLResultType::None => {
                 Null.to_js(env)
+            }
+            WebGLResultType::F64 => {
+                canvas_c::canvas_native_webgl_result_get_f64(result).to_js(env)
             }
         };
 

@@ -108,6 +108,328 @@ export function checkAntialias(gl: any, requested: boolean) {
 	gl.deleteTexture(texture);
 }
 
+const TEXTURED_VERTEX = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }
+`;
+
+const TEXTURED_FRAGMENT = `
+precision mediump float;
+uniform sampler2D uTex;
+varying vec2 vUv;
+void main() { gl_FragColor = texture2D(uTex, vUv); }
+`;
+
+/** Packs `fields` ([value, bits], least significant first) into a 16-byte block. */
+function packBlock(fields: [number, number][]): Uint8Array {
+	const block = new Uint8Array(16);
+	let bit = 0;
+	for (const [value, bits] of fields) {
+		for (let i = 0; i < bits; i++, bit++) {
+			if ((value >> i) & 1) {
+				block[bit >> 3] |= 1 << (bit & 7);
+			}
+		}
+	}
+	return block;
+}
+
+/** A 4x4 BC7 mode 6 block of one colour: endpoint 0 everywhere, each channel (c << 1) | 1. */
+function bc7Solid(r7: number, g7: number, b7: number, a7: number): Uint8Array {
+	return packBlock([
+		[1 << 6, 7],
+		[r7, 7],
+		[r7, 7],
+		[g7, 7],
+		[g7, 7],
+		[b7, 7],
+		[b7, 7],
+		[a7, 7],
+		[a7, 7],
+		[1, 1],
+		[1, 1],
+	]);
+}
+
+/** A 4x4 DXT1 block of one RGB565 colour (both endpoints equal, every index 0). */
+function dxt1Solid(rgb565: number): Uint8Array {
+	const block = new Uint8Array(8);
+	block[0] = block[2] = rgb565 & 0xff;
+	block[1] = block[3] = rgb565 >> 8;
+	return block;
+}
+
+/** Uploads one compressed 4x4 block, draws it over the canvas and reads the centre pixel. */
+function sampleCompressed(gl: any, format: number, data: Uint8Array): Uint8Array {
+	gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+	const texture = gl.createTexture();
+	gl.bindTexture(gl.TEXTURE_2D, texture);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+	gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+	gl.compressedTexImage2D(gl.TEXTURE_2D, 0, format, 4, 4, 0, data);
+	equal(gl.getError(), gl.NO_ERROR, 'compressedTexImage2D raised an error');
+	const program = buildProgram(gl, TEXTURED_VERTEX, TEXTURED_FRAGMENT);
+	gl.useProgram(program);
+	const buffer = gl.createBuffer();
+	gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+	const pos = gl.getAttribLocation(program, 'aPos');
+	gl.enableVertexAttribArray(pos);
+	gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
+	gl.uniform1i(gl.getUniformLocation(program, 'uTex'), 0);
+	gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+	const pixel = new Uint8Array(4);
+	gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+	equal(gl.getError(), gl.NO_ERROR, 'drawing the compressed texture raised an error');
+	return pixel;
+}
+
+function near(actual: ArrayLike<number>, expected: number[], tolerance: number, message: string) {
+	for (let i = 0; i < expected.length; i++) {
+		ok(Math.abs(actual[i] - expected[i]) <= tolerance, `${message}: got [${Array.from(actual)}], expected [${expected}]`);
+	}
+}
+
+/**
+ * Two 16 px wide strips, x in [-1, -0.5] and [0.5, 1], as two 4-vertex triangle strips after
+ * one unused vertex; and the same strips as indexed triangles.
+ */
+function multiDrawScene(gl: any) {
+	gl.viewport(0, 0, 64, 64);
+	gl.clearColor(0, 0, 0, 1);
+	gl.clear(gl.COLOR_BUFFER_BIT);
+	const program = buildProgram(gl);
+	gl.useProgram(program);
+	const buffer = gl.createBuffer();
+	gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+	// prettier-ignore
+	gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+		0, 0,
+		-1, -1, -0.5, -1, -1, 1, -0.5, 1,
+		0.5, -1, 1, -1, 0.5, 1, 1, 1,
+	]), gl.STATIC_DRAW);
+	const pos = gl.getAttribLocation(program, 'aPos');
+	gl.enableVertexAttribArray(pos);
+	gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
+	gl.uniform4f(gl.getUniformLocation(program, 'uColor'), 0, 1, 0, 1);
+	const indices = gl.createBuffer();
+	gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+	gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([1, 2, 3, 2, 3, 4, 5, 6, 7, 6, 7, 8]), gl.STATIC_DRAW);
+}
+
+/** Which of the left strip, the gap and the right strip were drawn. */
+function multiDrawHits(gl: any): [boolean, boolean, boolean] {
+	const pixel = new Uint8Array(4);
+	const at = (x: number) => {
+		gl.readPixels(x, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+		return pixel[1] > 128;
+	};
+	return [at(8), at(32), at(56)];
+}
+
+async function queryResult(gl: any, available: () => boolean, read: () => number): Promise<number> {
+	gl.flush();
+	for (let i = 0; i < 200 && !available(); i++) {
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
+	ok(available(), 'the query result never became available');
+	return read();
+}
+
+function registerExtensions(version: 1 | 2) {
+	const label = version === 1 ? 'webgl' : 'webgl2';
+
+	suite(`${label}.extensions`, () => {
+		test('getSupportedExtensions lists WebGL names, each one getExtension returns', () => {
+			const { gl } = makeGL(version);
+			const list: string[] = gl.getSupportedExtensions();
+			console.log(`WEBGL_EXT|${label}|${list.join(',')}`);
+			for (const name of list) {
+				ok(!name.startsWith('GL_'), `${name} is a GL extension name`);
+				const ext = gl.getExtension(name);
+				ok(ext != null, `${name} is listed but getExtension returns null`);
+			}
+			ok(list.includes('WEBGL_multi_draw'), 'WEBGL_multi_draw is not listed');
+			const timer = version === 1 ? 'EXT_disjoint_timer_query' : 'EXT_disjoint_timer_query_webgl2';
+			const other = version === 1 ? 'EXT_disjoint_timer_query_webgl2' : 'EXT_disjoint_timer_query';
+			ok(!list.includes(other), `${other} is listed on ${label}`);
+			equal(list.includes(timer), gl.getExtension(timer) != null, `${timer} listing`);
+		});
+
+		test('multiDrawArraysWEBGL draws every range, from an offset into the lists', () => {
+			const { gl } = makeGL(version);
+			const ext = gl.getExtension('WEBGL_multi_draw');
+			ok(ext, 'WEBGL_multi_draw is not offered');
+			multiDrawScene(gl);
+			ext.multiDrawArraysWEBGL(gl.TRIANGLE_STRIP, new Int32Array([99, 1, 5]), 1, new Int32Array([99, 4, 4]), 1, 2);
+			equal(gl.getError(), gl.NO_ERROR, 'multiDrawArraysWEBGL raised an error');
+			arrayEqual(multiDrawHits(gl).map(Number), [1, 0, 1], 'left, gap, right');
+		});
+
+		test('multiDrawArraysWEBGL takes plain arrays and draws only drawcount ranges', () => {
+			const { gl } = makeGL(version);
+			const ext = gl.getExtension('WEBGL_multi_draw');
+			multiDrawScene(gl);
+			ext.multiDrawArraysWEBGL(gl.TRIANGLE_STRIP, [5, 1], 0, [4, 4], 0, 1);
+			equal(gl.getError(), gl.NO_ERROR, 'multiDrawArraysWEBGL raised an error');
+			arrayEqual(multiDrawHits(gl).map(Number), [0, 0, 1], 'left, gap, right');
+		});
+
+		test('multiDrawElementsWEBGL draws every range at its byte offset', () => {
+			const { gl } = makeGL(version);
+			const ext = gl.getExtension('WEBGL_multi_draw');
+			multiDrawScene(gl);
+			ext.multiDrawElementsWEBGL(gl.TRIANGLES, new Int32Array([6, 6]), 0, gl.UNSIGNED_SHORT, new Int32Array([0, 12]), 0, 2);
+			equal(gl.getError(), gl.NO_ERROR, 'multiDrawElementsWEBGL raised an error');
+			arrayEqual(multiDrawHits(gl).map(Number), [1, 0, 1], 'left, gap, right');
+		});
+
+		test('multiDrawArraysInstancedWEBGL skips a range with no instances', () => {
+			const { gl } = makeGL(version);
+			const ext = gl.getExtension('WEBGL_multi_draw');
+			multiDrawScene(gl);
+			ext.multiDrawArraysInstancedWEBGL(gl.TRIANGLE_STRIP, new Int32Array([1, 5]), 0, new Int32Array([4, 4]), 0, new Int32Array([1, 0]), 0, 2);
+			equal(gl.getError(), gl.NO_ERROR, 'multiDrawArraysInstancedWEBGL raised an error');
+			arrayEqual(multiDrawHits(gl).map(Number), [1, 0, 0], 'left, gap, right');
+		});
+
+		test('multiDrawElementsInstancedWEBGL skips a range with no instances', () => {
+			const { gl } = makeGL(version);
+			const ext = gl.getExtension('WEBGL_multi_draw');
+			multiDrawScene(gl);
+			ext.multiDrawElementsInstancedWEBGL(gl.TRIANGLES, new Int32Array([6, 6]), 0, gl.UNSIGNED_SHORT, new Int32Array([0, 12]), 0, new Int32Array([0, 2]), 0, 2);
+			equal(gl.getError(), gl.NO_ERROR, 'multiDrawElementsInstancedWEBGL raised an error');
+			arrayEqual(multiDrawHits(gl).map(Number), [0, 0, 1], 'left, gap, right');
+		});
+
+		test('multi-draw lists are range checked', () => {
+			const { gl } = makeGL(version);
+			const ext = gl.getExtension('WEBGL_multi_draw');
+			multiDrawScene(gl);
+			ext.multiDrawArraysWEBGL(gl.TRIANGLE_STRIP, new Int32Array([1, 5]), 1, new Int32Array([4, 4]), 0, 2);
+			equal(gl.getError(), gl.INVALID_OPERATION, 'a range past the end of a list');
+			ext.multiDrawArraysWEBGL(gl.TRIANGLE_STRIP, new Int32Array([1, 5]), 0, new Int32Array([4, 4]), 0, -1);
+			equal(gl.getError(), gl.INVALID_VALUE, 'a negative drawcount');
+			ext.multiDrawElementsWEBGL(gl.TRIANGLES, new Int32Array([6]), -1, gl.UNSIGNED_SHORT, new Int32Array([0]), 0, 1);
+			equal(gl.getError(), gl.INVALID_VALUE, 'a negative offset');
+			arrayEqual(multiDrawHits(gl).map(Number), [0, 0, 0], 'nothing is drawn');
+		});
+
+		test('EXT_texture_compression_bptc decodes a BC7 block', () => {
+			const { gl } = makeGL(version);
+			const ext = gl.getExtension('EXT_texture_compression_bptc');
+			if (!ext) {
+				return;
+			}
+			equal(ext.COMPRESSED_RGBA_BPTC_UNORM_EXT, 0x8e8c);
+			equal(ext.COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT, 0x8e8d);
+			equal(ext.COMPRESSED_RGB_BPTC_SIGNED_FLOAT_EXT, 0x8e8e);
+			equal(ext.COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_EXT, 0x8e8f);
+			const pixel = sampleCompressed(gl, ext.COMPRESSED_RGBA_BPTC_UNORM_EXT, bc7Solid(127, 0, 63, 127));
+			near(pixel, [255, 1, 127, 255], 2, 'BC7 texel');
+		});
+
+		test('WEBGL_compressed_texture_s3tc_srgb decodes from sRGB', () => {
+			const { gl } = makeGL(version);
+			const srgb = gl.getExtension('WEBGL_compressed_texture_s3tc_srgb');
+			const s3tc = gl.getExtension('WEBGL_compressed_texture_s3tc');
+			if (!srgb) {
+				return;
+			}
+			equal(srgb.COMPRESSED_SRGB_S3TC_DXT1_EXT, 0x8c4c);
+			equal(srgb.COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT, 0x8c4d);
+			equal(srgb.COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT, 0x8c4e);
+			equal(srgb.COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT, 0x8c4f);
+			// Red 16 of 31 expands to 132, which is 59 once decoded from sRGB.
+			const block = dxt1Solid(16 << 11);
+			const decoded = sampleCompressed(gl, srgb.COMPRESSED_SRGB_S3TC_DXT1_EXT, block);
+			near(decoded, [59, 0, 0, 255], 3, 'sRGB DXT1 texel');
+			if (s3tc) {
+				const plain = sampleCompressed(gl, s3tc.COMPRESSED_RGB_S3TC_DXT1_EXT, block);
+				near(plain, [132, 0, 0, 255], 2, 'linear DXT1 texel');
+			}
+		});
+
+		test(`${version === 1 ? 'EXT_disjoint_timer_query' : 'EXT_disjoint_timer_query_webgl2'} times a draw`, async () => {
+			const { gl } = makeGL(version);
+			const ext = gl.getExtension(version === 1 ? 'EXT_disjoint_timer_query' : 'EXT_disjoint_timer_query_webgl2');
+			if (!ext) {
+				return;
+			}
+			equal(ext.TIME_ELAPSED_EXT, 0x88bf);
+			equal(ext.TIMESTAMP_EXT, 0x8e28);
+			equal(ext.GPU_DISJOINT_EXT, 0x8fbb);
+			equal(ext.QUERY_COUNTER_BITS_EXT, 0x8864);
+			const bits = version === 1 ? ext.getQueryEXT(ext.TIME_ELAPSED_EXT, ext.QUERY_COUNTER_BITS_EXT) : gl.getQuery(ext.TIME_ELAPSED_EXT, ext.QUERY_COUNTER_BITS_EXT);
+			equal(typeof bits, 'number', 'QUERY_COUNTER_BITS_EXT');
+			ok(bits > 0, 'TIME_ELAPSED_EXT has no counter bits');
+			equal(typeof gl.getParameter(ext.GPU_DISJOINT_EXT), 'boolean', 'GPU_DISJOINT_EXT');
+
+			const query = version === 1 ? ext.createQueryEXT() : gl.createQuery();
+			if (version === 1) {
+				ext.beginQueryEXT(ext.TIME_ELAPSED_EXT, query);
+			} else {
+				gl.beginQuery(ext.TIME_ELAPSED_EXT, query);
+			}
+			multiDrawScene(gl);
+			gl.drawArrays(gl.TRIANGLE_STRIP, 1, 4);
+			if (version === 1) {
+				ext.endQueryEXT(ext.TIME_ELAPSED_EXT);
+			} else {
+				gl.endQuery(ext.TIME_ELAPSED_EXT);
+			}
+			equal(gl.getError(), gl.NO_ERROR, 'timing a draw raised an error');
+			const elapsed =
+				version === 1
+					? await queryResult(
+							gl,
+							() => ext.getQueryObjectEXT(query, ext.QUERY_RESULT_AVAILABLE_EXT),
+							() => ext.getQueryObjectEXT(query, ext.QUERY_RESULT_EXT),
+						)
+					: await queryResult(
+							gl,
+							() => gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE),
+							() => gl.getQueryParameter(query, gl.QUERY_RESULT),
+						);
+			equal(typeof elapsed, 'number', 'QUERY_RESULT');
+			ok(elapsed >= 0 && elapsed < 1e10, `elapsed ${elapsed} ns`);
+			console.log(`WEBGL_TIMER|${label}|elapsed=${elapsed}`);
+		});
+
+		test(`${version === 1 ? 'EXT_disjoint_timer_query' : 'EXT_disjoint_timer_query_webgl2'} queryCounterEXT records a timestamp`, async () => {
+			const { gl } = makeGL(version);
+			const ext = gl.getExtension(version === 1 ? 'EXT_disjoint_timer_query' : 'EXT_disjoint_timer_query_webgl2');
+			if (!ext) {
+				return;
+			}
+			const bits = version === 1 ? ext.getQueryEXT(ext.TIMESTAMP_EXT, ext.QUERY_COUNTER_BITS_EXT) : gl.getQuery(ext.TIMESTAMP_EXT, ext.QUERY_COUNTER_BITS_EXT);
+			if (!bits) {
+				// Timestamps are optional: a driver with no counter bits for them has none.
+				return;
+			}
+			const query = version === 1 ? ext.createQueryEXT() : gl.createQuery();
+			ext.queryCounterEXT(query, ext.TIMESTAMP_EXT);
+			equal(gl.getError(), gl.NO_ERROR, 'queryCounterEXT raised an error');
+			const stamp =
+				version === 1
+					? await queryResult(
+							gl,
+							() => ext.getQueryObjectEXT(query, ext.QUERY_RESULT_AVAILABLE_EXT),
+							() => ext.getQueryObjectEXT(query, ext.QUERY_RESULT_EXT),
+						)
+					: await queryResult(
+							gl,
+							() => gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE),
+							() => gl.getQueryParameter(query, gl.QUERY_RESULT),
+						);
+			ok(stamp > 0, `timestamp ${stamp}`);
+			equal(typeof gl.getParameter(ext.TIMESTAMP_EXT), 'number', 'getParameter(TIMESTAMP_EXT)');
+			console.log(`WEBGL_TIMER|${label}|bits=${bits} stamp=${stamp}`);
+		});
+	});
+}
+
 function registerCommon(version: 1 | 2) {
 	const label = version === 1 ? 'webgl' : 'webgl2';
 
@@ -952,6 +1274,8 @@ function registerCommon(version: 1 | 2) {
 export function registerWebGLSpec() {
 	registerCommon(1);
 	registerCommon(2);
+	registerExtensions(1);
+	registerExtensions(2);
 
 	suite('webgl1.only', () => {
 		const RGBA8 = 0x8058;

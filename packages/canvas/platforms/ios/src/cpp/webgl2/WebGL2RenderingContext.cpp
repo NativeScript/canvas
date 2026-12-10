@@ -1754,7 +1754,7 @@ void WebGL2RenderingContext::GetQueryParameter(const v8::FunctionCallbackInfo<v8
                                                                 pname,
                                                                 ptr->GetState());
             if (pname == GL_QUERY_RESULT) {
-                args.GetReturnValue().Set(canvas_native_webgl_result_get_u32(
+                args.GetReturnValue().Set(canvas_native_webgl_result_get_f64(
                                                                              ret));
                 canvas_native_webgl_WebGLResult_destroy(ret);
                 return;
@@ -1790,7 +1790,8 @@ void WebGL2RenderingContext::GetQuery(const v8::FunctionCallbackInfo<v8::Value> 
                                               target,
                                               pname,
                                               ptr->GetState());
-    if (pname == GL_CURRENT_QUERY) {
+    // CURRENT_QUERY, QUERY_COUNTER_BITS_EXT
+    if (pname == GL_CURRENT_QUERY || pname == 0x8864) {
         args.GetReturnValue().Set(canvas_native_webgl_result_get_i32(
                                                                      ret));
         canvas_native_webgl_WebGLResult_destroy(ret);

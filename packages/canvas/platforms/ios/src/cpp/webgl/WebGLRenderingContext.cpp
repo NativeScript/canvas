@@ -593,6 +593,10 @@ v8::Local<v8::Value> WebGLRenderingContext::GetParameterInternal(v8::Isolate *is
             auto value = new OneByteStringResource((char *) ret);
             return scope.Escape(v8::String::NewExternalOneByte(isolate, value).ToLocalChecked());
         }
+        case 0x8FBB: // GPU_DISJOINT_EXT
+            return scope.Escape(v8::Boolean::New(isolate, canvas_native_webgl_result_get_bool(result)));
+        case 0x8E28: // TIMESTAMP_EXT
+            return scope.Escape(v8::Number::New(isolate, canvas_native_webgl_result_get_f64(result)));
         default:
             return scope.Escape(v8::Null(isolate));
     }
@@ -2474,6 +2478,26 @@ void WebGLRenderingContext::GetExtension(const v8::FunctionCallbackInfo<v8::Valu
             canvas_native_webgl_extension_destroy(ext);
             return;
         }
+        case WebGLExtensionType::WebGLExtensionTypeWebGLExtensionTypeEXT_texture_compression_bptc: {
+            auto ret = EXT_texture_compression_bptcImpl::NewInstance(isolate,
+                                                                     new EXT_texture_compression_bptcImpl());
+            args.GetReturnValue().Set(ret);
+            canvas_native_webgl_extension_destroy(ext);
+            return;
+        }
+        case WebGLExtensionType::WebGLExtensionTypeWebGLExtensionTypeWEBGL_multi_draw: {
+            auto draw = canvas_native_webgl_context_extension_to_webgl_multi_draw(ext);
+            auto ret = WEBGL_multi_drawImpl::NewInstance(isolate, new WEBGL_multi_drawImpl(draw));
+            args.GetReturnValue().Set(ret);
+            return;
+        }
+        case WebGLExtensionType::WebGLExtensionTypeWebGLExtensionTypeEXT_disjoint_timer_query_webgl2: {
+            auto query = canvas_native_webgl_context_extension_to_ext_disjoint_timer_query_webgl2(ext);
+            auto ret = EXT_disjoint_timer_query_webgl2Impl::NewInstance(isolate,
+                                                                        new EXT_disjoint_timer_query_webgl2Impl(query));
+            args.GetReturnValue().Set(ret);
+            return;
+        }
         case WebGLExtensionType::WebGLExtensionTypeWebGLExtensionTypeWEBGL_compressed_texture_etc: {
             auto ret = WEBGL_compressed_texture_etcImpl::NewInstance(isolate,
                                                                      new WEBGL_compressed_texture_etcImpl());
@@ -3034,6 +3058,10 @@ WebGLRenderingContext::GetUniform(const v8::FunctionCallbackInfo<v8::Value> &arg
                     return;
                 case WebGLResultType::WebGLResultTypeNone:
                     args.GetReturnValue().SetNull();
+                    canvas_native_webgl_WebGLResult_destroy(val);
+                    return;
+                case WebGLResultType::WebGLResultTypeF64:
+                    args.GetReturnValue().Set(canvas_native_webgl_result_get_f64(val));
                     canvas_native_webgl_WebGLResult_destroy(val);
                     return;
                 case WebGLResultType::WebGLResultTypeString: {

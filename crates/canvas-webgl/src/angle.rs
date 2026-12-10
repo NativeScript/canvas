@@ -24,8 +24,11 @@ const EXTENSIONS: &[(&str, u8, &[&str])] = &[
     ("EXT_blend_minmax", V1, &["GL_EXT_blend_minmax"]),
     ("EXT_color_buffer_float", V2, &["GL_EXT_color_buffer_float"]),
     ("EXT_color_buffer_half_float", BOTH, &["GL_EXT_color_buffer_half_float"]),
+    ("EXT_disjoint_timer_query", V1, &["GL_EXT_disjoint_timer_query"]),
+    ("EXT_disjoint_timer_query_webgl2", V2, &["GL_EXT_disjoint_timer_query"]),
     ("EXT_sRGB", V1, &["GL_EXT_sRGB"]),
     ("EXT_shader_texture_lod", V1, &["GL_EXT_shader_texture_lod"]),
+    ("EXT_texture_compression_bptc", BOTH, &["GL_EXT_texture_compression_bptc"]),
     ("EXT_texture_filter_anisotropic", BOTH, &["GL_EXT_texture_filter_anisotropic"]),
     ("KHR_parallel_shader_compile", BOTH, &["GL_KHR_parallel_shader_compile"]),
     ("OES_element_index_uint", V1, &["GL_OES_element_index_uint"]),
@@ -47,9 +50,17 @@ const EXTENSIONS: &[(&str, u8, &[&str])] = &[
             "GL_ANGLE_texture_compression_dxt5",
         ],
     ),
+    (
+        "WEBGL_compressed_texture_s3tc_srgb",
+        BOTH,
+        &["GL_EXT_texture_compression_s3tc_srgb"],
+    ),
     ("WEBGL_depth_texture", V1, &["GL_ANGLE_depth_texture"]),
     ("WEBGL_draw_buffers", V1, &["GL_EXT_draw_buffers"]),
     ("WEBGL_lose_context", BOTH, &[]),
+    // Drawn as a loop of draws; WebGL 1's instanced ones need ANGLE_instanced_arrays enabled.
+    ("WEBGL_multi_draw", V1, &["GL_ANGLE_instanced_arrays"]),
+    ("WEBGL_multi_draw", V2, &[]),
 ];
 
 fn version_bit(state: &WebGLState) -> u8 {
@@ -86,10 +97,15 @@ fn request(extension: &str) {
     }
 }
 
+/// Whether GL extension `name` is enabled on the current context.
+pub fn gl_extension_enabled(name: &str) -> bool {
+    listed(&gl_string(gl_bindings::EXTENSIONS), name)
+}
+
 /// Enables GL extension `name` on the current context, for the library's own use. `false` if
 /// it is not available.
 pub fn enable_gl_extension(name: &str) -> bool {
-    if listed(&gl_string(gl_bindings::EXTENSIONS), name) {
+    if gl_extension_enabled(name) {
         return true;
     }
     if !listed(&gl_string(REQUESTABLE_EXTENSIONS_ANGLE), name) {
@@ -146,6 +162,9 @@ pub fn get_extension(name: &str, state: &mut WebGLState) -> Option<Box<dyn WebGL
             Box::new(WEBGL_color_buffer_float::new())
         }
         "EXT_color_buffer_half_float" => Box::new(EXT_color_buffer_half_float::new()),
+        "EXT_disjoint_timer_query" => Box::new(EXT_disjoint_timer_query::new()),
+        "EXT_disjoint_timer_query_webgl2" => Box::new(EXT_disjoint_timer_query_webgl2),
+        "EXT_texture_compression_bptc" => Box::new(EXT_texture_compression_bptc),
         "EXT_sRGB" => Box::new(EXT_sRGB::new()),
         "EXT_shader_texture_lod" => Box::new(EXT_shader_texture_lod::new()),
         "EXT_texture_filter_anisotropic" => Box::new(EXT_texture_filter_anisotropic::new()),
@@ -160,9 +179,13 @@ pub fn get_extension(name: &str, state: &mut WebGLState) -> Option<Box<dyn WebGL
         "WEBGL_compressed_texture_etc" => Box::new(WEBGL_compressed_texture_etc::new()),
         "WEBGL_compressed_texture_etc1" => Box::new(WEBGL_compressed_texture_etc1::new()),
         "WEBGL_compressed_texture_s3tc" => Box::new(WEBGL_compressed_texture_s3tc::new()),
+        "WEBGL_compressed_texture_s3tc_srgb" => {
+            Box::new(WEBGL_compressed_texture_s3tc_srgb::new())
+        }
         "WEBGL_depth_texture" => Box::new(WEBGL_depth_texture::new()),
         "WEBGL_draw_buffers" => Box::new(WEBGL_draw_buffers::new(state)),
         "WEBGL_lose_context" => Box::new(WEBGL_lose_context::new(state)),
+        "WEBGL_multi_draw" => Box::new(WEBGL_multi_draw),
         _ => return None,
     })
 }

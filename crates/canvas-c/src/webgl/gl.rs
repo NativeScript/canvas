@@ -59,6 +59,9 @@ pub enum WebGLExtensionType {
     WebGLExtensionTypeOES_fbo_render_mipmap,
     WebGLExtensionTypeNone,
     WebGLExtensionTypeKHR_parallel_shader_compile,
+    WebGLExtensionTypeEXT_texture_compression_bptc,
+    WebGLExtensionTypeWEBGL_multi_draw,
+    WebGLExtensionTypeEXT_disjoint_timer_query_webgl2,
 }
 
 impl Into<WebGLExtensionType> for canvas_webgl::prelude::WebGLExtensionType {
@@ -144,6 +147,15 @@ impl Into<WebGLExtensionType> for canvas_webgl::prelude::WebGLExtensionType {
             }
             canvas_webgl::prelude::WebGLExtensionType::OES_fbo_render_mipmap => {
                 WebGLExtensionType::WebGLExtensionTypeOES_fbo_render_mipmap
+            }
+            canvas_webgl::prelude::WebGLExtensionType::EXT_texture_compression_bptc => {
+                WebGLExtensionType::WebGLExtensionTypeEXT_texture_compression_bptc
+            }
+            canvas_webgl::prelude::WebGLExtensionType::WEBGL_multi_draw => {
+                WebGLExtensionType::WebGLExtensionTypeWEBGL_multi_draw
+            }
+            canvas_webgl::prelude::WebGLExtensionType::EXT_disjoint_timer_query_webgl2 => {
+                WebGLExtensionType::WebGLExtensionTypeEXT_disjoint_timer_query_webgl2
             }
         }
     }
@@ -1100,11 +1112,15 @@ impl WebGLExtension {
     }
 
     pub fn into_ext_disjoint_timer_query(self) -> Box<EXT_disjoint_timer_query> {
-        let threaded = self.1;
-        let ext = Box::into_raw(self.0.unwrap());
-        let ext =
-            unsafe { Box::from_raw(ext as *mut canvas_webgl::prelude::EXT_disjoint_timer_query) };
-        Box::new(EXT_disjoint_timer_query(*ext, threaded, StateRef::new(self.2)))
+        Box::new(EXT_disjoint_timer_query(StateRef::new(self.2)))
+    }
+
+    pub fn into_ext_disjoint_timer_query_webgl2(self) -> Box<EXT_disjoint_timer_query_webgl2> {
+        Box::new(EXT_disjoint_timer_query_webgl2(StateRef::new(self.2)))
+    }
+
+    pub fn into_webgl_multi_draw(self) -> Box<WEBGL_multi_draw> {
+        Box::new(WEBGL_multi_draw(StateRef::new(self.2)))
     }
 
     pub fn into_angle_instanced_arrays(self) -> Box<ANGLE_instanced_arrays> {
@@ -1159,11 +1175,7 @@ pub extern "C" fn canvas_native_webgl_EXT_color_buffer_half_float_destroy(
 }
 
 #[allow(non_camel_case_types)]
-pub struct EXT_disjoint_timer_query(
-    canvas_webgl::prelude::EXT_disjoint_timer_query,
-    bool,
-    StateRef,
-);
+pub struct EXT_disjoint_timer_query(StateRef);
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_EXT_disjoint_timer_query_destroy(
@@ -1172,8 +1184,44 @@ pub extern "C" fn canvas_native_webgl_EXT_disjoint_timer_query_destroy(
     if value.is_null() {
         return;
     }
-    let threaded = unsafe { (*value).1 };
-    ext_drop(value, threaded);
+    let _ = unsafe { Box::from_raw(value) };
+}
+
+#[allow(non_camel_case_types)]
+pub struct EXT_disjoint_timer_query_webgl2(StateRef);
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_EXT_disjoint_timer_query_webgl2_destroy(
+    value: *mut EXT_disjoint_timer_query_webgl2,
+) {
+    if value.is_null() {
+        return;
+    }
+    let _ = unsafe { Box::from_raw(value) };
+}
+
+#[allow(non_camel_case_types)]
+pub struct EXT_texture_compression_bptc;
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_EXT_texture_compression_bptc_destroy(
+    value: *mut EXT_texture_compression_bptc,
+) {
+    if value.is_null() {
+        return;
+    }
+    let _ = unsafe { Box::from_raw(value) };
+}
+
+#[allow(non_camel_case_types)]
+pub struct WEBGL_multi_draw(StateRef);
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_WEBGL_multi_draw_destroy(value: *mut WEBGL_multi_draw) {
+    if value.is_null() {
+        return;
+    }
+    let _ = unsafe { Box::from_raw(value) };
 }
 
 #[allow(non_camel_case_types)]
@@ -1672,6 +1720,22 @@ pub extern "C" fn canvas_native_webgl_context_extension_to_ext_disjoint_timer_qu
 }
 
 #[no_mangle]
+pub extern "C" fn canvas_native_webgl_context_extension_to_ext_disjoint_timer_query_webgl2(
+    extension: *mut WebGLExtension,
+) -> *mut EXT_disjoint_timer_query_webgl2 {
+    let extension = unsafe { Box::from_raw(&mut *extension) };
+    Box::into_raw(extension.into_ext_disjoint_timer_query_webgl2())
+}
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_context_extension_to_webgl_multi_draw(
+    extension: *mut WebGLExtension,
+) -> *mut WEBGL_multi_draw {
+    let extension = unsafe { Box::from_raw(&mut *extension) };
+    Box::into_raw(extension.into_webgl_multi_draw())
+}
+
+#[no_mangle]
 pub extern "C" fn canvas_native_webgl_context_extension_to_angle_instanced_arrays(
     extension: *mut WebGLExtension,
 ) -> *mut ANGLE_instanced_arrays {
@@ -1723,6 +1787,7 @@ pub extern "C" fn canvas_native_webgl_result_get_type(
         canvas_webgl::prelude::WebGLResult::F32(_) => WebGLResultType::F32,
         canvas_webgl::prelude::WebGLResult::String(_) => WebGLResultType::String,
         canvas_webgl::prelude::WebGLResult::None => WebGLResultType::None,
+        canvas_webgl::prelude::WebGLResult::F64(_) => WebGLResultType::F64,
     }
 }
 
@@ -1867,6 +1932,19 @@ pub extern "C" fn canvas_native_webgl_result_get_f32(result: *const WebGLResult)
     }
 }
 
+/// Any numeric result as a double; the only lossless read of an `F64` (timer query) result.
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_result_get_f64(result: *const WebGLResult) -> f64 {
+    let result = unsafe { &*result };
+    match result.0 {
+        canvas_webgl::prelude::WebGLResult::F64(value) => value,
+        canvas_webgl::prelude::WebGLResult::F32(value) => value as f64,
+        canvas_webgl::prelude::WebGLResult::I32(value) => value as f64,
+        canvas_webgl::prelude::WebGLResult::U32(value) => value as f64,
+        _ => 0.,
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_result_get_string(
     result: *const WebGLResult,
@@ -1954,7 +2032,7 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_create_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) -> u32 {
     let query = unsafe { &*query };
-    query.2.get().create_object(move |id, state| {
+    query.0.get().create_object(move |id, state| {
         canvas_webgl::prelude::EXT_disjoint_timer_query::create_query_ext(id, state)
     })
 }
@@ -1965,7 +2043,7 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_delete_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) {
     let query = unsafe { &*query };
-    query.2.get().post(move |state| {
+    query.0.get().post(move |state| {
         canvas_webgl::prelude::EXT_disjoint_timer_query::delete_query_ext(value, state)
     });
 }
@@ -1976,7 +2054,7 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_is_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) -> bool {
     let query = unsafe { &*query };
-    query.2.get().sync(|state| canvas_webgl::prelude::EXT_disjoint_timer_query::is_query_ext(value, state))
+    query.0.get().sync(|state| canvas_webgl::prelude::EXT_disjoint_timer_query::is_query_ext(value, state))
 }
 
 #[no_mangle]
@@ -1986,7 +2064,7 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_begin_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) {
     let query = unsafe { &*query };
-    query.2.get().post(move |state| {
+    query.0.get().post(move |state| {
         canvas_webgl::prelude::EXT_disjoint_timer_query::begin_query_ext(target, value, state)
     });
 }
@@ -1997,7 +2075,9 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_end_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) {
     let query = unsafe { &*query };
-    ext_post(query.1, query, move |ext| ext.0.end_query_ext(target));
+    query.0.get().post(move |state| {
+        canvas_webgl::prelude::EXT_disjoint_timer_query::end_query_ext(target, state)
+    });
 }
 
 #[no_mangle]
@@ -2007,8 +2087,8 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_query_counter_ext
     query: *const EXT_disjoint_timer_query,
 ) {
     let query = unsafe { &*query };
-    ext_post(query.1, query, move |ext| {
-        ext.0.query_counter_ext(value, target)
+    query.0.get().post(move |state| {
+        canvas_webgl::prelude::EXT_disjoint_timer_query::query_counter_ext(value, target, state)
     });
 }
 
@@ -2019,7 +2099,7 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_get_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) -> i32 {
     let query = unsafe { &*query };
-    query.2.get().sync(|state| canvas_webgl::prelude::EXT_disjoint_timer_query::get_query_ext(target, pname, state))
+    query.0.get().sync(|state| canvas_webgl::prelude::EXT_disjoint_timer_query::get_query_ext(target, pname, state))
 }
 
 #[no_mangle]
@@ -2029,7 +2109,7 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_get_query_object_
     query: *const EXT_disjoint_timer_query,
 ) -> *mut WebGLResult {
     let query = unsafe { &*query };
-    query.2.get().sync(|state| {
+    query.0.get().sync(|state| {
         Box::into_raw(Box::new(WebGLResult(
             canvas_webgl::prelude::EXT_disjoint_timer_query::get_query_object_ext(
                 target, pname, state,
@@ -2039,6 +2119,169 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_get_query_object_
 }
 
 /* EXT_disjoint_timer_query */
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_webgl2_query_counter_ext(
+    value: u32,
+    target: u32,
+    query: *const EXT_disjoint_timer_query_webgl2,
+) {
+    let query = unsafe { &*query };
+    query.0.get().post(move |state| {
+        canvas_webgl::prelude::EXT_disjoint_timer_query_webgl2::query_counter_ext(
+            value, target, state,
+        )
+    });
+}
+
+/* WEBGL_multi_draw */
+
+/// `list[offset..offset + drawcount]`, copied for the GL thread, or the error WebGL raises: a
+/// negative offset or count is INVALID_VALUE, a range past the end INVALID_OPERATION.
+fn multi_draw_list(
+    list: *const i32,
+    len: usize,
+    offset: i32,
+    drawcount: i32,
+) -> Result<Vec<i32>, u32> {
+    if offset < 0 || drawcount < 0 {
+        return Err(gl_bindings::INVALID_VALUE);
+    }
+    let (offset, drawcount) = (offset as usize, drawcount as usize);
+    if offset.checked_add(drawcount).map_or(true, |end| end > len) {
+        return Err(gl_bindings::INVALID_OPERATION);
+    }
+    if drawcount == 0 {
+        return Ok(Vec::new());
+    }
+    Ok(unsafe { std::slice::from_raw_parts(list.add(offset), drawcount) }.to_vec())
+}
+
+fn multi_draw_post<const N: usize>(
+    ext: *const WEBGL_multi_draw,
+    lists: [Result<Vec<i32>, u32>; N],
+    draw: impl FnOnce([Vec<i32>; N], &mut canvas_webgl::prelude::WebGLState) + Send + 'static,
+) {
+    let ext = unsafe { &*ext };
+    let error = lists.iter().find_map(|list| list.as_ref().err().copied());
+    if let Some(error) = error {
+        ext.0.get().post(move |state| state.set_webgl_error(error));
+        return;
+    }
+    let lists = lists.map(|list| list.unwrap_or_default());
+    ext.0.get().post(move |state| draw(lists, state));
+}
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_multi_draw_arrays(
+    mode: u32,
+    firsts: *const i32,
+    firsts_len: usize,
+    firsts_offset: i32,
+    counts: *const i32,
+    counts_len: usize,
+    counts_offset: i32,
+    drawcount: i32,
+    ext: *const WEBGL_multi_draw,
+) {
+    let lists = [
+        multi_draw_list(firsts, firsts_len, firsts_offset, drawcount),
+        multi_draw_list(counts, counts_len, counts_offset, drawcount),
+    ];
+    multi_draw_post(ext, lists, move |[firsts, counts], state| {
+        canvas_webgl::prelude::WEBGL_multi_draw::multi_draw_arrays(mode, &firsts, &counts, state)
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_multi_draw_elements(
+    mode: u32,
+    counts: *const i32,
+    counts_len: usize,
+    counts_offset: i32,
+    type_: u32,
+    offsets: *const i32,
+    offsets_len: usize,
+    offsets_offset: i32,
+    drawcount: i32,
+    ext: *const WEBGL_multi_draw,
+) {
+    let lists = [
+        multi_draw_list(counts, counts_len, counts_offset, drawcount),
+        multi_draw_list(offsets, offsets_len, offsets_offset, drawcount),
+    ];
+    multi_draw_post(ext, lists, move |[counts, offsets], state| {
+        canvas_webgl::prelude::WEBGL_multi_draw::multi_draw_elements(
+            mode, &counts, type_, &offsets, state,
+        )
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_multi_draw_arrays_instanced(
+    mode: u32,
+    firsts: *const i32,
+    firsts_len: usize,
+    firsts_offset: i32,
+    counts: *const i32,
+    counts_len: usize,
+    counts_offset: i32,
+    instance_counts: *const i32,
+    instance_counts_len: usize,
+    instance_counts_offset: i32,
+    drawcount: i32,
+    ext: *const WEBGL_multi_draw,
+) {
+    let lists = [
+        multi_draw_list(firsts, firsts_len, firsts_offset, drawcount),
+        multi_draw_list(counts, counts_len, counts_offset, drawcount),
+        multi_draw_list(instance_counts, instance_counts_len, instance_counts_offset, drawcount),
+    ];
+    multi_draw_post(ext, lists, move |[firsts, counts, instance_counts], state| {
+        canvas_webgl::prelude::WEBGL_multi_draw::multi_draw_arrays_instanced(
+            mode,
+            &firsts,
+            &counts,
+            &instance_counts,
+            state,
+        )
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_multi_draw_elements_instanced(
+    mode: u32,
+    counts: *const i32,
+    counts_len: usize,
+    counts_offset: i32,
+    type_: u32,
+    offsets: *const i32,
+    offsets_len: usize,
+    offsets_offset: i32,
+    instance_counts: *const i32,
+    instance_counts_len: usize,
+    instance_counts_offset: i32,
+    drawcount: i32,
+    ext: *const WEBGL_multi_draw,
+) {
+    let lists = [
+        multi_draw_list(counts, counts_len, counts_offset, drawcount),
+        multi_draw_list(offsets, offsets_len, offsets_offset, drawcount),
+        multi_draw_list(instance_counts, instance_counts_len, instance_counts_offset, drawcount),
+    ];
+    multi_draw_post(ext, lists, move |[counts, offsets, instance_counts], state| {
+        canvas_webgl::prelude::WEBGL_multi_draw::multi_draw_elements_instanced(
+            mode,
+            &counts,
+            type_,
+            &offsets,
+            &instance_counts,
+            state,
+        )
+    });
+}
+
+/* WEBGL_multi_draw */
 
 /* ANGLE_instanced_arrays */
 #[no_mangle]

@@ -3,7 +3,7 @@
 //! under the web names (`drawArraysInstancedANGLE`, not napi-rs's `drawArraysInstancedAngle`).
 
 use crate::js::ToJs;
-use napi::bindgen_prelude::{Either, Null, ObjectFinalize, Uint32Array, Unknown};
+use napi::bindgen_prelude::{ClassInstance, Either, Int32Array, Null, ObjectFinalize, Uint32Array, Unknown};
 use napi::*;
 use napi_derive::napi;
 
@@ -164,6 +164,24 @@ constant_extension!(
 );
 
 constant_extension!(
+  WEBGL_compressed_texture_s3tc_srgb,
+  "WEBGL_compressed_texture_s3tc_srgb",
+  "COMPRESSED_SRGB_S3TC_DXT1_EXT" compressed_srgb_s3tc_dxt1_ext = 0x8C4C,
+  "COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT" compressed_srgb_alpha_s3tc_dxt1_ext = 0x8C4D,
+  "COMPRESSED_SRGB_ALPHA_S3TC_DXT3_EXT" compressed_srgb_alpha_s3tc_dxt3_ext = 0x8C4E,
+  "COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT" compressed_srgb_alpha_s3tc_dxt5_ext = 0x8C4F,
+);
+
+constant_extension!(
+  EXT_texture_compression_bptc,
+  "EXT_texture_compression_bptc",
+  "COMPRESSED_RGBA_BPTC_UNORM_EXT" compressed_rgba_bptc_unorm_ext = 0x8E8C,
+  "COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT" compressed_srgb_alpha_bptc_unorm_ext = 0x8E8D,
+  "COMPRESSED_RGB_BPTC_SIGNED_FLOAT_EXT" compressed_rgb_bptc_signed_float_ext = 0x8E8E,
+  "COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_EXT" compressed_rgb_bptc_unsigned_float_ext = 0x8E8F,
+);
+
+constant_extension!(
   WEBGL_depth_texture,
   "WEBGL_depth_texture",
   "UNSIGNED_INT_24_8_WEBGL" unsigned_int_24_8_webgl = 0x84FA,
@@ -292,9 +310,11 @@ impl EXT_disjoint_timer_query {
     // QUERY_RESULT_AVAILABLE
     if pname == 0x8867 {
       let ret = canvas_c::canvas_native_webgl_result_get_bool(obj as _);
+      canvas_c::canvas_native_webgl_WebGLResult_destroy(obj);
       return ret.to_js(env);
     }
-    let ret = canvas_c::canvas_native_webgl_result_get_i32(obj as _);
+    let ret = canvas_c::canvas_native_webgl_result_get_f64(obj as _);
+    canvas_c::canvas_native_webgl_WebGLResult_destroy(obj);
     ret.to_js(env)
   }
 
@@ -342,6 +362,162 @@ impl EXT_disjoint_timer_query {
   #[napi(js_name = "GPU_DISJOINT_EXT", getter)]
   pub fn get_gpu_disjoint_ext(&self) -> u32 {
     0x8FBB
+  }
+}
+
+/// WebGL 2's timer queries use the context's query calls; this adds the constants and
+/// `queryCounterEXT`.
+#[napi(js_name = "EXT_disjoint_timer_query_webgl2", custom_finalize)]
+pub struct EXT_disjoint_timer_query_webgl2(
+  pub(crate) *const canvas_c::EXT_disjoint_timer_query_webgl2,
+);
+
+impl ObjectFinalize for EXT_disjoint_timer_query_webgl2 {
+  fn finalize(self, _: Env) -> Result<()> {
+    canvas_c::canvas_native_webgl_EXT_disjoint_timer_query_webgl2_destroy(self.0 as _);
+    Ok(())
+  }
+}
+
+#[napi]
+impl EXT_disjoint_timer_query_webgl2 {
+  #[napi(getter, js_name = "ext_name")]
+  pub fn ext_name(&self) -> &'static str {
+    "EXT_disjoint_timer_query_webgl2"
+  }
+
+  #[napi(js_name = "queryCounterEXT")]
+  pub fn query_counter_ext(&self, query: ClassInstance<crate::gl2::webgl_query::WebGLQuery>, target: u32) {
+    canvas_c::canvas_native_webgl_ext_disjoint_timer_query_webgl2_query_counter_ext(
+      query.0, target, self.0,
+    )
+  }
+
+  #[napi(js_name = "QUERY_COUNTER_BITS_EXT", getter)]
+  pub fn get_query_counter_bits_ext(&self) -> u32 {
+    0x8864
+  }
+
+  #[napi(js_name = "TIME_ELAPSED_EXT", getter)]
+  pub fn get_time_elapsed_ext(&self) -> u32 {
+    0x88BF
+  }
+
+  #[napi(js_name = "TIMESTAMP_EXT", getter)]
+  pub fn get_timestamp_ext(&self) -> u32 {
+    0x8E28
+  }
+
+  #[napi(js_name = "GPU_DISJOINT_EXT", getter)]
+  pub fn get_gpu_disjoint_ext(&self) -> u32 {
+    0x8FBB
+  }
+}
+
+type DrawList = Either<Int32Array, Vec<i32>>;
+
+fn draw_list(list: &DrawList) -> (*const i32, usize) {
+  match list {
+    Either::A(array) => (array.as_ptr(), array.len()),
+    Either::B(array) => (array.as_ptr(), array.len()),
+  }
+}
+
+#[napi(js_name = "WEBGL_multi_draw", custom_finalize)]
+pub struct WEBGL_multi_draw(pub(crate) *const canvas_c::WEBGL_multi_draw);
+
+impl ObjectFinalize for WEBGL_multi_draw {
+  fn finalize(self, _: Env) -> Result<()> {
+    canvas_c::canvas_native_webgl_WEBGL_multi_draw_destroy(self.0 as _);
+    Ok(())
+  }
+}
+
+#[napi]
+impl WEBGL_multi_draw {
+  #[napi(getter, js_name = "ext_name")]
+  pub fn ext_name(&self) -> &'static str {
+    "WEBGL_multi_draw"
+  }
+
+  #[napi(js_name = "multiDrawArraysWEBGL")]
+  pub fn multi_draw_arrays_webgl(
+    &self,
+    mode: u32,
+    firsts: DrawList,
+    firsts_offset: i32,
+    counts: DrawList,
+    counts_offset: i32,
+    drawcount: i32,
+  ) {
+    let (firsts, firsts_len) = draw_list(&firsts);
+    let (counts, counts_len) = draw_list(&counts);
+    canvas_c::canvas_native_webgl_multi_draw_arrays(
+      mode, firsts, firsts_len, firsts_offset, counts, counts_len, counts_offset, drawcount,
+      self.0,
+    )
+  }
+
+  #[napi(js_name = "multiDrawElementsWEBGL")]
+  pub fn multi_draw_elements_webgl(
+    &self,
+    mode: u32,
+    counts: DrawList,
+    counts_offset: i32,
+    type_: u32,
+    offsets: DrawList,
+    offsets_offset: i32,
+    drawcount: i32,
+  ) {
+    let (counts, counts_len) = draw_list(&counts);
+    let (offsets, offsets_len) = draw_list(&offsets);
+    canvas_c::canvas_native_webgl_multi_draw_elements(
+      mode, counts, counts_len, counts_offset, type_, offsets, offsets_len, offsets_offset,
+      drawcount, self.0,
+    )
+  }
+
+  #[napi(js_name = "multiDrawArraysInstancedWEBGL")]
+  pub fn multi_draw_arrays_instanced_webgl(
+    &self,
+    mode: u32,
+    firsts: DrawList,
+    firsts_offset: i32,
+    counts: DrawList,
+    counts_offset: i32,
+    instance_counts: DrawList,
+    instance_counts_offset: i32,
+    drawcount: i32,
+  ) {
+    let (firsts, firsts_len) = draw_list(&firsts);
+    let (counts, counts_len) = draw_list(&counts);
+    let (instance_counts, instance_counts_len) = draw_list(&instance_counts);
+    canvas_c::canvas_native_webgl_multi_draw_arrays_instanced(
+      mode, firsts, firsts_len, firsts_offset, counts, counts_len, counts_offset, instance_counts,
+      instance_counts_len, instance_counts_offset, drawcount, self.0,
+    )
+  }
+
+  #[napi(js_name = "multiDrawElementsInstancedWEBGL")]
+  pub fn multi_draw_elements_instanced_webgl(
+    &self,
+    mode: u32,
+    counts: DrawList,
+    counts_offset: i32,
+    type_: u32,
+    offsets: DrawList,
+    offsets_offset: i32,
+    instance_counts: DrawList,
+    instance_counts_offset: i32,
+    drawcount: i32,
+  ) {
+    let (counts, counts_len) = draw_list(&counts);
+    let (offsets, offsets_len) = draw_list(&offsets);
+    let (instance_counts, instance_counts_len) = draw_list(&instance_counts);
+    canvas_c::canvas_native_webgl_multi_draw_elements_instanced(
+      mode, counts, counts_len, counts_offset, type_, offsets, offsets_len, offsets_offset,
+      instance_counts, instance_counts_len, instance_counts_offset, drawcount, self.0,
+    )
   }
 }
 

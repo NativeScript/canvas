@@ -61,6 +61,9 @@ pub enum WebGLExtensionType {
     OES_fbo_render_mipmap,
     None,
     KHR_parallel_shader_compile,
+    EXT_texture_compression_bptc,
+    WEBGL_multi_draw,
+    EXT_disjoint_timer_query_webgl2,
 }
 
 #[derive(Copy, Clone, Debug, PartialOrd, PartialEq)]
@@ -85,6 +88,8 @@ pub enum WebGLResult {
     F32(f32),
     String(CString),
     None,
+    /// 64-bit integers (timer query nanoseconds), exact up to 2^53.
+    F64(f64),
 }
 
 #[derive(Copy, Clone, PartialOrd, PartialEq, Debug)]
@@ -1070,44 +1075,84 @@ impl WebGLExtension for EXT_color_buffer_half_float {
     }
 }
 
-#[derive(Clone)]
-pub struct EXT_disjoint_timer_query {
-    context: canvas_core::gpu::gl::GLContextRaw,
-    query_counter_bits_ext: u32,
-    current_query_ext: u32,
-    query_result_ext: u32,
-    query_result_available_ext: u32,
-    time_elapsed_ext: u32,
-    timestamp_ext: u32,
-    gpu_disjoint_ext: u32,
+/// Timer queries. WebGL 1 calls the EXT entry points: on Windows its context is ES 2, where the
+/// core ones do not exist, and GL_EXT_disjoint_timer_query provides them on every driver.
+pub mod timer {
+    use super::*;
+
+    pub const QUERY_COUNTER_BITS_EXT: u32 = 0x8864;
+    pub const TIME_ELAPSED_EXT: u32 = 0x88BF;
+    pub const TIMESTAMP_EXT: u32 = 0x8E28;
+    pub const GPU_DISJOINT_EXT: u32 = 0x8FBB;
+
+    /// `QUERY_RESULT` as a JS number: timestamps, and elapsed times past ~4.3 s, need over 32 bits.
+    pub fn query_result(query: u32) -> WebGLResult {
+        // ANGLE rejects the 64-bit read until the extension is requested; only timer queries need it.
+        #[cfg(target_os = "windows")]
+        let wide = crate::angle::gl_extension_enabled("GL_EXT_disjoint_timer_query");
+        #[cfg(not(target_os = "windows"))]
+        let wide = true;
+        let value = if wide && gl_bindings::GetQueryObjectui64vEXT::is_loaded() {
+            let mut value = 0u64;
+            unsafe { gl_bindings::GetQueryObjectui64vEXT(query, gl_bindings::QUERY_RESULT, &mut value) }
+            value as f64
+        } else {
+            let mut value = 0u32;
+            unsafe { gl_bindings::GetQueryObjectuiv(query, gl_bindings::QUERY_RESULT, &mut value) }
+            value as f64
+        };
+        WebGLResult::F64(value)
+    }
+
+    /// `getParameter(TIMESTAMP_EXT)`.
+    pub fn timestamp(state: &WebGLState) -> WebGLResult {
+        let mut value = 0i64;
+        #[cfg(target_os = "windows")]
+        if state.get_webgl_version() == WebGLVersion::V1 {
+            type GetInteger64 = unsafe extern "system" fn(u32, *mut i64);
+            static GET: std::sync::OnceLock<Option<GetInteger64>> = std::sync::OnceLock::new();
+            let get = GET.get_or_init(|| {
+                let proc = canvas_core::gpu::gl::get_proc_address("glGetInteger64vEXT");
+                (!proc.is_null()).then(|| unsafe { std::mem::transmute::<_, GetInteger64>(proc) })
+            });
+            if let Some(get) = get {
+                unsafe { get(TIMESTAMP_EXT, &mut value) };
+            }
+            return WebGLResult::F64(value as f64);
+        }
+        let _ = state;
+        unsafe { gl_bindings::GetInteger64v(TIMESTAMP_EXT, &mut value) };
+        WebGLResult::F64(value as f64)
+    }
+
+    /// `getParameter(GPU_DISJOINT_EXT)`; reading it clears the flag.
+    pub fn gpu_disjoint() -> WebGLResult {
+        let mut value = 0i32;
+        unsafe { gl_bindings::GetIntegerv(GPU_DISJOINT_EXT, &mut value) };
+        WebGLResult::Boolean(value != 0)
+    }
+
+    pub fn query_counter(query: u32, target: u32, state: &WebGLState) {
+        let Some(query) = state.object(ObjectKind::Query, query) else {
+            return;
+        };
+        state.make_current();
+        unsafe { gl_bindings::QueryCounterEXT(query, target) }
+    }
 }
 
-impl EXT_disjoint_timer_query {
-    pub fn new(state: &WebGLState) -> Self {
-        let query_counter_bits_ext = gl_bindings::QUERY_COUNTER_BITS_EXT;
-        let current_query_ext = gl_bindings::CURRENT_QUERY;
-        let query_result_ext = gl_bindings::QUERY_RESULT;
-        let query_result_available_ext = gl_bindings::QUERY_RESULT_AVAILABLE;
-        let time_elapsed_ext = 0x88BF;
-        let timestamp_ext = 0x88BF;
-        let gpu_disjoint_ext = 0x8FBB;
+#[derive(Clone)]
+pub struct EXT_disjoint_timer_query;
 
-        Self {
-            context: state.context.as_raw(),
-            query_counter_bits_ext,
-            current_query_ext,
-            query_result_ext,
-            query_result_available_ext,
-            time_elapsed_ext,
-            timestamp_ext,
-            gpu_disjoint_ext,
-        }
+impl EXT_disjoint_timer_query {
+    pub fn new() -> Self {
+        Self
     }
 
     pub fn create_query_ext(id: u32, state: &WebGLState) {
         state.make_current();
         let mut query = 0;
-        unsafe { gl_bindings::GenQueries(1, &mut query) }
+        unsafe { gl_bindings::GenQueriesEXT(1, &mut query) }
         state.add_object(ObjectKind::Query, id, query);
     }
 
@@ -1116,7 +1161,7 @@ impl EXT_disjoint_timer_query {
             return;
         };
         state.make_current();
-        unsafe { gl_bindings::DeleteQueries(1, &query) }
+        unsafe { gl_bindings::DeleteQueriesEXT(1, &query) }
     }
 
     pub fn is_query_ext(query: u32, state: &WebGLState) -> bool {
@@ -1124,7 +1169,7 @@ impl EXT_disjoint_timer_query {
             return false;
         };
         state.make_current();
-        unsafe { gl_bindings::IsQuery(query) == 1 }
+        unsafe { gl_bindings::IsQueryEXT(query) == 1 }
     }
 
     pub fn begin_query_ext(target: u32, query: u32, state: &WebGLState) {
@@ -1132,26 +1177,26 @@ impl EXT_disjoint_timer_query {
             return;
         };
         state.make_current();
-        unsafe { gl_bindings::BeginQuery(target, query) }
+        unsafe { gl_bindings::BeginQueryEXT(target, query) }
     }
 
-    pub fn end_query_ext(&self, target: u32) {
-        self.context.make_current();
-        unsafe { gl_bindings::EndQuery(target) }
+    pub fn end_query_ext(target: u32, state: &WebGLState) {
+        state.make_current();
+        unsafe { gl_bindings::EndQueryEXT(target) }
     }
 
-    pub fn query_counter_ext(&self, _query: u32, _target: u32) {
-        // noop
+    pub fn query_counter_ext(query: u32, target: u32, state: &WebGLState) {
+        timer::query_counter(query, target, state)
     }
 
     pub fn get_query_ext(target: u32, pname: u32, state: &WebGLState) -> i32 {
         state.make_current();
-        let mut query = [0i32; 1];
-        unsafe { gl_bindings::GetQueryiv(target, pname, query.as_mut_ptr()) }
+        let mut value = 0i32;
+        unsafe { gl_bindings::GetQueryivEXT(target, pname, &mut value) }
         if pname == gl_bindings::CURRENT_QUERY {
-            return state.object_id(ObjectKind::Query, query[0] as u32) as i32;
+            return state.object_id(ObjectKind::Query, value as u32) as i32;
         }
-        query[0]
+        value
     }
 
     pub fn get_query_object_ext(query: u32, pname: u32, state: &WebGLState) -> WebGLResult {
@@ -1159,46 +1204,120 @@ impl EXT_disjoint_timer_query {
             return WebGLResult::None;
         };
         state.make_current();
-        let mut value = 0u32;
-        unsafe { gl_bindings::GetQueryObjectuiv(query, pname, &mut value) }
-        if pname == gl_bindings::QUERY_RESULT_AVAILABLE {
-            return WebGLResult::Boolean(value == 1);
+        match pname {
+            gl_bindings::QUERY_RESULT => timer::query_result(query),
+            gl_bindings::QUERY_RESULT_AVAILABLE => {
+                let mut value = 0u32;
+                unsafe { gl_bindings::GetQueryObjectuivEXT(query, pname, &mut value) }
+                WebGLResult::Boolean(value == 1)
+            }
+            _ => WebGLResult::None,
         }
-        WebGLResult::I32(value as i32)
-    }
-
-    pub fn get_query_counter_bits_ext(&self) -> u32 {
-        self.query_counter_bits_ext
-    }
-
-    pub fn get_current_query_ext(&self) -> u32 {
-        self.current_query_ext
-    }
-
-    pub fn get_query_result_ext(&self) -> u32 {
-        self.query_result_ext
-    }
-
-    pub fn get_query_result_available_ext(&self) -> u32 {
-        self.query_result_available_ext
-    }
-
-    pub fn get_time_elapsed_ext(&self) -> u32 {
-        self.time_elapsed_ext
-    }
-
-    pub fn get_timestamp_ext(&self) -> u32 {
-        self.timestamp_ext
-    }
-
-    pub fn get_gpu_disjoint_ext(&self) -> u32 {
-        self.gpu_disjoint_ext
     }
 }
 
 impl WebGLExtension for EXT_disjoint_timer_query {
     fn extension_type(&self) -> WebGLExtensionType {
         WebGLExtensionType::EXT_disjoint_timer_query
+    }
+}
+
+/// WebGL 2's timer queries go through the context's own query calls; this adds `queryCounterEXT`.
+#[derive(Clone)]
+pub struct EXT_disjoint_timer_query_webgl2;
+
+impl EXT_disjoint_timer_query_webgl2 {
+    pub fn query_counter_ext(query: u32, target: u32, state: &WebGLState) {
+        timer::query_counter(query, target, state)
+    }
+}
+
+impl WebGLExtension for EXT_disjoint_timer_query_webgl2 {
+    fn extension_type(&self) -> WebGLExtensionType {
+        WebGLExtensionType::EXT_disjoint_timer_query_webgl2
+    }
+}
+
+pub struct EXT_texture_compression_bptc;
+
+impl EXT_texture_compression_bptc {
+    pub const COMPRESSED_RGBA_BPTC_UNORM_EXT: u32 = 0x8E8C;
+    pub const COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT: u32 = 0x8E8D;
+    pub const COMPRESSED_RGB_BPTC_SIGNED_FLOAT_EXT: u32 = 0x8E8E;
+    pub const COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_EXT: u32 = 0x8E8F;
+}
+
+impl WebGLExtension for EXT_texture_compression_bptc {
+    fn extension_type(&self) -> WebGLExtensionType {
+        WebGLExtensionType::EXT_texture_compression_bptc
+    }
+}
+
+/// One GL draw per list entry: a single call from JS instead of one per draw.
+pub struct WEBGL_multi_draw;
+
+impl WEBGL_multi_draw {
+    pub fn multi_draw_arrays(mode: u32, firsts: &[i32], counts: &[i32], state: &WebGLState) {
+        state.make_current();
+        for (&first, &count) in firsts.iter().zip(counts) {
+            unsafe { gl_bindings::DrawArrays(mode, first, count) }
+        }
+    }
+
+    pub fn multi_draw_elements(
+        mode: u32,
+        counts: &[i32],
+        type_: u32,
+        offsets: &[i32],
+        state: &WebGLState,
+    ) {
+        state.make_current();
+        for (&count, &offset) in counts.iter().zip(offsets) {
+            unsafe { gl_bindings::DrawElements(mode, count, type_, offset as isize as *const c_void) }
+        }
+    }
+
+    pub fn multi_draw_arrays_instanced(
+        mode: u32,
+        firsts: &[i32],
+        counts: &[i32],
+        instance_counts: &[i32],
+        state: &WebGLState,
+    ) {
+        state.make_current();
+        let draw = if state.get_webgl_version() == WebGLVersion::V2 {
+            gl_bindings::DrawArraysInstanced
+        } else {
+            ext_gl::DrawArraysInstanced
+        };
+        for ((&first, &count), &instances) in firsts.iter().zip(counts).zip(instance_counts) {
+            unsafe { draw(mode, first, count, instances) }
+        }
+    }
+
+    pub fn multi_draw_elements_instanced(
+        mode: u32,
+        counts: &[i32],
+        type_: u32,
+        offsets: &[i32],
+        instance_counts: &[i32],
+        state: &WebGLState,
+    ) {
+        state.make_current();
+        let draw = if state.get_webgl_version() == WebGLVersion::V2 {
+            gl_bindings::DrawElementsInstanced
+        } else {
+            ext_gl::DrawElementsInstanced
+        };
+        for ((&count, &offset), &instances) in counts.iter().zip(offsets).zip(instance_counts) {
+            unsafe { draw(mode, count, type_, offset as isize as *const c_void, instances) }
+        }
+    }
+}
+
+impl WebGLExtension for WEBGL_multi_draw {
+    fn extension_type(&self) -> WebGLExtensionType {
+        WebGLExtensionType::WEBGL_multi_draw
     }
 }
 

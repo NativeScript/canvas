@@ -34,7 +34,7 @@ public:
     static v8::Local<v8::Object> NewInstance(v8::Isolate *isolate, OES_texture_floatImpl *texture) {
         auto context = isolate->GetCurrentContext();
         v8::EscapableHandleScope scope(isolate);
-        auto object = WebGLShader::GetCtor(isolate)->GetFunction(
+        auto object = OES_texture_floatImpl::GetCtor(isolate)->GetFunction(
                 context).ToLocalChecked()->NewInstance(context).ToLocalChecked();
         SetNativeType( texture, NativeType::OES_texture_float);
         object->SetAlignedPointerInInternalField(0, texture, ObjectWrapperImpl::kInternalFieldTag);

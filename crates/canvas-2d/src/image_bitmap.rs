@@ -193,6 +193,16 @@ pub(crate) fn create_image_bitmap_raw(
     ))
 }
 
+/// Keeps the alpha type the pixels were read with: premultiplied pixels stored as unpremultiplied
+/// draw darker.
+fn store(output: &ImageAsset, width: u32, height: u32, pixels: Vec<u8>, alpha_type: skia_safe::AlphaType) {
+    if alpha_type == skia_safe::AlphaType::Premul {
+        output.load_from_raw_bytes_rgba_premultiplied(width, height, pixels);
+    } else {
+        output.load_from_raw_bytes_rgba(width, height, pixels);
+    }
+}
+
 pub(crate) fn create_image_bitmap_internal(
     image: skia_safe::Image,
     rect: Option<(f32, f32, f32, f32)>,
@@ -226,7 +236,7 @@ pub(crate) fn create_image_bitmap_internal(
             (0, 0),
             skia_safe::image::CachingHint::Allow,
         ) {
-            output.load_from_raw_bytes_rgba(img_w as u32, img_h as u32, pixels);
+            store(output, img_w as u32, img_h as u32, pixels, alpha_type);
         }
         return;
     }
@@ -305,7 +315,7 @@ pub(crate) fn create_image_bitmap_internal(
                 None,
             );
         }
-        output.load_from_raw_bytes_rgba(out_width as u32, out_height as u32, pixels);
+        store(output, out_width as u32, out_height as u32, pixels, alpha_type);
     } else {
         let row_bytes = (snapshot.width() * 4) as usize;
         let mut pixels = vec![0_u8; snapshot.height() as usize * row_bytes];
@@ -322,10 +332,12 @@ pub(crate) fn create_image_bitmap_internal(
             (0, 0),
             skia_safe::image::CachingHint::Allow,
         ) {
-            output.load_from_raw_bytes_rgba(
+            store(
+                output,
                 snapshot.width() as u32,
                 snapshot.height() as u32,
                 pixels,
+                alpha_type,
             );
         }
     }

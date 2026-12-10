@@ -41,6 +41,18 @@ mod simd_tests {
         ImageAsset::rgba_to_bgra_in_place(&mut data);
         assert_eq!(&data[..], &expected[..]);
     }
+
+    #[test]
+    fn luminance_takes_red() {
+        let rgba: Vec<u8> = (0..4u8).flat_map(|i| [10 + i, 100, 200, 50 + i]).collect();
+        assert_eq!(ImageAsset::rgba_to_luminance(&rgba, 2, 2), vec![10, 11, 12, 13]);
+        assert_eq!(
+            ImageAsset::rgba_to_luminance_alpha(&rgba, 2, 2),
+            vec![10, 50, 11, 51, 12, 52, 13, 53]
+        );
+        let rgb: Vec<u8> = (0..4u8).flat_map(|i| [10 + i, 100, 200]).collect();
+        assert_eq!(ImageAsset::rgb_to_luminance(&rgb, 2, 2), vec![10, 11, 12, 13]);
+    }
 }
 
 impl CanvasImage {
@@ -1250,19 +1262,15 @@ impl ImageAsset {
         }
         buf
     }
+    /// WebGL takes luminance from the red channel, not a weighted sum.
     pub fn rgba_to_luminance_alpha(data: &[u8], width: usize, height: usize) -> Vec<u8> {
         let mut buf: Vec<u8> = vec![0_u8; width * height * 2];
         if data.len() < width * height * 4 {
             return buf;
         }
         for i in 0..(width * height) {
-            let red = data[i * 4] as f32;
-            let green = data[i * 4 + 1] as f32;
-            let blue = data[i * 4 + 2] as f32;
-            let alpha = data[i * 4 + 3];
-
-            buf[i * 2] = (0.299 * red + 0.587 * green + 0.114 * blue) as u8;
-            buf[i * 2 + 1] = alpha;
+            buf[i * 2] = data[i * 4];
+            buf[i * 2 + 1] = data[i * 4 + 3];
         }
         buf
     }
@@ -1273,11 +1281,7 @@ impl ImageAsset {
             return buf;
         }
         for i in 0..(width * height) {
-            let red = data[i * 4] as f32;
-            let green = data[i * 4 + 1] as f32;
-            let blue = data[i * 4 + 2] as f32;
-
-            buf[i * 2] = (0.299 * red + 0.587 * green + 0.114 * blue) as u8;
+            buf[i] = data[i * 4];
         }
         buf
     }
@@ -1288,11 +1292,7 @@ impl ImageAsset {
             return buf;
         }
         for i in 0..(width * height) {
-            let red = data[i * 3] as f32;
-            let green = data[i * 3 + 1] as f32;
-            let blue = data[i * 3 + 2] as f32;
-
-            buf[i] = (0.299 * red + 0.587 * green + 0.114 * blue) as u8;
+            buf[i] = data[i * 3];
         }
         buf
     }

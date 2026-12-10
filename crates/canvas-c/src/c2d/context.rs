@@ -14,7 +14,7 @@ use canvas_2d::context::text_styles::text_align::TextAlign;
 use canvas_2d::context::text_styles::text_direction::TextDirection;
 use canvas_2d::context::Context;
 use canvas_2d::utils::color::{parse_color, to_parsed_color};
-use canvas_2d::utils::image::{from_bitmap_slice, from_image_slice, from_image_slice_encoded};
+use canvas_2d::utils::image::{from_image_slice, from_image_slice_encoded};
 use canvas_core::context_attributes::ColorSpace;
 
 use crate::buffers::{F32Buffer, U8Buffer};
@@ -2210,31 +2210,16 @@ pub extern "C" fn canvas_native_context_create_pattern_asset(
     let context = unsafe { &*context };
     let asset = unsafe { &*asset };
     let repetition: Repetition = repetition.into();
-    let has_alpha = asset.has_alpha();
     let mut ret = std::ptr::null_mut();
-    // todo use bitmap directly ??
-    asset.with_bytes_dimension(|bytes, (width, height)| {
-        ret = if has_alpha {
-            from_image_slice(bytes, width as i32, height as i32)
-                .map(|image| {
-                    Box::into_raw(Box::new(PaintStyle(
-                        canvas_2d::context::fill_and_stroke_styles::paint::PaintStyle::Pattern(
-                            context.context.create_pattern(image, repetition),
-                        ),
-                    )))
-                })
-                .unwrap_or(std::ptr::null_mut())
-        } else {
-            from_bitmap_slice(bytes, width as i32, height as i32)
-                .map(|image| {
-                    Box::into_raw(Box::new(PaintStyle(
-                        canvas_2d::context::fill_and_stroke_styles::paint::PaintStyle::Pattern(
-                            context.context.create_pattern(image, repetition),
-                        ),
-                    )))
-                })
-                .unwrap_or(std::ptr::null_mut())
-        };
+    // The asset's own image, as drawImage uses: Skia uploads it once however many patterns share it.
+    asset.0.with_skia_image(|image| {
+        if let Some(image) = image {
+            ret = Box::into_raw(Box::new(PaintStyle(
+                canvas_2d::context::fill_and_stroke_styles::paint::PaintStyle::Pattern(
+                    context.context.create_pattern(image.clone(), repetition),
+                ),
+            )));
+        }
     });
 
     ret

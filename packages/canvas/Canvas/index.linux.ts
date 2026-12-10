@@ -67,6 +67,8 @@ const GDK_SHIFT_MASK = 1 << 0;
 const GDK_CONTROL_MASK = 1 << 2;
 const GDK_ALT_MASK = 1 << 3;
 const GDK_SUPER_MASK = 1 << 26;
+const FOCUS_TAB_KEYS = new Set(['Tab', 'ISO_Left_Tab', 'KP_Tab']);
+const FOCUS_ARROW_KEYS = new Set(['Up', 'Down', 'Left', 'Right', 'KP_Up', 'KP_Down', 'KP_Left', 'KP_Right']);
 // X11: ButtonPress, ButtonRelease and PointerMotion masks; GrabModeAsync.
 const X_GRAB_EVENTS = (1 << 2) | (1 << 3) | (1 << 6);
 const X_GRAB_MODE_ASYNC = 1;
@@ -305,6 +307,23 @@ export class Canvas extends NapiCanvas {
 		const ref = new WeakRef(this);
 
 		gtk_widget_set_focusable(widget, 1);
+		// Focused, the canvas keeps Tab and the arrows from GTK's focus moves; other keys go on to the window.
+		const keys = add(gtk_event_controller_key_new());
+		on(
+			keys,
+			'key-pressed',
+			['uint', 'uint', 'int'],
+			(keyval: number, _keycode: number, state: number) => {
+				const canvas = ref.deref();
+				const root = gtk_widget_get_root(widget);
+				if (!canvas || canvas._ignoreTouchEvents || addressOf(gtk_root_get_focus(root)) !== addressOf(widget)) {
+					return false;
+				}
+				const name = cString(gdk_keyval_name(keyval));
+				return FOCUS_TAB_KEYS.has(name) || (FOCUS_ARROW_KEYS.has(name) && !(state & (GDK_CONTROL_MASK | GDK_ALT_MASK | GDK_SUPER_MASK)));
+			},
+			true,
+		);
 		on(widget, 'notify::scale-factor', ['pointer'], () => ref.deref()?._syncScale());
 		on(widget, 'pointer-lock-state', ['int'], (held: number) => ref.deref()?._waylandLockState(held));
 		on(widget, 'pointer-lock-motion', ['double', 'double', 'double', 'double'], (dx: number, dy: number, rawX: number, rawY: number) => ref.deref()?._waylandMotion(dx, dy, rawX, rawY));
@@ -553,11 +572,9 @@ export class Canvas extends NapiCanvas {
 		}
 		const focus = gtk_root_get_focus(hook.root);
 		let canvas: Canvas | null = null;
-		let focused = false;
 		if (addressOf(focus)) {
 			for (const candidate of hook.canvases) {
-				focused = addressOf(focus) === addressOf(candidate._widget);
-				if (focused || gtk_widget_is_ancestor(focus, candidate._widget)) {
+				if (addressOf(focus) === addressOf(candidate._widget) || gtk_widget_is_ancestor(focus, candidate._widget)) {
 					canvas = candidate;
 					break;
 				}
@@ -576,9 +593,8 @@ export class Canvas extends NapiCanvas {
 			// (not GDK_META_MASK: many X11 keymaps put Meta on Mod1 with Alt)
 			metaKey: key === 'Meta' ? down : !!(state & GDK_SUPER_MASK),
 		};
-		const prevented = dispatchWindowKey(data, target);
-		// A focused canvas keeps its keys from GTK's key navigation.
-		return prevented || (focused && !!target);
+		// As on the web, only preventDefault() keeps a key from the rest of the window (its shortcuts too).
+		return dispatchWindowKey(data, target);
 	}
 
 	protected _acquirePointerLock(options?: { unadjustedMovement?: boolean }): boolean {

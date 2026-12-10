@@ -157,38 +157,28 @@ function toBlendMode(value: string): number {
 // Caps the SVG raster under extreme scales.
 const MAX_SVG_RASTER = 4096;
 
-function drawNativeImage(args: any[], image, context: any) {
-	let dirty = false;
-	const ptr = context.context.__getPointer();
-	if (args.length === 3) {
-		if (__ANDROID__) {
-			dirty = (org as any).nativescript.canvas.NSCCanvasRenderingContext2D.drawImage(long(ptr), image, args[1], args[2]);
-		}
+/** One ImageAsset per native image (Bitmap, UIImage), so drawing it again does not convert it again. */
+const nativeImageAssets = new WeakMap<object, { asset: ImageAsset; generation: number }>();
 
-		if (__APPLE__) {
-			dirty = NSCCanvasRenderingContext2D.drawImage(ptr, image, args[1], args[2]);
-		}
-	} else if (args.length === 5) {
-		if (__ANDROID__) {
-			dirty = (org as any).nativescript.canvas.NSCCanvasRenderingContext2D.drawImage(long(ptr), image, args[1], args[2], args[3], args[4]);
-		}
-
-		if (__APPLE__) {
-			dirty = NSCCanvasRenderingContext2D.drawImage(ptr, image, args[1], args[2], args[3], args[4]);
-		}
-	} else if (args.length === 9) {
-		if (__ANDROID__) {
-			dirty = (org as any).nativescript.canvas.NSCCanvasRenderingContext2D.drawImage(long(ptr), image, args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8]);
-		}
-
-		if (__APPLE__) {
-			dirty = NSCCanvasRenderingContext2D.drawImage(ptr, image, args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8]);
-		}
+function nativeImageAsset(image: any): any {
+	if (!image) {
+		return null;
 	}
-
-	if (dirty) {
-		context.context.__makeDirty();
+	if (__ANDROID__ && image.isRecycled()) {
+		return null;
 	}
+	// A Bitmap is mutable; its generation id changes with its pixels.
+	const cached = nativeImageAssets.get(image);
+	if (cached && cached.generation === (__ANDROID__ ? image.getGenerationId() : 0)) {
+		return cached.asset.native;
+	}
+	const asset = new ImageAsset();
+	if (!asset.loadFromNativeSync(image)) {
+		return null;
+	}
+	// Read after loading: unlocking a Bitmap's pixels bumps its generation id.
+	nativeImageAssets.set(image, { asset, generation: __ANDROID__ ? image.getGenerationId() : 0 });
+	return asset.native;
 }
 
 enum CompositeOperationType {
@@ -886,50 +876,34 @@ export class CanvasRenderingContext2D implements CanvasRenderingContext {
 		} else if (image instanceof ImageAsset) {
 			image = image.native;
 		} else if (image instanceof ImageSource) {
-			if (__ANDROID__) {
-				drawNativeImage(args, image.android, this);
-			}
-			if (__APPLE__) {
-				drawNativeImage(args, image.ios, this);
-			}
-			if (!NAPI_HOST) {
-				return;
-			}
-			image = imageAssetFor(image)?.native;
+			image = NAPI_HOST ? imageAssetFor(image)?.native : nativeImageAsset(__ANDROID__ ? image.android : image.ios);
 			if (!image) {
 				return;
 			}
 		} else if (image instanceof NSImageAsset) {
-			drawNativeImage(args, image.nativeImage, this);
-			return;
-		} else if (__ANDROID__ && image instanceof android.graphics.Bitmap) {
-			drawNativeImage(args, image, this);
-			return;
-		} else if (__APPLE__ && image instanceof UIImage) {
-			drawNativeImage(args, image, this);
-			return;
+			image = nativeImageAsset(image.nativeImage);
+			if (!image) {
+				return;
+			}
+		} else if ((__ANDROID__ && image instanceof android.graphics.Bitmap) || (__APPLE__ && image instanceof UIImage)) {
+			image = nativeImageAsset(image);
+			if (!image) {
+				return;
+			}
 		} else if (isCanvasView(image) || isOffscreenCanvas(image)) {
 			image = (image as any).native;
 		} else if (image && typeof image.tagName === 'string' && (image.tagName === 'IMG' || image.tagName === 'IMAGE')) {
-			if (image._imageSource instanceof ImageSource && !NAPI_HOST) {
-				if (__ANDROID__) {
-					drawNativeImage(args, image._imageSource.android, this);
-				}
-				if (__APPLE__) {
-					drawNativeImage(args, image._imageSource.ios, this);
-				}
-				return;
-			} else if (image._imageSource instanceof ImageSource) {
-				image = imageAssetFor(image._imageSource)?.native;
+			if (image._imageSource instanceof ImageSource) {
+				const source = image._imageSource;
+				image = NAPI_HOST ? imageAssetFor(source)?.native : nativeImageAsset(__ANDROID__ ? source.android : source.ios);
 				if (!image) {
 					return;
 				}
-			} else if (__ANDROID__ && image._image instanceof android.graphics.Bitmap) {
-				drawNativeImage(args, image._image, this);
-				return;
-			} else if (__APPLE__ && image._image instanceof UIImage) {
-				drawNativeImage(args, image._image, this);
-				return;
+			} else if ((__ANDROID__ && image._image instanceof android.graphics.Bitmap) || (__APPLE__ && image._image instanceof UIImage)) {
+				image = nativeImageAsset(image._image);
+				if (!image) {
+					return;
+				}
 			} else if (image._asset instanceof ImageAsset) {
 				image = image._asset.native;
 			} else if (typeof image.src === 'string') {
@@ -1103,48 +1077,23 @@ export class CanvasRenderingContext2D implements CanvasRenderingContext {
 		colors?: string[],
 		blendMode: GlobalCompositeOperation = 'destination-over',
 	): void {
-		let isNativeSource = false;
 		image = fromSvgSource(image);
 		if (image?._type === '2d' || image?._type?.indexOf('webgl') > -1 || image?._type === 'webgpu') {
 			image = (image as any).native;
 		} else if (image instanceof ImageAsset) {
 			image = image.native;
 		} else if (image instanceof ImageSource) {
-			if (__ANDROID__) {
-				isNativeSource = true;
-				image = image.android;
-			}
-			if (__APPLE__) {
-				isNativeSource = true;
-				image = image.ios;
-			}
-			if (NAPI_HOST) {
-				image = imageAssetFor(image)?.native;
-			}
-		} else if (__ANDROID__ && image instanceof android.graphics.Bitmap) {
-			isNativeSource = true;
-		} else if (__APPLE__ && image instanceof UIImage) {
-			isNativeSource = true;
+			image = NAPI_HOST ? imageAssetFor(image)?.native : nativeImageAsset(__ANDROID__ ? image.android : image.ios);
+		} else if ((__ANDROID__ && image instanceof android.graphics.Bitmap) || (__APPLE__ && image instanceof UIImage)) {
+			image = nativeImageAsset(image);
 		} else if (isCanvasView(image) || isOffscreenCanvas(image)) {
 			image = (image as any).native;
 		} else if (image && typeof image.tagName === 'string' && (image.tagName === 'IMG' || image.tagName === 'IMAGE')) {
-			if (image._imageSource instanceof ImageSource && NAPI_HOST) {
-				image = imageAssetFor(image._imageSource)?.native;
-			} else if (image._imageSource instanceof ImageSource) {
-				if (__ANDROID__) {
-					isNativeSource = true;
-					image = image._imageSource.android;
-				}
-				if (__APPLE__) {
-					isNativeSource = true;
-					image = image._imageSource.ios;
-				}
-			} else if (__ANDROID__ && image._image instanceof android.graphics.Bitmap) {
-				image = image._image;
-				isNativeSource = true;
-			} else if (__APPLE__ && image._image instanceof UIImage) {
-				image = image._image;
-				isNativeSource = true;
+			if (image._imageSource instanceof ImageSource) {
+				const source = image._imageSource;
+				image = NAPI_HOST ? imageAssetFor(source)?.native : nativeImageAsset(__ANDROID__ ? source.android : source.ios);
+			} else if ((__ANDROID__ && image._image instanceof android.graphics.Bitmap) || (__APPLE__ && image._image instanceof UIImage)) {
+				image = nativeImageAsset(image._image);
 			} else if (image._asset instanceof ImageAsset) {
 				image = image._asset.native;
 			} else if (typeof image.src === 'string') {
@@ -1157,74 +1106,18 @@ export class CanvasRenderingContext2D implements CanvasRenderingContext {
 			image = (image as any).native;
 		}
 
-		if (isNativeSource) {
-			if (__APPLE__) {
-				const uiImage: UIImage = image;
-				const rawData = NSSCanvasHelpers.getBytesFromUIImage(uiImage);
-				const width = Math.round(uiImage.size.width * uiImage.scale);
-				const height = Math.round(uiImage.size.height * uiImage.scale);
-				const tempAsset = new ImageAsset();
-				tempAsset.loadFromBytesSync(width, height, new Uint8Array(interop.bufferFromData(rawData)));
-				const x = xform.reduce((accumulator: number[], currentValue) => {
-					accumulator.push(currentValue.scos, currentValue.ssin, currentValue.tx, currentValue.ty);
-					return accumulator;
-				}, []);
-				const t = tex.reduce((accumulator: number[], currentValue) => {
-					accumulator.push(currentValue.x, currentValue.y, currentValue.width, currentValue.height);
-					return accumulator;
-				}, []);
-				this.context.drawAtlas(tempAsset.native, x, t, colors ?? null, toBlendMode(blendMode ?? 'destination-over') ?? 4);
-				return;
-			}
+		if (image) {
+			const x = xform.reduce((accumulator: number[], currentValue) => {
+				accumulator.push(currentValue.scos, currentValue.ssin, currentValue.tx, currentValue.ty);
+				return accumulator;
+			}, []);
 
-			if (__ANDROID__) {
-				const x = Array.create('float', xform.length * 4);
-				let next = 0;
-				for (let i = 0; i < xform.length; i++) {
-					const item = xform[i];
-					x[next] = item.scos;
-					x[next + 1] = item.ssin;
-					x[next + 2] = item.tx;
-					x[next + 3] = item.ty;
-					next += 4;
-				}
+			const t = tex.reduce((accumulator: number[], currentValue) => {
+				accumulator.push(currentValue.x, currentValue.y, currentValue.width, currentValue.height);
+				return accumulator;
+			}, []);
 
-				const t = Array.create('float', tex.length * 4);
-				let tnext = 0;
-				for (let i = 0; i < tex.length; i++) {
-					const item = tex[i];
-					t[tnext] = item.x;
-					t[tnext + 1] = item.y;
-					t[tnext + 2] = item.width;
-					t[tnext + 3] = item.height;
-					tnext += 4;
-				}
-
-				const c = Array.create('int', colors?.length ?? 0);
-
-				if (colors?.length) {
-					for (let i = 0; i < colors.length; i++) {
-						const item = colors[i];
-						c[i] = new Color(item).argb;
-					}
-				}
-
-				(org as any).nativescript.canvas.NSCCanvasRenderingContext2D.drawAtlas(this.contextPtr, image, x, t, c, toBlendMode(blendMode ?? 'destination-over') ?? 4);
-			}
-		} else {
-			if (image) {
-				const x = xform.reduce((accumulator: number[], currentValue) => {
-					accumulator.push(currentValue.scos, currentValue.ssin, currentValue.tx, currentValue.ty);
-					return accumulator;
-				}, []);
-
-				const t = tex.reduce((accumulator: number[], currentValue) => {
-					accumulator.push(currentValue.x, currentValue.y, currentValue.width, currentValue.height);
-					return accumulator;
-				}, []);
-
-				this.context.drawAtlas(image, x, t, colors ?? null, toBlendMode(blendMode ?? 'destination-over') ?? 4);
-			}
+			this.context.drawAtlas(image, x, t, colors ?? null, toBlendMode(blendMode ?? 'destination-over') ?? 4);
 		}
 	}
 

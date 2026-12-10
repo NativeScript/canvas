@@ -137,6 +137,14 @@ unsafe fn copy_bound(width: i32, height: i32, upload: Upload) {
 }
 
 /// A canvas that could not share a texture: its pixels, unpremultiplied, top row first.
+/// Source and destination rects for a drawing buffer of the given size.
+pub(crate) type Rects<'a> = &'a dyn Fn(f32, f32) -> ((f32, f32, f32, f32), (f32, f32, f32, f32));
+
+/// `false`: read the drawing buffer back instead.
+pub(crate) fn draw_on_gpu(canvas: &mut CanvasRenderingContext2D, state: &WebGLState, rects: Rects) -> bool {
+    platform::draw_webgl(canvas, state, rects)
+}
+
 #[cfg(any(target_os = "linux", target_os = "android", all(target_os = "windows", feature = "d3d")))]
 struct Pixels(Vec<u8>, i32, i32);
 
@@ -190,10 +198,269 @@ impl Pixels {
 mod platform {
     use super::*;
     use canvas_2d::context::gl_share::GlShare;
-    use canvas_core::gpu::gl::SharedImage;
-    use std::sync::Arc;
+    use canvas_core::gpu::gl::{GlFence, SharedImage};
+    use std::sync::{Arc, Mutex};
 
     pub(super) const SUPPORTED: bool = true;
+
+    /// Copied into a texture the canvas reads through an EGLImage; EGL fences order the two.
+    pub(super) fn draw_webgl(canvas: &mut CanvasRenderingContext2D, state: &WebGLState, rects: Rects) -> bool {
+        if !canvas.is_gl() {
+            return false;
+        }
+        let Some(buffer) = state.sync(|gl| unsafe { state.canvas_sources.lock().share_drawing_buffer(gl) }) else {
+            return false;
+        };
+        let (width, height) = (buffer.width, buffer.height);
+        let make: canvas_2d::context::recording::ExternalImage = Box::new(move |context: &mut canvas_2d::context::Context| {
+            let buffer = buffer;
+            let gpu = context.gpu_context()?;
+            let mut texture = 0;
+            unsafe {
+                gl_bindings::GenTextures(1, &mut texture);
+                if !buffer.image.attach(texture) {
+                    gl_bindings::DeleteTextures(1, &texture);
+                    return None;
+                }
+                buffer.written.wait();
+            }
+            // Skia caches GL state, and a texture was just bound under it.
+            gpu.reset(None);
+            let info = skia_safe::gpu::gl::TextureInfo {
+                target: gl_bindings::TEXTURE_2D,
+                id: texture,
+                format: gl_bindings::RGBA8,
+                protected: skia_safe::gpu::Protected::No,
+            };
+            let backend = unsafe { skia_safe::gpu::backend_textures::make_gl((width, height), skia_safe::gpu::Mipmapped::No, info, "") };
+            let alpha_type = match (buffer.alpha, buffer.premultiplied) {
+                (false, _) => skia_safe::AlphaType::Opaque,
+                (true, true) => skia_safe::AlphaType::Premul,
+                (true, false) => skia_safe::AlphaType::Unpremul,
+            };
+            // Bottom-left: the rows are in GL order.
+            let Some(image) = skia_safe::Image::from_texture(
+                gpu,
+                &backend,
+                skia_safe::gpu::SurfaceOrigin::BottomLeft,
+                skia_safe::ColorType::RGBA8888,
+                alpha_type,
+                None,
+            ) else {
+                unsafe { gl_bindings::DeleteTextures(1, &texture) };
+                return None;
+            };
+            let release: canvas_2d::context::recording::ExternalRelease = Box::new(move |context: &mut canvas_2d::context::Context| {
+                if let Some(gpu) = context.gpu_context() {
+                    gpu.flush_and_submit();
+                }
+                // The WebGL context waits on this before copying into the image again.
+                buffer.done();
+                unsafe { gl_bindings::DeleteTextures(1, &texture) };
+            });
+            Some((image, release))
+        });
+        let ((sx, sy, sw, sh), (dx, dy, dw, dh)) = rects(width as f32, height as f32);
+        canvas.get_context_mut().draw_external_image(
+            width,
+            height,
+            skia_safe::Rect::from_xywh(sx, sy, sw, sh),
+            skia_safe::Rect::from_xywh(dx, dy, dw, dh),
+            make,
+        );
+        true
+    }
+
+    enum Reading {
+        /// Free once the reader's fence has passed.
+        Done(Option<GlFence>),
+        InUse,
+    }
+
+    /// A copy of the drawing buffer for a canvas to read, until it calls `done`.
+    pub(super) struct DrawingBuffer {
+        image: Arc<SharedImage>,
+        width: i32,
+        height: i32,
+        written: GlFence,
+        alpha: bool,
+        premultiplied: bool,
+        reader: Arc<Mutex<Reading>>,
+    }
+
+    impl DrawingBuffer {
+        /// With the reader's context current, once its reads are queued.
+        fn done(self) {
+            let fence = GlFence::insert();
+            if let Ok(mut reading) = self.reader.lock() {
+                *reading = Reading::Done(Some(fence));
+            }
+        }
+    }
+
+    impl Drop for DrawingBuffer {
+        fn drop(&mut self) {
+            // Dropped unread.
+            if let Ok(mut reading) = self.reader.lock() {
+                if matches!(*reading, Reading::InUse) {
+                    *reading = Reading::Done(None);
+                }
+            }
+        }
+    }
+
+    struct Copy {
+        texture: u32,
+        image: Arc<SharedImage>,
+        width: i32,
+        height: i32,
+        reader: Arc<Mutex<Reading>>,
+    }
+
+    /// Copies a context keeps; a draw while all are being read gets its own.
+    const KEPT_COPIES: usize = 2;
+
+    impl Copy {
+        /// The context current.
+        unsafe fn new(width: i32, height: i32) -> Option<Self> {
+            let mut texture = 0;
+            let mut bound = 0;
+            gl_bindings::GetIntegerv(gl_bindings::TEXTURE_BINDING_2D, &mut bound);
+            gl_bindings::GenTextures(1, &mut texture);
+            gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, texture);
+            gl_bindings::TexParameteri(gl_bindings::TEXTURE_2D, gl_bindings::TEXTURE_MIN_FILTER, gl_bindings::NEAREST as i32);
+            gl_bindings::TexParameteri(gl_bindings::TEXTURE_2D, gl_bindings::TEXTURE_MAG_FILTER, gl_bindings::NEAREST as i32);
+            // Unsized: valid on GLES 2 as well as 3.
+            gl_bindings::TexImage2D(
+                gl_bindings::TEXTURE_2D,
+                0,
+                gl_bindings::RGBA as i32,
+                width,
+                height,
+                0,
+                gl_bindings::RGBA,
+                gl_bindings::UNSIGNED_BYTE,
+                std::ptr::null(),
+            );
+            gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, bound as u32);
+            match SharedImage::new(texture) {
+                Some(image) => Some(Self {
+                    texture,
+                    image: Arc::new(image),
+                    width,
+                    height,
+                    reader: Arc::new(Mutex::new(Reading::Done(None))),
+                }),
+                None => {
+                    gl_bindings::DeleteTextures(1, &texture);
+                    None
+                }
+            }
+        }
+
+        fn is_free(&self) -> bool {
+            self.reader.lock().is_ok_and(|reading| matches!(*reading, Reading::Done(_)))
+        }
+
+        /// The context current. A reader still holding the image keeps its memory.
+        unsafe fn delete(self) {
+            gl_bindings::DeleteTextures(1, &self.texture);
+        }
+    }
+
+    /// GLES 3 can copy from a multisampled default framebuffer. GetString sets no GL error.
+    unsafe fn is_es3() -> bool {
+        let version = gl_bindings::GetString(gl_bindings::VERSION);
+        !version.is_null()
+            && std::ffi::CStr::from_ptr(version as *const std::ffi::c_char)
+                .to_bytes()
+                .strip_prefix(b"OpenGL ES ")
+                .is_some_and(|rest| rest.first().is_some_and(|major| *major >= b'3'))
+    }
+
+    impl Sources {
+        /// On the WebGL thread. None: only a readback can take it.
+        pub(super) unsafe fn share_drawing_buffer(&mut self, gl: &mut canvas_webgl::prelude::WebGLState) -> Option<DrawingBuffer> {
+            gl.make_current();
+            let (width, height) = (gl.get_drawing_buffer_width(), gl.get_drawing_buffer_height());
+            if width <= 0 || height <= 0 {
+                return None;
+            }
+            let webgl2 = gl.get_webgl_version() == canvas_webgl::prelude::WebGLVersion::V2;
+            let (mut active, mut bound, mut framebuffer, mut read_framebuffer) = (0, 0, 0, 0);
+            gl_bindings::GetIntegerv(gl_bindings::FRAMEBUFFER_BINDING, &mut framebuffer);
+            if webgl2 {
+                gl_bindings::GetIntegerv(gl_bindings::READ_FRAMEBUFFER_BINDING, &mut read_framebuffer);
+            }
+            canvas_webgl::webgl::canvas_native_webgl_bind_frame_buffer(gl_bindings::FRAMEBUFFER, 0, gl);
+            let restore_framebuffers = || {
+                gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, framebuffer as u32);
+                if webgl2 {
+                    gl_bindings::BindFramebuffer(gl_bindings::READ_FRAMEBUFFER, read_framebuffer as u32);
+                }
+            };
+            let mut samples = 0;
+            gl_bindings::GetIntegerv(gl_bindings::SAMPLE_BUFFERS, &mut samples);
+            if samples > 0 && !*self.es3.get_or_insert_with(|| is_es3()) {
+                restore_framebuffers();
+                return None;
+            }
+
+            let mut i = 0;
+            while i < self.copies.len() {
+                if (self.copies[i].width, self.copies[i].height) != (width, height) && self.copies[i].is_free() {
+                    self.copies.remove(i).delete();
+                } else {
+                    i += 1;
+                }
+            }
+            let index = match self.copies.iter().position(|copy| (copy.width, copy.height) == (width, height) && copy.is_free()) {
+                Some(index) => index,
+                None => match Copy::new(width, height) {
+                    Some(copy) => {
+                        self.copies.push(copy);
+                        self.copies.len() - 1
+                    }
+                    None => {
+                        restore_framebuffers();
+                        return None;
+                    }
+                },
+            };
+            let copy = &self.copies[index];
+            let fence = match copy.reader.lock().map(|mut reading| std::mem::replace(&mut *reading, Reading::InUse)) {
+                Ok(Reading::Done(fence)) => fence,
+                _ => None,
+            };
+            if let Some(fence) = fence {
+                fence.wait();
+            }
+
+            gl_bindings::GetIntegerv(gl_bindings::ACTIVE_TEXTURE, &mut active);
+            gl_bindings::ActiveTexture(gl_bindings::TEXTURE0);
+            gl_bindings::GetIntegerv(gl_bindings::TEXTURE_BINDING_2D, &mut bound);
+            gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, copy.texture);
+            // ES2 has it, so WebGL1 contexts can use it too.
+            gl_bindings::CopyTexSubImage2D(gl_bindings::TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+            gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, bound as u32);
+            gl_bindings::ActiveTexture(active as u32);
+            restore_framebuffers();
+
+            let buffer = DrawingBuffer {
+                image: Arc::clone(&copy.image),
+                width,
+                height,
+                written: GlFence::insert(),
+                alpha: gl.get_alpha(),
+                premultiplied: gl.get_premultiplied_alpha(),
+                reader: Arc::clone(&copy.reader),
+            };
+            if self.copies.len() > KEPT_COPIES {
+                self.copies.remove(index).delete();
+            }
+            Some(buffer)
+        }
+    }
 
     enum Source {
         Shared(GlShare),
@@ -238,6 +505,8 @@ mod platform {
     #[derive(Default)]
     pub(crate) struct Sources {
         aliases: Vec<Alias>,
+        copies: Vec<Copy>,
+        es3: Option<bool>,
     }
 
     impl std::fmt::Debug for Sources {
@@ -311,6 +580,10 @@ mod platform {
     use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 
     pub(super) const SUPPORTED: bool = true;
+
+    pub(super) fn draw_webgl(_canvas: &mut CanvasRenderingContext2D, _state: &WebGLState, _rects: Rects) -> bool {
+        false
+    }
 
     /// Cleared once ANGLE cannot use a canvas's texture: later uploads read back.
     static WORKS: AtomicBool = AtomicBool::new(true);
@@ -592,6 +865,7 @@ mod platform {
             out: *mut *mut c_void,
         ) -> i32;
         fn CVOpenGLESTextureGetName(texture: *mut c_void) -> u32;
+        fn CVOpenGLESTextureCacheFlush(cache: *mut c_void, options: u64);
         fn CVPixelBufferLockBaseAddress(buffer: *mut c_void, flags: u64) -> i32;
         fn CVPixelBufferUnlockBaseAddress(buffer: *mut c_void, flags: u64) -> i32;
         fn CVPixelBufferGetBaseAddress(buffer: *mut c_void) -> *mut c_void;
@@ -863,7 +1137,178 @@ mod platform {
         });
         true
     }
+    /// Its GL objects go with the context.
+    #[derive(Default)]
+    pub(crate) struct Sources {
+        /// Keyed by the EAGLContext, which the cache retains.
+        gl_cache: Option<(usize, Owned)>,
+    }
+
+    impl std::fmt::Debug for Sources {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("Sources").field("gl_cache", &self.gl_cache.is_some()).finish()
+        }
+    }
+
+    /// A GL view of `buffer` in the current EAGL context, and its cache.
+    unsafe fn gl_texture(sources: &mut Sources, buffer: &Owned, width: usize, height: usize) -> Option<(Owned, *mut c_void)> {
+        let context: *mut AnyObject = objc2::msg_send![objc2::class!(EAGLContext), currentContext];
+        if context.is_null() {
+            return None;
+        }
+        let cache = match &sources.gl_cache {
+            Some((owner, cache)) if *owner == context as usize => cache.0,
+            _ => {
+                let mut cache = std::ptr::null_mut();
+                if CVOpenGLESTextureCacheCreate(std::ptr::null(), std::ptr::null(), context as *const c_void, std::ptr::null(), &mut cache) != 0 {
+                    return None;
+                }
+                sources.gl_cache = Some((context as usize, Owned(cache)));
+                cache
+            }
+        };
+        let mut texture = std::ptr::null_mut();
+        let status = CVOpenGLESTextureCacheCreateTextureFromImage(
+            std::ptr::null(),
+            cache,
+            buffer.0,
+            std::ptr::null(),
+            gl_bindings::TEXTURE_2D,
+            gl_bindings::RGBA as i32,
+            width as i32,
+            height as i32,
+            GL_BGRA_EXT,
+            gl_bindings::UNSIGNED_BYTE,
+            0,
+            &mut texture,
+        );
+        (status == 0 && !texture.is_null()).then(|| (Owned(texture), cache))
+    }
+
+    /// On the WebGL thread: the drawing buffer in a pixel buffer, rows in GL order.
+    unsafe fn copy_drawing_buffer(gl: &mut canvas_webgl::prelude::WebGLState, sources: &mut Sources) -> Option<(Owned, usize, usize, bool, bool)> {
+        gl.make_current();
+        let (width, height) = (gl.get_drawing_buffer_width(), gl.get_drawing_buffer_height());
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        let (width, height) = (width as usize, height as usize);
+        let buffer = pixel_buffer(width, height)?;
+        let (target, cache) = gl_texture(sources, &buffer, width, height)?;
+        let webgl2 = gl.get_webgl_version() == canvas_webgl::prelude::WebGLVersion::V2;
+
+        let (mut active, mut bound, mut framebuffer, mut read_framebuffer) = (0, 0, 0, 0);
+        gl_bindings::GetIntegerv(gl_bindings::ACTIVE_TEXTURE, &mut active);
+        gl_bindings::ActiveTexture(gl_bindings::TEXTURE0);
+        gl_bindings::GetIntegerv(gl_bindings::TEXTURE_BINDING_2D, &mut bound);
+        gl_bindings::GetIntegerv(gl_bindings::FRAMEBUFFER_BINDING, &mut framebuffer);
+        if webgl2 {
+            gl_bindings::GetIntegerv(gl_bindings::READ_FRAMEBUFFER_BINDING, &mut read_framebuffer);
+        }
+
+        gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, CVOpenGLESTextureGetName(target.0));
+        // Null binds the view's framebuffer on iOS.
+        canvas_webgl::webgl::canvas_native_webgl_bind_frame_buffer(gl_bindings::FRAMEBUFFER, 0, gl);
+        // ES2 has it, so WebGL1 contexts can use it too.
+        gl_bindings::CopyTexSubImage2D(gl_bindings::TEXTURE_2D, 0, 0, 0, 0, 0, width as i32, height as i32);
+        // Metal reads the surface next and does not wait for GL.
+        gl_bindings::Finish();
+
+        gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, framebuffer as u32);
+        if webgl2 {
+            gl_bindings::BindFramebuffer(gl_bindings::READ_FRAMEBUFFER, read_framebuffer as u32);
+        }
+        gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, bound as u32);
+        gl_bindings::ActiveTexture(active as u32);
+        drop(target);
+        // Frees the texture just released.
+        CVOpenGLESTextureCacheFlush(cache, 0);
+        Some((buffer, width, height, gl.get_alpha(), gl.get_premultiplied_alpha()))
+    }
+
+    /// A pixel buffer and its Metal view, kept until the canvas's GPU has read them.
+    struct MetalFrame {
+        texture: Owned,
+        _buffer: Owned,
+    }
+
+    /// Copied into an IOSurface pixel buffer the canvas draws as a Metal texture.
+    pub(super) fn draw_webgl(canvas: &mut CanvasRenderingContext2D, state: &WebGLState, rects: Rects) -> bool {
+        use skia_safe::gpu;
+        let device = canvas.metal_device();
+        if device == 0 {
+            return false;
+        }
+        let Some(cache) = metal_cache(device) else {
+            return false;
+        };
+        let Some((buffer, width, height, alpha, premultiplied)) = state.sync(|gl| unsafe { copy_drawing_buffer(gl, &mut state.canvas_sources.lock()) }) else {
+            return false;
+        };
+        let mut metal_texture = std::ptr::null_mut();
+        let status = unsafe {
+            CVMetalTextureCacheCreateTextureFromImage(
+                std::ptr::null(),
+                cache as *mut c_void,
+                buffer.0,
+                std::ptr::null(),
+                MTL_PIXEL_FORMAT_BGRA8_UNORM,
+                width,
+                height,
+                0,
+                &mut metal_texture,
+            )
+        };
+        if status != 0 || metal_texture.is_null() {
+            return false;
+        }
+        let frame = MetalFrame { texture: Owned(metal_texture), _buffer: buffer };
+        let alpha_type = match (alpha, premultiplied) {
+            (false, _) => skia_safe::AlphaType::Opaque,
+            (true, true) => skia_safe::AlphaType::Premul,
+            (true, false) => skia_safe::AlphaType::Unpremul,
+        };
+        let (w, h) = (width as i32, height as i32);
+        let make: canvas_2d::context::recording::ExternalImage = Box::new(move |context: &mut canvas_2d::context::Context| {
+            let frame = frame;
+            let target = unsafe { CVMetalTextureGetTexture(frame.texture.0) };
+            if target.is_null() {
+                return None;
+            }
+            let info = unsafe { gpu::mtl::TextureInfo::new(target as gpu::mtl::Handle) };
+            let texture = unsafe { gpu::backend_textures::make_mtl((w, h), gpu::Mipmapped::No, &info, "") };
+            // Bottom-left: the rows are in GL order.
+            let image = skia_safe::Image::from_texture(
+                context.gpu_context()?,
+                &texture,
+                gpu::SurfaceOrigin::BottomLeft,
+                skia_safe::ColorType::BGRA8888,
+                alpha_type,
+                None,
+            )?;
+            let release: canvas_2d::context::recording::ExternalRelease = Box::new(move |context: &mut canvas_2d::context::Context| {
+                // The pool may hand the buffer out again once it is released.
+                if let Some(gpu) = context.gpu_context() {
+                    gpu.flush_submit_and_sync_cpu();
+                }
+                drop(frame);
+            });
+            Some((image, release))
+        });
+        let ((sx, sy, sw, sh), (dx, dy, dw, dh)) = rects(width as f32, height as f32);
+        canvas.get_context_mut().draw_external_image(
+            w,
+            h,
+            skia_safe::Rect::from_xywh(sx, sy, sw, sh),
+            skia_safe::Rect::from_xywh(dx, dy, dw, dh),
+            make,
+        );
+        true
+    }
 }
+
+#[cfg(all(feature = "gl", feature = "metal", any(target_os = "ios", target_os = "tvos"), not(target_abi = "macabi")))]
+pub(crate) use platform::Sources;
 
 #[cfg(not(any(
     target_os = "linux",
@@ -875,6 +1320,10 @@ mod platform {
     use super::*;
 
     pub(super) const SUPPORTED: bool = false;
+
+    pub(super) fn draw_webgl(_canvas: &mut CanvasRenderingContext2D, _state: &WebGLState, _rects: Rects) -> bool {
+        false
+    }
 
     pub(super) fn copy(_canvas: &mut CanvasRenderingContext2D, _state: &WebGLState, _flip_y: bool, _premultiply: bool, _upload: Upload) -> bool {
         false

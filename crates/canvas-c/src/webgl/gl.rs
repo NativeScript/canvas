@@ -282,7 +282,12 @@ pub struct WebGLState {
     /// The last object id handed out.
     objects: AtomicU32,
     /// Only touched on the context's thread.
-    #[cfg(any(target_os = "linux", target_os = "android", all(target_os = "windows", feature = "d3d")))]
+    #[cfg(any(
+        target_os = "linux",
+        target_os = "android",
+        all(target_os = "windows", feature = "d3d"),
+        all(feature = "gl", feature = "metal", any(target_os = "ios", target_os = "tvos"), not(target_abi = "macabi"))
+    ))]
     pub(crate) canvas_sources: parking_lot::Mutex<crate::webgl::canvas_source::Sources>,
     /// The XAML surface a threaded context presents into, as the UI thread holds it: that thread
     /// ends the last draw once the context moves on from it.
@@ -543,7 +548,12 @@ impl WebGLState {
             unpack: std::sync::atomic::AtomicU8::new(if webgl2 { Self::WEBGL2 } else { 0 }),
             programs: Default::default(),
             objects: AtomicU32::new(0),
-            #[cfg(any(target_os = "linux", target_os = "android", all(target_os = "windows", feature = "d3d")))]
+            #[cfg(any(
+                target_os = "linux",
+                target_os = "android",
+                all(target_os = "windows", feature = "d3d"),
+                all(feature = "gl", feature = "metal", any(target_os = "ios", target_os = "tvos"), not(target_abi = "macabi"))
+            ))]
             canvas_sources: Default::default(),
             inner: UnsafeCell::new(state),
             refs: AtomicUsize::new(1),

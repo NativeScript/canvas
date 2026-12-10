@@ -46,6 +46,7 @@ pub struct CanvasRenderingContext2D {
     refs: AtomicUsize,
     /// `context` only records; the real one lives on the render thread.
     threaded: Option<crate::c2d::render_thread::RenderTarget>,
+    gl_backed: Option<bool>,
     /// Threaded: last image and the revision it shows
     snapshot: Option<(u64, canvas_2d::context::Image)>,
     /// The `MTLDevice` it draws with, once asked (0: not yet, or none).
@@ -259,6 +260,7 @@ impl CanvasRenderingContext2D {
             engine: Engine::CPU,
             refs: AtomicUsize::new(1),
             threaded: None,
+            gl_backed: None,
             snapshot: None,
             metal_device: 0,
         }
@@ -272,6 +274,7 @@ impl CanvasRenderingContext2D {
             engine: Engine::GL,
             refs: AtomicUsize::new(1),
             threaded: None,
+            gl_backed: None,
             snapshot: None,
             metal_device: 0,
         }
@@ -285,6 +288,7 @@ impl CanvasRenderingContext2D {
             engine: Engine::Vulkan,
             refs: AtomicUsize::new(1),
             threaded: None,
+            gl_backed: None,
             snapshot: None,
             metal_device: 0,
         }
@@ -298,6 +302,7 @@ impl CanvasRenderingContext2D {
             engine: Engine::Metal,
             refs: AtomicUsize::new(1),
             threaded: None,
+            gl_backed: None,
             snapshot: None,
             metal_device: 0,
         }
@@ -311,6 +316,7 @@ impl CanvasRenderingContext2D {
             engine: Engine::D3D,
             refs: AtomicUsize::new(1),
             threaded: None,
+            gl_backed: None,
             snapshot: None,
             metal_device: 0,
         }
@@ -347,6 +353,7 @@ impl CanvasRenderingContext2D {
             engine: Engine::CPU,
             refs: AtomicUsize::new(1),
             threaded: Some(target),
+            gl_backed: None,
             snapshot: None,
             metal_device: 0,
         }
@@ -399,6 +406,25 @@ impl CanvasRenderingContext2D {
             }
             None => f(&mut self.context),
         }
+    }
+
+    /// Whether the canvas draws with GL; a threaded canvas asks its real context, once.
+    pub fn is_gl(&mut self) -> bool {
+        if !self.is_threaded() {
+            return self.engine == Engine::GL;
+        }
+        if let Some(gl) = self.gl_backed {
+            return gl;
+        }
+        let gl = self
+            .with_pixels_source(|context| {
+                context
+                    .gpu_context()
+                    .is_some_and(|gpu| gpu.backend() == skia_safe::gpu::BackendAPI::OpenGL)
+            })
+            .unwrap_or(false);
+        self.gl_backed = Some(gl);
+        gl
     }
 
     /// The `MTLDevice` the canvas draws with; 0 when it is not drawn with Metal.
@@ -924,6 +950,7 @@ pub extern "C" fn canvas_native_context_create(
         engine: Engine::CPU,
         refs: AtomicUsize::new(1),
         threaded: None,
+        gl_backed: None,
         snapshot: None,
         metal_device: 0,
     }))
@@ -961,6 +988,7 @@ pub extern "C" fn canvas_native_context_create_gl(
         engine: Engine::GL,
         refs: AtomicUsize::new(1),
         threaded: None,
+        gl_backed: None,
         snapshot: None,
         metal_device: 0,
     }))
@@ -1044,6 +1072,7 @@ pub extern "C" fn canvas_native_context_create_gl_no_window(
         engine: Engine::GL,
         refs: AtomicUsize::new(1),
         threaded: None,
+        gl_backed: None,
         snapshot: None,
         metal_device: 0,
     }))
@@ -2211,7 +2240,6 @@ pub extern "C" fn canvas_native_context_create_pattern_asset(
     let asset = unsafe { &*asset };
     let repetition: Repetition = repetition.into();
     let mut ret = std::ptr::null_mut();
-    // The asset's own image, as drawImage uses: Skia uploads it once however many patterns share it.
     asset.0.with_skia_image(|image| {
         if let Some(image) = image {
             ret = Box::into_raw(Box::new(PaintStyle(
@@ -2584,6 +2612,36 @@ fn webgl_snapshot(source: *mut WebGLState) -> Option<Arc<ImageAsset>> {
     (!asset.is_null()).then(|| unsafe { Arc::from_raw(asset) })
 }
 
+/// On the GPU where supported, else from a readback.
+fn draw_webgl(
+    context: *mut CanvasRenderingContext2D,
+    source: *mut WebGLState,
+    rects: crate::webgl::canvas_source::Rects,
+) {
+    assert!(!context.is_null());
+    assert!(!source.is_null());
+    let (canvas, state) = unsafe { (&mut *context, &*source) };
+    if crate::webgl::canvas_source::draw_on_gpu(canvas, state, rects) {
+        return;
+    }
+    if let Some(asset) = webgl_snapshot(source) {
+        let (width, height) = asset.0.dimensions();
+        let ((sx, sy, sw, sh), (dx, dy, dw, dh)) = rects(width as f32, height as f32);
+        canvas_native_context_draw_image_asset(
+            context,
+            Arc::as_ptr(&asset),
+            sx,
+            sy,
+            sw,
+            sh,
+            dx,
+            dy,
+            dw,
+            dh,
+        );
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn canvas_native_context_draw_image_dx_dy_webgl(
     context: *mut CanvasRenderingContext2D,
@@ -2591,11 +2649,7 @@ pub extern "C" fn canvas_native_context_draw_image_dx_dy_webgl(
     dx: f32,
     dy: f32,
 ) {
-    assert!(!context.is_null());
-    assert!(!source.is_null());
-    if let Some(asset) = webgl_snapshot(source) {
-        canvas_native_context_draw_image_dx_dy_asset(context, Arc::as_ptr(&asset), dx, dy);
-    }
+    draw_webgl(context, source, &|w, h| ((0., 0., w, h), (dx, dy, w, h)));
 }
 
 #[no_mangle]
@@ -2607,18 +2661,7 @@ pub extern "C" fn canvas_native_context_draw_image_dx_dy_dw_dh_webgl(
     d_width: f32,
     d_height: f32,
 ) {
-    assert!(!context.is_null());
-    assert!(!source.is_null());
-    if let Some(asset) = webgl_snapshot(source) {
-        canvas_native_context_draw_image_dx_dy_dw_dh_asset(
-            context,
-            Arc::as_ptr(&asset),
-            dx,
-            dy,
-            d_width,
-            d_height,
-        );
-    }
+    draw_webgl(context, source, &|w, h| ((0., 0., w, h), (dx, dy, d_width, d_height)));
 }
 
 #[no_mangle]
@@ -2634,22 +2677,9 @@ pub extern "C" fn canvas_native_context_draw_image_webgl(
     d_width: f32,
     d_height: f32,
 ) {
-    assert!(!context.is_null());
-    assert!(!source.is_null());
-    if let Some(asset) = webgl_snapshot(source) {
-        canvas_native_context_draw_image_asset(
-            context,
-            Arc::as_ptr(&asset),
-            sx,
-            sy,
-            s_width,
-            s_height,
-            dx,
-            dy,
-            d_width,
-            d_height,
-        );
-    }
+    draw_webgl(context, source, &|_, _| {
+        ((sx, sy, s_width, s_height), (dx, dy, d_width, d_height))
+    });
 }
 
 #[no_mangle]

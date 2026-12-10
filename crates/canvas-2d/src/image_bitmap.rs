@@ -193,8 +193,7 @@ pub(crate) fn create_image_bitmap_raw(
     ))
 }
 
-/// Keeps the alpha type the pixels were read with: premultiplied pixels stored as unpremultiplied
-/// draw darker.
+/// Stored as unpremultiplied, premultiplied pixels draw darker.
 fn store(output: &ImageAsset, width: u32, height: u32, pixels: Vec<u8>, alpha_type: skia_safe::AlphaType) {
     if alpha_type == skia_safe::AlphaType::Premul {
         output.load_from_raw_bytes_rgba_premultiplied(width, height, pixels);

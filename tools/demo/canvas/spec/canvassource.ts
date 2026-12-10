@@ -20,7 +20,6 @@ const GREEN: [number, number, number, number] = [0, 255, 0, 255];
 /** Opaque blue, used for WebGPU clears. */
 const BLUE: [number, number, number, number] = [0, 0, 255, 255];
 
-
 /** A canvas whose 2d context has been filled with a solid colour. */
 function make2DSource(size = 32, colour = 'red') {
 	const { canvas, ctx } = make2D(size, size);
@@ -176,6 +175,79 @@ export function registerCanvasSourceSpec() {
 			const bottom = pixelAt(ctx, 16, 28);
 			ok(pixelNear(top, RED) && pixelNear(bottom, GREEN), `expected red over green, got ${describePixel(top)} over ${describePixel(bottom)}`);
 		});
+
+		for (const threaded of [true, false]) {
+			const mode = threaded ? '' : ' (unthreaded 2d)';
+
+			test(`drawImage takes a source sub-rect from a webgl canvas${mode}`, () => {
+				for (const version of ['webgl', 'webgl2'] as const) {
+					const source = makeWebGLTwoTone(32, version);
+					ok(source, `could not create a ${version} context`);
+					const { ctx } = make2D(32, 32, { threaded });
+					// The top half, stretched over the whole canvas.
+					ctx.drawImage(source.canvas, 0, 0, 32, 16, 0, 0, 32, 32);
+					const top = pixelAt(ctx, 16, 2);
+					const bottom = pixelAt(ctx, 16, 29);
+					ok(pixelNear(top, RED) && pixelNear(bottom, RED), `${version}: expected red throughout, got ${describePixel(top)} and ${describePixel(bottom)}`);
+					ctx.clearRect(0, 0, 32, 32);
+					ctx.drawImage(source.canvas, 8, 8, 16, 16);
+					const scaled = pixelAt(ctx, 12, 20);
+					const outside = pixelAt(ctx, 4, 4);
+					ok(pixelNear(scaled, GREEN) && outside[3] === 0, `${version}: expected the scaled canvas only in its rect, got ${describePixel(scaled)} and ${describePixel(outside)}`);
+				}
+			});
+
+			test(`drawImage draws a translucent webgl canvas by its alpha attributes${mode}`, () => {
+				const cases: [string, any, number[]][] = [
+					['premultipliedAlpha: true', {}, [0, 255, 0, 128]],
+					['premultipliedAlpha: false', { premultipliedAlpha: false }, [0, 255, 0, 128]],
+				];
+				for (const [name, attributes, expected] of cases) {
+					const canvas = makeCanvas(16, 16);
+					const gl = canvas.getContext('webgl', attributes) as any;
+					ok(gl, `could not create a webgl context with ${name}`);
+					gl.clearColor(0, 1, 0, 0.5);
+					gl.clear(gl.COLOR_BUFFER_BIT);
+					const { ctx } = make2D(16, 16, { threaded });
+					ctx.drawImage(canvas, 0, 0);
+					const pixel = pixelAt(ctx, 8, 8);
+					ok(pixelNear(pixel, expected), `${name}: expected ${describePixel(expected)}, got ${describePixel(pixel)}`);
+				}
+			});
+
+			test(`drawImage reads a webgl canvas's drawing buffer and leaves its bindings${mode}`, () => {
+				for (const version of ['webgl', 'webgl2'] as const) {
+					const source = makeWebGLSource(16, version);
+					ok(source, `could not create a ${version} context`);
+					const { gl } = source;
+					const other = gl.createTexture();
+					gl.bindTexture(gl.TEXTURE_2D, other);
+					gl.activeTexture(gl.TEXTURE3);
+					const texture = gl.createTexture();
+					gl.bindTexture(gl.TEXTURE_2D, texture);
+					gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 16, 16, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+					const framebuffer = gl.createFramebuffer();
+					gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+					gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+					gl.clearColor(1, 0, 0, 1);
+					gl.clear(gl.COLOR_BUFFER_BIT);
+
+					const { ctx } = make2D(16, 16, { threaded });
+					ctx.drawImage(source.canvas, 0, 0);
+					const pixel = pixelAt(ctx, 8, 8);
+					ok(pixelNear(pixel, GREEN), `${version}: expected the drawing buffer's green, got ${describePixel(pixel)}`);
+
+					// Checks the bindings in GL, not just in the wrapper.
+					gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 255, 255]));
+					const read = new Uint8Array(4);
+					gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, read);
+					ok(pixelNear(read, BLUE), `${version}: expected the bound framebuffer and texture to stay bound, read ${describePixel(read)}`);
+					equal(gl.getParameter(gl.ACTIVE_TEXTURE), gl.TEXTURE3, `${version}: active texture unit`);
+					gl.activeTexture(gl.TEXTURE0);
+					ok(gl.getParameter(gl.TEXTURE_BINDING_2D) === other, `${version}: unit 0's texture should be unchanged`);
+				}
+			});
+		}
 
 		test('drawImage accepts a webgpu canvas', async () => {
 			const source = await makeWebGPUTwoTone(32);

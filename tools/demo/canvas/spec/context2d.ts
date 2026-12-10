@@ -1116,6 +1116,25 @@ export function registerContext2DSpec() {
 			pixelEqual(ctx, 7, 2, [0, 0, 255, 255], 4, 'the right half of the first tile');
 		});
 
+		test('createPattern tiles an ImageAsset, opaque or translucent, and shares it between patterns', () => {
+			const pixels = new Uint8Array(10 * 10 * 4);
+			for (let i = 0; i < pixels.length; i += 4) {
+				const left = (i / 4) % 10 < 5;
+				pixels[i] = left ? 255 : 0;
+				pixels[i + 2] = left ? 0 : 255;
+				pixels[i + 3] = left ? 255 : 128;
+			}
+			const asset = new (global as any).ImageAsset();
+			ok(asset.loadFromBytesSync(10, 10, pixels), 'could not load the image');
+			for (const label of ['first pattern', 'second pattern']) {
+				const { ctx } = make2D(40, 40);
+				ctx.fillStyle = ctx.createPattern(asset, 'repeat');
+				ctx.fillRect(0, 0, 40, 40);
+				pixelEqual(ctx, 12, 2, [255, 0, 0, 255], 4, `${label}: the opaque half of the second tile`);
+				pixelEqual(ctx, 17, 2, [0, 0, 255, 128], 4, `${label}: the translucent half of the second tile`);
+			}
+		});
+
 		test('no-repeat leaves the rest of the surface empty', () => {
 			const { ctx } = make2D(40, 40);
 			ctx.fillStyle = ctx.createPattern(sourceCanvas(), 'no-repeat');

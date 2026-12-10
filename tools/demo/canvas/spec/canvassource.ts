@@ -409,6 +409,25 @@ void main() { gl_FragColor = texture2D(tex, uv); }`,
 			ok(pixelNear(result.pixels, GREEN), `expected green, got ${describePixel(result.pixels)}`);
 		});
 
+		test("texImage2D takes LUMINANCE and LUMINANCE_ALPHA from an image's red and alpha", () => {
+			const size = 32;
+			const pixels = new Uint8Array(size * size * 4);
+			for (let i = 0; i < pixels.length; i += 4) {
+				pixels[i] = 200;
+				pixels[i + 1] = 40;
+				pixels[i + 2] = 90;
+				pixels[i + 3] = 255;
+			}
+			const asset = new (global as any).ImageAsset();
+			ok(asset.loadFromBytesSync(size, size, pixels), 'could not load the image');
+			for (const format of ['LUMINANCE', 'LUMINANCE_ALPHA']) {
+				const result = uploadAndReadBack(asset, size, (gl) => gl.texImage2D(gl.TEXTURE_2D, 0, gl[format], gl[format], gl.UNSIGNED_BYTE, asset));
+				ok(result, 'could not create a webgl context');
+				ok(!result.error, `${format}: texImage2D raised GL error ${result.error}`);
+				ok(pixelNear(result.pixels, [200, 200, 200, 255]), `${format}: expected [200, 200, 200, 255], got ${describePixel(result.pixels)}`);
+			}
+		});
+
 		{
 			/** A canvas whose WebGPU context has been cleared to opaque blue. */
 			async function makeWebGPUSource(size = 32) {

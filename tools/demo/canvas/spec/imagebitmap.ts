@@ -140,6 +140,23 @@ export function registerImageBitmapSpec() {
 			pixelEqual(dest.ctx, 10, 8, [255, 0, 0, 255], 6, 'the red half should now be at the bottom');
 		});
 
+		for (const premultiplyAlpha of ['premultiply', 'none', 'default']) {
+			for (const crop of [false, true]) {
+				test(`premultiplyAlpha '${premultiplyAlpha}'${crop ? ' with a crop rect' : ''} draws a translucent source unchanged`, async () => {
+					const data = make2D(8, 8).ctx.createImageData(8, 8);
+					for (let i = 0; i < data.data.length; i += 4) {
+						data.data[i] = 255;
+						data.data[i + 3] = 128;
+					}
+					const options = { premultiplyAlpha } as any;
+					const bitmap = crop ? await createImageBitmap(data, 0, 0, 4, 4, options) : await createImageBitmap(data, options);
+					const dest = make2D(8, 8);
+					dest.ctx.drawImage(bitmap, 0, 0);
+					pixelEqual(dest.ctx, 2, 2, [255, 0, 0, 128], 4, 'translucent red');
+				});
+			}
+		}
+
 		test('createImageBitmap(null) rejects', async () => {
 			await rejects(createImageBitmap(null as any), 'createImageBitmap(null) must reject');
 		});

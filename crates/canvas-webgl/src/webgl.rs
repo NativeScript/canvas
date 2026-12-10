@@ -1237,13 +1237,25 @@ pub fn canvas_native_webgl_get_extension(
     {
         return Some(Box::new(EXT_color_buffer_half_float::new()));
     } else if name.eq("EXT_disjoint_timer_query")
+        && version == WebGLVersion::V1
         && extensions.contains("GL_EXT_disjoint_timer_query")
     {
-        return if get_sdk_version() >= JELLY_BEAN_MR2 {
-            Some(Box::new(EXT_disjoint_timer_query::new(state)))
-        } else {
-            None
-        };
+        return Some(Box::new(EXT_disjoint_timer_query::new()));
+    } else if name.eq("EXT_disjoint_timer_query_webgl2")
+        && version == WebGLVersion::V2
+        && extensions.contains("GL_EXT_disjoint_timer_query")
+    {
+        return Some(Box::new(EXT_disjoint_timer_query_webgl2));
+    } else if name.eq("EXT_texture_compression_bptc")
+        && extensions.contains("GL_EXT_texture_compression_bptc")
+    {
+        return Some(Box::new(EXT_texture_compression_bptc));
+    } else if name.eq("WEBGL_compressed_texture_s3tc_srgb")
+        && extensions.contains("GL_EXT_texture_compression_s3tc_srgb")
+    {
+        return Some(Box::new(WEBGL_compressed_texture_s3tc_srgb::new()));
+    } else if name.eq("WEBGL_multi_draw") && (version == WebGLVersion::V2 || context_is_es3()) {
+        return Some(Box::new(WEBGL_multi_draw));
     } else if name.eq("EXT_sRGB") && extensions.contains("GL_EXT_sRGB") {
         return Some(Box::new(EXT_sRGB::new()));
     } else if name.eq("EXT_shader_texture_lod") && extensions.contains("GL_EXT_shader_texture_lod")
@@ -1366,7 +1378,10 @@ pub fn canvas_native_webgl_get_extension(
     let ext = unsafe { CStr::from_ptr(std::mem::transmute(extensions)) };
     let extensions = ext.to_string_lossy();
 
-    if name == "WEBGL_compressed_texture_pvrtc"
+    // WebGL 1 offers ANGLE_instanced_arrays unconditionally here, which is all this needs.
+    if name == "WEBGL_multi_draw" {
+        return Some(Box::new(WEBGL_multi_draw));
+    } else if name == "WEBGL_compressed_texture_pvrtc"
         && extensions.contains("GL_IMG_texture_compression_pvrtc")
     {
         return Some(Box::new(WEBGL_compressed_texture_pvrtc::new()));
@@ -1698,6 +1713,8 @@ pub fn canvas_native_webgl_get_parameter(pname: u32, state: &mut WebGLState) -> 
                 ))));
             }
         }
+        timer::GPU_DISJOINT_EXT => timer::gpu_disjoint(),
+        timer::TIMESTAMP_EXT => timer::timestamp(state),
         _ => WebGLResult::None,
     };
 
@@ -1869,52 +1886,67 @@ pub fn canvas_native_webgl_get_supported_extensions(state: &mut WebGLState) -> V
     crate::angle::get_supported_extensions(state)
 }
 
+/// Every WebGL extension this library implements, with the WebGL versions it exists in.
+#[cfg(not(target_os = "windows"))]
+const WEBGL_EXTENSIONS: &[(&str, bool, bool)] = &[
+    ("ANGLE_instanced_arrays", true, false),
+    ("EXT_blend_minmax", true, false),
+    ("EXT_color_buffer_float", false, true),
+    ("EXT_color_buffer_half_float", true, true),
+    ("EXT_disjoint_timer_query", true, false),
+    ("EXT_disjoint_timer_query_webgl2", false, true),
+    ("EXT_sRGB", true, false),
+    ("EXT_shader_texture_lod", true, false),
+    ("EXT_texture_compression_bptc", true, true),
+    ("EXT_texture_filter_anisotropic", true, true),
+    ("KHR_parallel_shader_compile", true, true),
+    ("OES_element_index_uint", true, false),
+    ("OES_fbo_render_mipmap", true, false),
+    ("OES_standard_derivatives", true, false),
+    ("OES_texture_float", true, false),
+    ("OES_texture_float_linear", true, true),
+    ("OES_texture_half_float", true, false),
+    ("OES_texture_half_float_linear", true, false),
+    ("OES_vertex_array_object", true, false),
+    ("WEBGL_color_buffer_float", true, false),
+    ("WEBGL_compressed_texture_atc", true, true),
+    ("WEBGL_compressed_texture_etc", true, true),
+    ("WEBGL_compressed_texture_etc1", true, true),
+    ("WEBGL_compressed_texture_pvrtc", true, true),
+    ("WEBGL_compressed_texture_s3tc", true, true),
+    ("WEBGL_compressed_texture_s3tc_srgb", true, true),
+    ("WEBGL_depth_texture", true, false),
+    ("WEBGL_draw_buffers", true, false),
+    ("WEBGL_lose_context", true, true),
+    ("WEBGL_multi_draw", true, true),
+];
+
+/// The WebGL names `getExtension` hands out on this context; scripts check this list by name.
 #[cfg(not(target_os = "windows"))]
 pub fn canvas_native_webgl_get_supported_extensions(state: &mut WebGLState) -> Vec<String> {
-    state.make_current();
+    let v2 = state.get_webgl_version() == WebGLVersion::V2;
+    WEBGL_EXTENSIONS
+        .iter()
+        .filter(|(_, in_v1, in_v2)| if v2 { *in_v2 } else { *in_v1 })
+        .filter(|(name, _, _)| canvas_native_webgl_get_extension(name, state).is_some())
+        .map(|(name, _, _)| name.to_string())
+        .collect()
+}
 
-    {
-        #[cfg(target_os = "macos")]
-        unsafe {
-            let mut max_ext = -1;
-            gl_bindings::GetIntegerv(gl_bindings::NUM_EXTENSIONS, &mut max_ext);
-
-            if max_ext > 0 {
-                let mut ret = Vec::with_capacity(max_ext as usize);
-                for i in 0..max_ext {
-                    let ext = gl_bindings::GetStringi(gl_bindings::EXTENSIONS, i as u32);
-                    if !ext.is_null() {
-                        let extension = CStr::from_ptr(ext as _);
-                        ret.push(extension.to_string_lossy().to_string());
-                    }
-                }
-                return ret;
-            }
-        }
-
-        let ext = unsafe { gl_bindings::GetString(gl_bindings::EXTENSIONS) as *const c_char };
-
-        if ext.is_null() {
-            return Vec::with_capacity(0);
-        }
-        let version =
-            unsafe { String::from_utf8(CStr::from_ptr(ext).to_bytes().to_vec()).unwrap() };
-
-        #[allow(unused_mut)]
-        let mut supported: Vec<String> = version.split(" ").map(|f| f.into()).collect();
-        #[cfg(target_os = "linux")]
-        if state.get_webgl_version() == WebGLVersion::V1 && es3_core() {
-            supported.extend(
-                [
-                    "ANGLE_instanced_arrays",
-                    "OES_vertex_array_object",
-                    "WEBGL_draw_buffers",
-                ]
-                .map(String::from),
-            );
-        }
-        supported
+/// Whether the context is OpenGL ES 3 or later (core instancing). Parses `VERSION`: asking ES 2
+/// for `MAJOR_VERSION` would leave an error for the app's next `getError`.
+#[cfg(not(any(target_os = "ios", target_os = "macos", target_os = "visionos", target_os = "tvos", target_os = "windows")))]
+fn context_is_es3() -> bool {
+    let version = unsafe { gl_bindings::GetString(gl_bindings::VERSION) };
+    if version.is_null() {
+        return false;
     }
+    let version = unsafe { CStr::from_ptr(version as *const c_char) }.to_string_lossy();
+    version
+        .strip_prefix("OpenGL ES ")
+        .and_then(|v| v.chars().next())
+        .and_then(|c| c.to_digit(10))
+        .is_some_and(|major| major >= 3)
 }
 
 /// Whether the context is at least GLES `major`.`minor`; ES 3 contexts only.

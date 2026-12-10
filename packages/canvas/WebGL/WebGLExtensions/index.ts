@@ -341,8 +341,7 @@ export class EXT_disjoint_timer_query {
 
 	public queryCounterEXT(query: WebGLQuery, target: number) {
 		const value = query ? query.native : 0;
-		//const queryCounterEXT = this._getMethod('queryCounterEXT');
-		// NOOP
+		this.nativeInstance.queryCounterExt(value, target);
 	}
 
 	public getQueryEXT(target: number, pname: number) {
@@ -484,5 +483,65 @@ export class WEBGL_draw_buffers {
 
 	public drawBuffersWEBGL(buffers: number[]) {
 		this.nativeInstance.drawBuffersWEBGL(buffers);
+	}
+}
+
+export class EXT_disjoint_timer_query_webgl2 {
+	QUERY_COUNTER_BITS_EXT: number;
+	TIME_ELAPSED_EXT: number;
+	TIMESTAMP_EXT: number;
+	GPU_DISJOINT_EXT: number;
+	private nativeInstance: any;
+
+	constructor(nativeInstance) {
+		this.nativeInstance = nativeInstance;
+		this.QUERY_COUNTER_BITS_EXT = nativeInstance.QUERY_COUNTER_BITS_EXT;
+		this.TIME_ELAPSED_EXT = nativeInstance.TIME_ELAPSED_EXT;
+		this.TIMESTAMP_EXT = nativeInstance.TIMESTAMP_EXT;
+		this.GPU_DISJOINT_EXT = nativeInstance.GPU_DISJOINT_EXT;
+	}
+
+	public queryCounterEXT(query: WebGLQuery, target: number) {
+		this.nativeInstance.queryCounterEXT(query?.native ?? null, target);
+	}
+}
+
+export class EXT_texture_compression_bptc {
+	COMPRESSED_RGBA_BPTC_UNORM_EXT: number;
+	COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT: number;
+	COMPRESSED_RGB_BPTC_SIGNED_FLOAT_EXT: number;
+	COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_EXT: number;
+
+	constructor(nativeInstance) {
+		this.COMPRESSED_RGBA_BPTC_UNORM_EXT = nativeInstance.COMPRESSED_RGBA_BPTC_UNORM_EXT;
+		this.COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT = nativeInstance.COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT;
+		this.COMPRESSED_RGB_BPTC_SIGNED_FLOAT_EXT = nativeInstance.COMPRESSED_RGB_BPTC_SIGNED_FLOAT_EXT;
+		this.COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_EXT = nativeInstance.COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_EXT;
+	}
+}
+
+type DrawList = Int32Array | number[];
+
+export class WEBGL_multi_draw {
+	private nativeInstance: any;
+
+	constructor(nativeInstance) {
+		this.nativeInstance = nativeInstance;
+	}
+
+	public multiDrawArraysWEBGL(mode: number, firstsList: DrawList, firstsOffset: number, countsList: DrawList, countsOffset: number, drawcount: number) {
+		this.nativeInstance.multiDrawArraysWEBGL(mode, firstsList, firstsOffset, countsList, countsOffset, drawcount);
+	}
+
+	public multiDrawElementsWEBGL(mode: number, countsList: DrawList, countsOffset: number, type: number, offsetsList: DrawList, offsetsOffset: number, drawcount: number) {
+		this.nativeInstance.multiDrawElementsWEBGL(mode, countsList, countsOffset, type, offsetsList, offsetsOffset, drawcount);
+	}
+
+	public multiDrawArraysInstancedWEBGL(mode: number, firstsList: DrawList, firstsOffset: number, countsList: DrawList, countsOffset: number, instanceCountsList: DrawList, instanceCountsOffset: number, drawcount: number) {
+		this.nativeInstance.multiDrawArraysInstancedWEBGL(mode, firstsList, firstsOffset, countsList, countsOffset, instanceCountsList, instanceCountsOffset, drawcount);
+	}
+
+	public multiDrawElementsInstancedWEBGL(mode: number, countsList: DrawList, countsOffset: number, type: number, offsetsList: DrawList, offsetsOffset: number, instanceCountsList: DrawList, instanceCountsOffset: number, drawcount: number) {
+		this.nativeInstance.multiDrawElementsInstancedWEBGL(mode, countsList, countsOffset, type, offsetsList, offsetsOffset, instanceCountsList, instanceCountsOffset, drawcount);
 	}
 }

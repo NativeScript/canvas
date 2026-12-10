@@ -825,7 +825,7 @@ impl web_g_l_2_rendering_context {
 
     match pname {
       gl_bindings::QUERY_RESULT => {
-        let ret = canvas_c::canvas_native_webgl_result_get_u32(result);
+        let ret = canvas_c::canvas_native_webgl_result_get_f64(result);
 
         canvas_c::canvas_native_webgl_WebGLResult_destroy(result);
 
@@ -929,7 +929,14 @@ impl web_g_l_2_rendering_context {
       return WebGLQuery(ret as u32)
         .to_js(env);
     }
+    // QUERY_COUNTER_BITS_EXT
+    if pname == 0x8864 {
+      let ret = canvas_c::canvas_native_webgl_result_get_i32(result);
+      canvas_c::canvas_native_webgl_WebGLResult_destroy(result);
+      return ret.to_js(env);
+    }
 
+    canvas_c::canvas_native_webgl_WebGLResult_destroy(result);
     Null.to_js(env)
   }
 

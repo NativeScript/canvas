@@ -310,11 +310,11 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 	}
 
 	getQuery(target: number, pname: number): any {
-		const query = this.native.getQuery(target, pname);
-		if (query) {
-			return new WebGLQuery(query);
+		const value = this.native.getQuery(target, pname);
+		if (pname !== this.CURRENT_QUERY) {
+			return value ?? null;
 		}
-		return null;
+		return value ? new WebGLQuery(value) : null;
 	}
 
 	getSamplerParameter(sampler: WebGLSampler, pname: number): any {

@@ -29,6 +29,9 @@ test('getSupportedExtensions lists WebGL names, per version', { skip }, () => {
 	}
 	assert.ok(v2.includes('EXT_color_buffer_float'));
 	assert.ok(!v1.includes('EXT_color_buffer_float'));
+	assert.ok(v1.includes('WEBGL_multi_draw') && v2.includes('WEBGL_multi_draw'), 'WEBGL_multi_draw');
+	assert.ok(!v1.includes('EXT_disjoint_timer_query_webgl2'), 'the WebGL 2 timer extension on WebGL 1');
+	assert.ok(!v2.includes('EXT_disjoint_timer_query'), 'the WebGL 1 timer extension on WebGL 2');
 });
 
 test('every supported extension comes back with its ext_name', { skip }, () => {

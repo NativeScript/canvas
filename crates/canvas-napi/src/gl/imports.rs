@@ -20,13 +20,15 @@ macro_rules! webgl_context_imports {
 
     use crate::gl::extensions::{
       w_e_b_g_l_lose_context, ANGLE_instanced_arrays, EXT_blend_minmax, EXT_color_buffer_float,
-      EXT_color_buffer_half_float, EXT_disjoint_timer_query, EXT_sRGB, EXT_shader_texture_lod,
+      EXT_color_buffer_half_float, EXT_disjoint_timer_query, EXT_disjoint_timer_query_webgl2,
+      EXT_sRGB, EXT_shader_texture_lod, EXT_texture_compression_bptc,
       EXT_texture_filter_anisotropic, KHR_parallel_shader_compile, OES_element_index_uint, OES_fbo_render_mipmap,
       OES_standard_derivatives, OES_texture_float, OES_texture_float_linear,
       OES_texture_half_float, OES_texture_half_float_linear, OES_vertex_array_object,
       WEBGL_color_buffer_float, WEBGL_compressed_texture_atc, WEBGL_compressed_texture_etc,
       WEBGL_compressed_texture_etc1, WEBGL_compressed_texture_pvrtc, WEBGL_compressed_texture_s3tc,
-      WEBGL_depth_texture, WEBGL_draw_buffers,
+      WEBGL_compressed_texture_s3tc_srgb, WEBGL_depth_texture, WEBGL_draw_buffers,
+      WEBGL_multi_draw,
     };
     use napi::bindgen_prelude::{
       Array, Buffer, ClassInstance, Either3, Either4, Either5, Either6, Either7, Either9,

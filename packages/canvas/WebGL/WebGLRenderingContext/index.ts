@@ -16,11 +16,15 @@ import {
 	EXT_blend_minmax,
 	EXT_color_buffer_half_float,
 	EXT_disjoint_timer_query,
+	EXT_disjoint_timer_query_webgl2,
+	EXT_texture_compression_bptc,
+	WEBGL_multi_draw,
 	EXT_shader_texture_lod,
 	EXT_sRGB,
 	EXT_texture_filter_anisotropic,
 	KHR_parallel_shader_compile,
 	OES_element_index_uint,
+	OES_fbo_render_mipmap,
 	OES_standard_derivatives,
 	OES_texture_float,
 	OES_texture_float_linear,
@@ -34,6 +38,7 @@ import {
 	WEBGL_compressed_texture_etc1,
 	WEBGL_compressed_texture_pvrtc,
 	WEBGL_compressed_texture_s3tc,
+	WEBGL_compressed_texture_s3tc_srgb,
 	WEBGL_depth_texture,
 	WEBGL_draw_buffers,
 	WEBGL_lose_context,
@@ -587,9 +592,6 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	getExtension(name: string) {
-		if (name === 'EXT_disjoint_timer_query_webgl2') {
-			return null;
-		}
 		const ext = this.native.getExtension(name);
 		if (ext) {
 			const ext_name = ext.ext_name;
@@ -602,6 +604,10 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 					return new EXT_color_buffer_half_float(ext);
 				case 'EXT_disjoint_timer_query':
 					return new EXT_disjoint_timer_query(ext);
+				case 'EXT_disjoint_timer_query_webgl2':
+					return new EXT_disjoint_timer_query_webgl2(ext);
+				case 'EXT_texture_compression_bptc':
+					return new EXT_texture_compression_bptc(ext);
 				case 'EXT_sRGB':
 					return new EXT_sRGB(ext);
 				case 'EXT_shader_texture_lod':
@@ -612,6 +618,8 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 					return new KHR_parallel_shader_compile(ext);
 				case 'OES_element_index_uint':
 					return new OES_element_index_uint(ext);
+				case 'OES_fbo_render_mipmap':
+					return new OES_fbo_render_mipmap(ext);
 				case 'OES_standard_derivatives':
 					return new OES_standard_derivatives(ext);
 				case 'OES_texture_float':
@@ -638,6 +646,10 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 					return new WEBGL_compressed_texture_pvrtc(ext);
 				case 'WEBGL_compressed_texture_s3tc':
 					return new WEBGL_compressed_texture_s3tc(ext);
+				case 'WEBGL_compressed_texture_s3tc_srgb':
+					return new WEBGL_compressed_texture_s3tc_srgb(ext);
+				case 'WEBGL_multi_draw':
+					return new WEBGL_multi_draw(ext);
 				case 'WEBGL_lose_context':
 					return new WEBGL_lose_context(ext);
 				case 'WEBGL_depth_texture':

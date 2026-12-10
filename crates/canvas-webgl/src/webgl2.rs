@@ -1017,13 +1017,13 @@ pub fn canvas_native_webgl2_get_query_parameter(
         return WebGLResult::None;
     };
     state.make_current();
-    let mut params = [0u32];
-
-    unsafe { gl_bindings::GetQueryObjectuiv(query, pname, params.as_mut_ptr()) }
-
     match pname {
-        gl_bindings::QUERY_RESULT => WebGLResult::U32(params[0]),
-        gl_bindings::QUERY_RESULT_AVAILABLE => WebGLResult::Boolean(params[0] == 1),
+        gl_bindings::QUERY_RESULT => crate::prelude::timer::query_result(query),
+        gl_bindings::QUERY_RESULT_AVAILABLE => {
+            let mut value = 0u32;
+            unsafe { gl_bindings::GetQueryObjectuiv(query, pname, &mut value) }
+            WebGLResult::Boolean(value == 1)
+        }
         _ => WebGLResult::None,
     }
 }
@@ -1038,6 +1038,10 @@ pub fn canvas_native_webgl2_get_query(
         let mut params = [0i32];
         unsafe { gl_bindings::GetQueryiv(target, pname, params.as_mut_ptr()) }
         WebGLResult::I32(state.object_id(ObjectKind::Query, params[0] as u32) as i32)
+    } else if pname == crate::prelude::timer::QUERY_COUNTER_BITS_EXT {
+        let mut bits = 0i32;
+        unsafe { gl_bindings::GetQueryiv(target, pname, &mut bits) }
+        WebGLResult::I32(bits)
     } else {
         WebGLResult::None
     };

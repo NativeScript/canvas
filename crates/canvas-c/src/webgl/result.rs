@@ -12,4 +12,5 @@ pub enum WebGLResultType {
     F32,
     String,
     None,
+    F64,
 }

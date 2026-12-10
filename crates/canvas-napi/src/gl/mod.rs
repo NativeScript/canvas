@@ -402,6 +402,10 @@ pub(crate) fn get_parameter_inner<'env>(
       (ret).to_js(env)
     }
 
+    // GPU_DISJOINT_EXT, TIMESTAMP_EXT (EXT_disjoint_timer_query)
+    0x8FBB => canvas_c::canvas_native_webgl_result_get_bool(result).to_js(env),
+    0x8E28 => canvas_c::canvas_native_webgl_result_get_f64(result).to_js(env),
+
     _ => Null.to_js(env),
   };
 

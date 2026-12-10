@@ -138,6 +138,7 @@ void EXT_disjoint_timer_queryImpl::IsQueryExt(
                     ptr->GetQuery());
 
             args.GetReturnValue().Set(ret);
+            return;
         }
     }
     args.GetReturnValue().Set(false);
@@ -261,7 +262,7 @@ void EXT_disjoint_timer_queryImpl::GetQueryObjectExt(
     }
 
 
-    args.GetReturnValue().Set(canvas_native_webgl_result_get_i32(
+    args.GetReturnValue().Set(canvas_native_webgl_result_get_f64(
             ret));
 
     canvas_native_webgl_WebGLResult_destroy(ret);
@@ -295,7 +296,7 @@ void EXT_disjoint_timer_queryImpl::GetQueryParameterExt(
         return;
     }
 
-    args.GetReturnValue().Set(canvas_native_webgl_result_get_i32(
+    args.GetReturnValue().Set(canvas_native_webgl_result_get_f64(
             ret));
     canvas_native_webgl_WebGLResult_destroy(ret);
 }

@@ -844,6 +844,7 @@ pub fn canvas_native_webgl_delete_program(program: u32, state: &mut WebGLState) 
     let Some(program) = state.remove_object(ObjectKind::Program, program) else {
         return;
     };
+    state.forget_program_draw_id(program);
     state.make_current();
     unsafe { gl_bindings::DeleteProgram(program) }
 }
@@ -861,6 +862,7 @@ pub fn canvas_native_webgl_delete_shader(shader: u32, state: &mut WebGLState) {
     let Some(shader) = state.remove_object(ObjectKind::Shader, shader) else {
         return;
     };
+    state.set_shader_source(shader, None);
     state.make_current();
     unsafe { gl_bindings::DeleteShader(shader) }
 }
@@ -1087,11 +1089,11 @@ pub fn canvas_native_webgl_get_active_uniform(
         )
     }
 
-    WebGLActiveInfo::new(
+    uniform_info(WebGLActiveInfo::new(
         gl_written_string(&name_buffer, name_length),
         size,
         info_type,
-    )
+    ))
 }
 
 pub fn canvas_native_webgl_get_attached_shaders(program: u32, state: &mut WebGLState) -> Vec<u32> {
@@ -1867,10 +1869,35 @@ pub fn canvas_native_webgl_get_shader_precision_format(
     WebGLShaderPrecisionFormat::new(precision, range[0], range[1])
 }
 
+#[cfg(not(target_os = "windows"))]
+fn multi_draw_source(shader: u32, source: &str, state: &WebGLState) -> Option<String> {
+    if !state.multi_draw_shaders() || !source.contains("GL_ANGLE_multi_draw") {
+        return None;
+    }
+    let mut shader_type = 0;
+    unsafe { gl_bindings::GetShaderiv(shader, gl_bindings::SHADER_TYPE, &mut shader_type) };
+    crate::multi_draw::rewrite(source, shader_type as u32 == gl_bindings::VERTEX_SHADER)
+}
+
+#[cfg(target_os = "windows")]
+fn multi_draw_source(_: u32, _: &str, _: &WebGLState) -> Option<String> {
+    None
+}
+
+pub(crate) fn uniform_info(info: WebGLActiveInfo) -> WebGLActiveInfo {
+    if info.get_name() == crate::multi_draw::DRAW_ID {
+        return WebGLActiveInfo::new("gl_DrawID".to_string(), info.get_size(), info.get_type());
+    }
+    info
+}
+
 pub fn canvas_native_webgl_get_shader_source(shader: u32, state: &mut WebGLState) -> String {
     let Some(shader) = state.object(ObjectKind::Shader, shader) else {
         return String::new();
     };
+    if let Some(source) = state.shader_source(shader) {
+        return source;
+    }
     state.make_current();
     let mut length = 0i32;
     unsafe { gl_bindings::GetShaderiv(shader, gl_bindings::SHADER_SOURCE_LENGTH, &mut length) }
@@ -2091,7 +2118,7 @@ pub fn canvas_native_webgl_program_info(program: u32, state: &mut WebGLState) ->
                 }
             }
         }
-        info.uniforms.push(uniform);
+        info.uniforms.push(uniform_info(uniform));
     }
 
     unsafe {
@@ -2366,6 +2393,7 @@ pub fn canvas_native_webgl_link_program(program: u32, state: &mut WebGLState) {
     unsafe { gl_bindings::LinkProgram(program) }
     // Queried again when needed: querying it now would wait for the link to finish.
     state.forget_program_active_uniform_blocks(program);
+    state.forget_program_draw_id(program);
 }
 
 pub fn canvas_native_webgl_pixel_storei(pname: u32, param: i32, state: &mut WebGLState) {
@@ -2500,7 +2528,9 @@ pub fn canvas_native_webgl_shader_source(shader: u32, source: &str, state: &mut 
         return;
     };
     state.make_current();
-    let src = CString::new(source).unwrap();
+    let rewritten = multi_draw_source(shader, source, state);
+    state.set_shader_source(shader, rewritten.is_some().then(|| source.to_string()));
+    let src = CString::new(rewritten.as_deref().unwrap_or(source)).unwrap();
     unsafe { gl_bindings::ShaderSource(shader, 1, &src.as_ptr(), std::ptr::null()) }
 }
 

@@ -7,6 +7,8 @@ use napi::bindgen_prelude::{ClassInstance, Either, Int32Array, Null, ObjectFinal
 use napi::*;
 use napi_derive::napi;
 
+use crate::webidl::{Idl, Seq};
+
 /// An extension that only adds constants: class `$js`, with `ext_name` and one getter per
 /// constant.
 macro_rules! constant_extension {
@@ -210,7 +212,7 @@ impl ANGLE_instanced_arrays {
   }
 
   #[napi(js_name = "drawArraysInstancedANGLE")]
-  pub fn draw_arrays_instanced_angle(&self, mode: u32, first: i32, count: i32, primcount: i32) {
+  pub fn draw_arrays_instanced_angle(&self, Idl(mode): Idl<u32>, Idl(first): Idl<i32>, Idl(count): Idl<i32>, Idl(primcount): Idl<i32>) {
     canvas_c::canvas_native_webgl_angle_instanced_arrays_draw_arrays_instanced_angle(
       mode, first, count, primcount, self.0,
     )
@@ -222,11 +224,11 @@ impl ANGLE_instanced_arrays {
   )]
   pub fn draw_elements_instanced_angle(
     &self,
-    mode: u32,
-    count: i32,
-    type_: u32,
-    offset: i32,
-    primcount: i32,
+    Idl(mode): Idl<u32>,
+    Idl(count): Idl<i32>,
+    Idl(type_): Idl<u32>,
+    Idl(offset): Idl<i32>,
+    Idl(primcount): Idl<i32>,
   ) {
     canvas_c::canvas_native_webgl_angle_instanced_arrays_draw_elements_instanced_angle(
       mode, count, type_, offset, primcount, self.0,
@@ -234,7 +236,7 @@ impl ANGLE_instanced_arrays {
   }
 
   #[napi(js_name = "vertexAttribDivisorANGLE")]
-  pub fn vertex_attrib_divisor_angle(&self, index: u32, divisor: u32) {
+  pub fn vertex_attrib_divisor_angle(&self, Idl(index): Idl<u32>, Idl(divisor): Idl<u32>) {
     canvas_c::canvas_native_webgl_angle_instanced_arrays_vertex_attrib_divisor_angle(
       index, divisor, self.0,
     )
@@ -264,32 +266,32 @@ impl EXT_disjoint_timer_query {
   }
 
   #[napi]
-  pub fn delete_query_ext(&self, query: u32) {
+  pub fn delete_query_ext(&self, Idl(query): Idl<u32>) {
     canvas_c::canvas_native_webgl_ext_disjoint_timer_query_delete_query_ext(query, self.0)
   }
 
   #[napi]
-  pub fn is_query_ext(&self, query: u32) -> bool {
+  pub fn is_query_ext(&self, Idl(query): Idl<u32>) -> bool {
     canvas_c::canvas_native_webgl_ext_disjoint_timer_query_is_query_ext(query, self.0)
   }
 
   #[napi]
-  pub fn begin_query_ext(&self, target: u32, query: u32) {
+  pub fn begin_query_ext(&self, Idl(target): Idl<u32>, Idl(query): Idl<u32>) {
     canvas_c::canvas_native_webgl_ext_disjoint_timer_query_begin_query_ext(target, query, self.0)
   }
 
   #[napi]
-  pub fn end_query_ext(&self, target: u32) {
+  pub fn end_query_ext(&self, Idl(target): Idl<u32>) {
     canvas_c::canvas_native_webgl_ext_disjoint_timer_query_end_query_ext(target, self.0)
   }
 
   #[napi]
-  pub fn query_counter_ext(&self, query: u32, target: u32) {
+  pub fn query_counter_ext(&self, Idl(query): Idl<u32>, Idl(target): Idl<u32>) {
     canvas_c::canvas_native_webgl_ext_disjoint_timer_query_query_counter_ext(query, target, self.0)
   }
 
   #[napi]
-  pub fn get_query_ext(&self, target: u32, pname: u32) -> i32 {
+  pub fn get_query_ext(&self, Idl(target): Idl<u32>, Idl(pname): Idl<u32>) -> i32 {
     canvas_c::canvas_native_webgl_ext_disjoint_timer_query_get_query_ext(target, pname, self.0)
   }
 
@@ -297,8 +299,8 @@ impl EXT_disjoint_timer_query {
   pub fn get_query_object_ext<'env>(
     &self,
     env: &'env Env,
-    target: u32,
-    pname: u32,
+    Idl(target): Idl<u32>,
+    Idl(pname): Idl<u32>,
   ) -> Result<Unknown<'env>> {
     let obj = canvas_c::canvas_native_webgl_ext_disjoint_timer_query_get_query_object_ext(
       target, pname, self.0,
@@ -323,10 +325,10 @@ impl EXT_disjoint_timer_query {
   pub fn get_query_parameter_ext<'env>(
     &self,
     env: &'env Env,
-    query: u32,
-    pname: u32,
+    Idl(query): Idl<u32>,
+    Idl(pname): Idl<u32>,
   ) -> Result<Unknown<'env>> {
-    self.get_query_object_ext(env, query, pname)
+    self.get_query_object_ext(env, Idl(query), Idl(pname))
   }
 
   #[napi(js_name = "QUERY_COUNTER_BITS_EXT", getter)]
@@ -387,7 +389,7 @@ impl EXT_disjoint_timer_query_webgl2 {
   }
 
   #[napi(js_name = "queryCounterEXT")]
-  pub fn query_counter_ext(&self, query: ClassInstance<crate::gl2::webgl_query::WebGLQuery>, target: u32) {
+  pub fn query_counter_ext(&self, query: ClassInstance<crate::gl2::webgl_query::WebGLQuery>, Idl(target): Idl<u32>) {
     canvas_c::canvas_native_webgl_ext_disjoint_timer_query_webgl2_query_counter_ext(
       query.0, target, self.0,
     )
@@ -443,12 +445,12 @@ impl WEBGL_multi_draw {
   #[napi(js_name = "multiDrawArraysWEBGL")]
   pub fn multi_draw_arrays_webgl(
     &self,
-    mode: u32,
+    Idl(mode): Idl<u32>,
     firsts: DrawList,
-    firsts_offset: i32,
+    Idl(firsts_offset): Idl<i32>,
     counts: DrawList,
-    counts_offset: i32,
-    drawcount: i32,
+    Idl(counts_offset): Idl<i32>,
+    Idl(drawcount): Idl<i32>,
   ) {
     let (firsts, firsts_len) = draw_list(&firsts);
     let (counts, counts_len) = draw_list(&counts);
@@ -461,13 +463,13 @@ impl WEBGL_multi_draw {
   #[napi(js_name = "multiDrawElementsWEBGL")]
   pub fn multi_draw_elements_webgl(
     &self,
-    mode: u32,
+    Idl(mode): Idl<u32>,
     counts: DrawList,
-    counts_offset: i32,
-    type_: u32,
+    Idl(counts_offset): Idl<i32>,
+    Idl(type_): Idl<u32>,
     offsets: DrawList,
-    offsets_offset: i32,
-    drawcount: i32,
+    Idl(offsets_offset): Idl<i32>,
+    Idl(drawcount): Idl<i32>,
   ) {
     let (counts, counts_len) = draw_list(&counts);
     let (offsets, offsets_len) = draw_list(&offsets);
@@ -480,14 +482,14 @@ impl WEBGL_multi_draw {
   #[napi(js_name = "multiDrawArraysInstancedWEBGL")]
   pub fn multi_draw_arrays_instanced_webgl(
     &self,
-    mode: u32,
+    Idl(mode): Idl<u32>,
     firsts: DrawList,
-    firsts_offset: i32,
+    Idl(firsts_offset): Idl<i32>,
     counts: DrawList,
-    counts_offset: i32,
+    Idl(counts_offset): Idl<i32>,
     instance_counts: DrawList,
-    instance_counts_offset: i32,
-    drawcount: i32,
+    Idl(instance_counts_offset): Idl<i32>,
+    Idl(drawcount): Idl<i32>,
   ) {
     let (firsts, firsts_len) = draw_list(&firsts);
     let (counts, counts_len) = draw_list(&counts);
@@ -501,15 +503,15 @@ impl WEBGL_multi_draw {
   #[napi(js_name = "multiDrawElementsInstancedWEBGL")]
   pub fn multi_draw_elements_instanced_webgl(
     &self,
-    mode: u32,
+    Idl(mode): Idl<u32>,
     counts: DrawList,
-    counts_offset: i32,
-    type_: u32,
+    Idl(counts_offset): Idl<i32>,
+    Idl(type_): Idl<u32>,
     offsets: DrawList,
-    offsets_offset: i32,
+    Idl(offsets_offset): Idl<i32>,
     instance_counts: DrawList,
-    instance_counts_offset: i32,
-    drawcount: i32,
+    Idl(instance_counts_offset): Idl<i32>,
+    Idl(drawcount): Idl<i32>,
   ) {
     let (counts, counts_len) = draw_list(&counts);
     let (offsets, offsets_len) = draw_list(&offsets);
@@ -549,7 +551,7 @@ impl OES_vertex_array_object {
   }
 
   #[napi(js_name = "deleteVertexArrayOES")]
-  pub fn delete_vertex_array_oes(&self, array_object: u32) {
+  pub fn delete_vertex_array_oes(&self, Idl(array_object): Idl<u32>) {
     canvas_c::canvas_native_webgl_oes_vertex_array_object_delete_vertex_array_oes(
       array_object,
       self.0,
@@ -557,7 +559,7 @@ impl OES_vertex_array_object {
   }
 
   #[napi(js_name = "isVertexArrayOES")]
-  pub fn is_vertex_array_oes(&self, array_object: u32) -> bool {
+  pub fn is_vertex_array_oes(&self, Idl(array_object): Idl<u32>) -> bool {
     canvas_c::canvas_native_webgl_oes_vertex_array_object_is_vertex_array_oes(array_object, self.0)
   }
 
@@ -656,7 +658,7 @@ impl WEBGL_draw_buffers {
   }
 
   #[napi(js_name = "drawBuffersWEBGL")]
-  pub fn draw_buffers_webgl(&self, buffers: Either<Vec<u32>, Uint32Array>) {
+  pub fn draw_buffers_webgl(&self, buffers: Either<Seq<u32>, Uint32Array>) {
     let buffers: &[u32] = match &buffers {
       Either::A(buffers) => buffers,
       Either::B(buffers) => buffers,

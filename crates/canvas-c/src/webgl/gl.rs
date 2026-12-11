@@ -4007,8 +4007,13 @@ pub extern "C" fn canvas_native_webgl_get_extension(
     let name = unsafe { CStr::from_ptr(name) };
     let name = name.to_string_lossy();
     let state = unsafe { &*state };
-    let extension = state
-        .sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_extension(name.as_ref(), state));
+    let extension = state.sync(|state| {
+        let extension = canvas_webgl::webgl::canvas_native_webgl_get_extension(&name, state);
+        if extension.is_some() && name == "WEBGL_multi_draw" {
+            state.enable_multi_draw_shaders();
+        }
+        extension
+    });
     Box::into_raw(Box::new(WebGLExtension::new(extension, state)))
 }
 

@@ -54,7 +54,7 @@ macro_rules! impl_webgl_context {
       }
 
       #[napi]
-      pub fn active_texture(&self, texture: u32) {
+      pub fn active_texture(&self, Idl(texture): Idl<u32>) {
         canvas_c::canvas_native_webgl_active_texture(texture, self.state);
       }
 
@@ -71,7 +71,7 @@ macro_rules! impl_webgl_context {
       pub fn bind_attrib_location(
         &self,
         program: ClassInstance<WebGLProgram>,
-        index: u32,
+        Idl(index): Idl<u32>,
         name: JsString,
       ) -> Result<()> {
         let name = name.into_utf8()?;
@@ -89,27 +89,27 @@ macro_rules! impl_webgl_context {
       }
 
       #[napi]
-      pub fn bind_buffer(&self, target: u32, buffer: crate::gl::GLObject<WebGLBuffer>) {
+      pub fn bind_buffer(&self, Idl(target): Idl<u32>, buffer: crate::gl::GLObject<WebGLBuffer>) {
         canvas_c::canvas_native_webgl_bind_buffer(target, buffer.name(|b| b.0), self.state);
       }
 
       #[napi]
-      pub fn bind_framebuffer(&self, target: u32, framebuffer: crate::gl::GLObject<web_g_l_framebuffer>) {
+      pub fn bind_framebuffer(&self, Idl(target): Idl<u32>, framebuffer: crate::gl::GLObject<web_g_l_framebuffer>) {
        canvas_c::canvas_native_webgl_bind_frame_buffer(target, framebuffer.name(|f| f.buffer), self.state);
       }
 
       #[napi]
-      pub fn bind_renderbuffer(&self, target: u32, renderbuffer: crate::gl::GLObject<WebGLRenderbuffer>) {
+      pub fn bind_renderbuffer(&self, Idl(target): Idl<u32>, renderbuffer: crate::gl::GLObject<WebGLRenderbuffer>) {
         canvas_c::canvas_native_webgl_bind_render_buffer(target, renderbuffer.name(|r| r.0), self.state);
       }
 
       #[napi]
-      pub fn bind_texture(&self, target: u32, texture: crate::gl::GLObject<WebGLTexture>) {
+      pub fn bind_texture(&self, Idl(target): Idl<u32>, texture: crate::gl::GLObject<WebGLTexture>) {
         canvas_c::canvas_native_webgl_bind_texture(target, texture.name(|t| t.0), self.state);
       }
 
       #[napi]
-      pub fn blend_color(&self, red: f64, green: f64, blue: f64, alpha: f64) {
+      pub fn blend_color(&self, Idl(red): Idl<f64>, Idl(green): Idl<f64>, Idl(blue): Idl<f64>, Idl(alpha): Idl<f64>) {
         canvas_c::canvas_native_webgl_blend_color(
           red as f32,
           green as f32,
@@ -120,12 +120,12 @@ macro_rules! impl_webgl_context {
       }
 
       #[napi]
-      pub fn blend_equation_separate(&self, mode_r_g_b: u32, mode_alpha: u32) {
+      pub fn blend_equation_separate(&self, Idl(mode_r_g_b): Idl<u32>, Idl(mode_alpha): Idl<u32>) {
         canvas_c::canvas_native_webgl_blend_equation_separate(mode_r_g_b, mode_alpha, self.state)
       }
 
       #[napi]
-      pub fn blend_equation(&self, mode: u32) {
+      pub fn blend_equation(&self, Idl(mode): Idl<u32>) {
         canvas_c::canvas_native_webgl_blend_equation(mode, self.state)
       }
 
@@ -156,7 +156,7 @@ macro_rules! impl_webgl_context {
        #[napi]
   pub fn buffer_data(
     &self,
-    target: u32,
+    Idl(target): Idl<u32>,
     size_or_src_data: Option<Either<i64, crate::module::JsBytes>>,
     usage: Option<u32>,
   ) {
@@ -182,7 +182,7 @@ macro_rules! impl_webgl_context {
 
 
       #[napi]
-      pub fn buffer_sub_data(&self, target: u32, offset: i64, src_data: crate::module::JsBytes) {
+      pub fn buffer_sub_data(&self, Idl(target): Idl<u32>, Idl(offset): Idl<i64>, src_data: crate::module::JsBytes) {
         let src_data = src_data.as_slice();
         canvas_c::canvas_native_webgl_buffer_sub_data(
           target,
@@ -195,37 +195,37 @@ macro_rules! impl_webgl_context {
 
 
        #[napi]
-    pub fn check_framebuffer_status(&self, target: u32) -> u32 {
+    pub fn check_framebuffer_status(&self, Idl(target): Idl<u32>) -> u32 {
         canvas_c::canvas_native_webgl_check_frame_buffer_status(target, self.state)
     }
 
     #[napi]
     pub fn clear_color(&self,
-                       red: f64,
-                       green: f64,
-                       blue: f64,
-                       alpha: f64) {
+                       Idl(red): Idl<f64>,
+                       Idl(green): Idl<f64>,
+                       Idl(blue): Idl<f64>,
+                       Idl(alpha): Idl<f64>) {
         canvas_c::canvas_native_webgl_clear_color(red as f32, green as f32, blue as f32, alpha as f32, self.state);
     }
 
     #[napi]
-    pub fn clear_depth(&self, depth: f64) {
+    pub fn clear_depth(&self, Idl(depth): Idl<f64>) {
         canvas_c::canvas_native_webgl_clear_depth(depth as f32, self.state);
     }
 
     #[napi]
-    pub fn clear_stencil(&self, stencil: i32) {
+    pub fn clear_stencil(&self, Idl(stencil): Idl<i32>) {
         canvas_c::canvas_native_webgl_clear_stencil(stencil, self.state);
     }
 
     #[napi]
-    pub fn clear(&mut self, mask: u32) {
+    pub fn clear(&mut self, Idl(mask): Idl<u32>) {
         canvas_c::canvas_native_webgl_clear(mask, self.state);
               self.update_invalidate_state();
     }
 
     #[napi]
-    pub fn color_mask(&self, red: bool, green: bool, blue: bool, alpha: bool) {
+    pub fn color_mask(&self, Idl(red): Idl<bool>, Idl(green): Idl<bool>, Idl(blue): Idl<bool>, Idl(alpha): Idl<bool>) {
         canvas_c::canvas_native_webgl_color_mask(red, green, blue, alpha, self.state);
     }
 
@@ -241,7 +241,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn compressed_tex_image_2_d(&self, target: u32, level: i32, internalformat: u32, width: i64, height: i64, border: i32, pixels: crate::module::JsBytes) {
+    pub fn compressed_tex_image_2_d(&self, Idl(target): Idl<u32>, Idl(level): Idl<i32>, Idl(internalformat): Idl<u32>, Idl(width): Idl<i64>, Idl(height): Idl<i64>, Idl(border): Idl<i32>, pixels: crate::module::JsBytes) {
         let pixels = pixels.as_slice();
         canvas_c::canvas_native_webgl_compressed_tex_image2d(
             target, level, internalformat, width as i32, height as i32, border, pixels.as_ptr(), pixels.len(), self.state,
@@ -249,7 +249,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn compressed_tex_sub_image_2_d(&self, target: u32, level: i32, xoffset: i64, yoffset: i64, width: f64, height: f64, format: u32, pixels: crate::module::JsBytes) {
+    pub fn compressed_tex_sub_image_2_d(&self, Idl(target): Idl<u32>, Idl(level): Idl<i32>, Idl(xoffset): Idl<i64>, Idl(yoffset): Idl<i64>, Idl(width): Idl<f64>, Idl(height): Idl<f64>, Idl(format): Idl<u32>, pixels: crate::module::JsBytes) {
         let pixels = pixels.as_slice();
         canvas_c::canvas_native_webgl_compressed_tex_sub_image2d(
             target, level, xoffset as i32, yoffset as i32, width as i32, height as i32, format, pixels.as_ptr(), pixels.len(), self.state,
@@ -257,14 +257,14 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn copy_tex_image_2_d(&self, target: u32, level: i32, internalformat: u32, x: i64, y: i64, width: i64, height: i64, border: i32) {
+    pub fn copy_tex_image_2_d(&self, Idl(target): Idl<u32>, Idl(level): Idl<i32>, Idl(internalformat): Idl<u32>, Idl(x): Idl<i64>, Idl(y): Idl<i64>, Idl(width): Idl<i64>, Idl(height): Idl<i64>, Idl(border): Idl<i32>) {
         canvas_c::canvas_native_webgl_copy_tex_image2d(
             target, level, internalformat, x as i32, y as i32, width as i32, height as i32, border, self.state,
         )
     }
 
     #[napi]
-    pub fn copy_tex_sub_image_2_d(&self, target: u32, level: i32, xoffset: i64, yoffset: i64, x: i64, y: i64, width: i64, height: i64) {
+    pub fn copy_tex_sub_image_2_d(&self, Idl(target): Idl<u32>, Idl(level): Idl<i32>, Idl(xoffset): Idl<i64>, Idl(yoffset): Idl<i64>, Idl(x): Idl<i64>, Idl(y): Idl<i64>, Idl(width): Idl<i64>, Idl(height): Idl<i64>) {
         canvas_c::canvas_native_webgl_copy_tex_sub_image2d(
             target, level, xoffset as i32, yoffset as i32, x as i32, y as i32, width as i32, height as i32, self.state,
         )
@@ -299,7 +299,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(ts_args_type = "type: number")]
-    pub fn create_shader(&self, type_: u32) -> WebGLShader {
+    pub fn create_shader(&self, Idl(type_): Idl<u32>) -> WebGLShader {
         WebGLShader(
             canvas_c::canvas_native_webgl_create_shader(type_, self.state),
         )
@@ -313,7 +313,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn cull_face(&self, mode: u32) {
+    pub fn cull_face(&self, Idl(mode): Idl<u32>) {
         canvas_c::canvas_native_webgl_cull_face(mode, self.state)
     }
 
@@ -349,17 +349,17 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn depth_func(&self, func: u32) {
+    pub fn depth_func(&self, Idl(func): Idl<u32>) {
         canvas_c::canvas_native_webgl_depth_func(func, self.state);
     }
 
     #[napi]
-    pub fn depth_mask(&self, flag: bool) {
+    pub fn depth_mask(&self, Idl(flag): Idl<bool>) {
         canvas_c::canvas_native_webgl_depth_mask(flag, self.state);
     }
 
     #[napi]
-    pub fn depth_range(&self, z_near: f64, z_far: f64) {
+    pub fn depth_range(&self, Idl(z_near): Idl<f64>, Idl(z_far): Idl<f64>) {
         canvas_c::canvas_native_webgl_depth_range(z_near as f32, z_far as f32, self.state)
     }
 
@@ -369,34 +369,34 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn disable_vertex_attrib_array(&self, index: u32) {
+    pub fn disable_vertex_attrib_array(&self, Idl(index): Idl<u32>) {
         canvas_c::canvas_native_webgl_disable_vertex_attrib_array(index, self.state);
     }
 
     #[napi]
-    pub fn disable(&self, cap: u32) {
+    pub fn disable(&self, Idl(cap): Idl<u32>) {
         canvas_c::canvas_native_webgl_disable(cap, self.state);
     }
 
     #[napi]
-    pub fn draw_arrays(&mut self, mode: u32, first: i32, count: i32) {
+    pub fn draw_arrays(&mut self, Idl(mode): Idl<u32>, Idl(first): Idl<i32>, Idl(count): Idl<i32>) {
         canvas_c::canvas_native_webgl_draw_arrays(mode, first, count, self.state);
                self.update_invalidate_state();
     }
 
     #[napi(ts_args_type = "mode: number, count: number, type: number, offset: number")]
-    pub fn draw_elements(&mut self, mode: u32, count: i32, type_: u32, offset: i64) {
+    pub fn draw_elements(&mut self, Idl(mode): Idl<u32>, Idl(count): Idl<i32>, Idl(type_): Idl<u32>, Idl(offset): Idl<i64>) {
         canvas_c::canvas_native_webgl_draw_elements(mode, count, type_, offset as isize, self.state);
                  self.update_invalidate_state();
     }
 
     #[napi]
-    pub fn enable_vertex_attrib_array(&self, index: u32) {
+    pub fn enable_vertex_attrib_array(&self, Idl(index): Idl<u32>) {
         canvas_c::canvas_native_webgl_enable_vertex_attrib_array(index, self.state);
     }
 
     #[napi]
-    pub fn enable(&self, cap: u32) {
+    pub fn enable(&self, Idl(cap): Idl<u32>) {
         canvas_c::canvas_native_webgl_enable(cap, self.state);
     }
 
@@ -411,30 +411,30 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn framebuffer_renderbuffer(&self, target: u32, attachment: u32, renderbuffertarget: u32, renderbuffer: ClassInstance<WebGLRenderbuffer>) {
+    pub fn framebuffer_renderbuffer(&self, Idl(target): Idl<u32>, Idl(attachment): Idl<u32>, Idl(renderbuffertarget): Idl<u32>, renderbuffer: ClassInstance<WebGLRenderbuffer>) {
         canvas_c::canvas_native_webgl_framebuffer_renderbuffer(target, attachment, renderbuffertarget, renderbuffer.0, self.state)
     }
 
     #[napi]
-    pub fn framebuffer_texture_2_d(&self, target: u32, attachment: u32, textarget: u32, texture: ClassInstance<WebGLTexture>, level: i32) {
+    pub fn framebuffer_texture_2_d(&self, Idl(target): Idl<u32>, Idl(attachment): Idl<u32>, Idl(textarget): Idl<u32>, texture: ClassInstance<WebGLTexture>, Idl(level): Idl<i32>) {
         canvas_c::canvas_native_webgl_framebuffer_texture2d(
             target, attachment, textarget, texture.0, level, self.state,
         )
     }
 
     #[napi]
-    pub fn front_face(&self, mode: u32) {
+    pub fn front_face(&self, Idl(mode): Idl<u32>) {
         canvas_c::canvas_native_webgl_front_face(mode, self.state)
     }
 
     #[napi]
-    pub fn generate_mipmap(&self, target: u32) {
+    pub fn generate_mipmap(&self, Idl(target): Idl<u32>) {
         canvas_c::canvas_native_webgl_generate_mipmap(target, self.state);
     }
 
 
     #[napi]
-    pub fn get_active_attrib(&self, program: ClassInstance<WebGLProgram>, index: u32) -> web_g_l_active_info {
+    pub fn get_active_attrib(&self, program: ClassInstance<WebGLProgram>, Idl(index): Idl<u32>) -> web_g_l_active_info {
         web_g_l_active_info(
             canvas_c::canvas_native_webgl_get_active_attrib(
                 program.0, index, self.state,
@@ -443,7 +443,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn get_active_uniform(&self, program: ClassInstance<WebGLProgram>, index: u32) -> web_g_l_active_info {
+    pub fn get_active_uniform(&self, program: ClassInstance<WebGLProgram>, Idl(index): Idl<u32>) -> web_g_l_active_info {
         web_g_l_active_info(
             canvas_c::canvas_native_webgl_get_active_uniform(
                 program.0, index, self.state,
@@ -470,7 +470,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn get_buffer_parameter(&self, target: u32, pname: u32) -> i32 {
+    pub fn get_buffer_parameter(&self, Idl(target): Idl<u32>, Idl(pname): Idl<u32>) -> i32 {
         canvas_c::canvas_native_webgl_get_buffer_parameter(target, pname, self.state)
     }
 
@@ -668,7 +668,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn get_framebuffer_attachment_parameter<'env>(&self, env: &'env Env, target: u32, attachment: u32, pname: u32) -> Result<Unknown<'env>> {
+    pub fn get_framebuffer_attachment_parameter<'env>(&self, env: &'env Env, Idl(target): Idl<u32>, Idl(attachment): Idl<u32>, Idl(pname): Idl<u32>) -> Result<Unknown<'env>> {
         let mut state = unsafe { &mut *self.state };
         let ret = state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_framebuffer_attachment_parameter(
             target,
@@ -697,7 +697,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn get_program_parameter<'env>(&self, env: &'env Env, program: ClassInstance<WebGLProgram>, pname: u32) -> Result<Unknown<'env>> {
+    pub fn get_program_parameter<'env>(&self, env: &'env Env, program: ClassInstance<WebGLProgram>, Idl(pname): Idl<u32>) -> Result<Unknown<'env>> {
         let result = canvas_c::canvas_native_webgl_get_program_parameter(program.0, pname, self.state);
         if canvas_c::canvas_native_webgl_result_get_is_none(result) {
             // todo
@@ -725,7 +725,7 @@ macro_rules! impl_webgl_context {
 
 
     #[napi]
-    pub fn get_renderbuffer_parameter(&self, target: u32, pname: u32) -> i32 {
+    pub fn get_renderbuffer_parameter(&self, Idl(target): Idl<u32>, Idl(pname): Idl<u32>) -> i32 {
         canvas_c::canvas_native_webgl_get_renderbuffer_parameter(target, pname, self.state)
     }
 
@@ -736,7 +736,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn get_shader_parameter<'env>(&self, env: &'env Env, shader: ClassInstance<WebGLShader>, pname: u32) -> Result<Unknown<'env>> {
+    pub fn get_shader_parameter<'env>(&self, env: &'env Env, shader: ClassInstance<WebGLShader>, Idl(pname): Idl<u32>) -> Result<Unknown<'env>> {
         let result = canvas_c::canvas_native_webgl_get_shader_parameter(shader.0, pname, self.state);
         match pname {
             gl_bindings::DELETE_STATUS | gl_bindings::COMPILE_STATUS | canvas_webgl::webgl::COMPLETION_STATUS_KHR => {
@@ -753,7 +753,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn get_shader_precision_format(&self, shader_type: u32, precision_type: u32) -> web_g_l_shader_precision_format {
+    pub fn get_shader_precision_format(&self, Idl(shader_type): Idl<u32>, Idl(precision_type): Idl<u32>) -> web_g_l_shader_precision_format {
         let precision = canvas_c::canvas_native_webgl_get_shader_precision_format(shader_type, precision_type, self.state);
         web_g_l_shader_precision_format(precision)
     }
@@ -771,7 +771,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn get_tex_parameter(&self, target: u32, pname: u32) -> i32 {
+    pub fn get_tex_parameter(&self, Idl(target): Idl<u32>, Idl(pname): Idl<u32>) -> i32 {
         canvas_c::canvas_native_webgl_get_tex_parameter(target, pname, self.state)
     }
 
@@ -884,12 +884,12 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn get_vertex_attrib_offset(&self, index: u32, pname: u32) -> i64 {
+    pub fn get_vertex_attrib_offset(&self, Idl(index): Idl<u32>, Idl(pname): Idl<u32>) -> i64 {
         canvas_c::canvas_native_webgl_get_vertex_attrib_offset(index, pname, self.state) as i64
     }
 
     #[napi]
-    pub fn get_vertex_attrib<'env>(&self, env: &'env Env, index: u32, pname: u32) -> Result<Unknown<'env>> {
+    pub fn get_vertex_attrib<'env>(&self, env: &'env Env, Idl(index): Idl<u32>, Idl(pname): Idl<u32>) -> Result<Unknown<'env>> {
         let result = canvas_c::canvas_native_webgl_get_vertex_attrib(index, pname, self.state);
 
         match pname {
@@ -916,7 +916,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn hint(&self, target: u32, mode: u32) {
+    pub fn hint(&self, Idl(target): Idl<u32>, Idl(mode): Idl<u32>) {
         canvas_c::canvas_native_webgl_hint(target, mode, self.state);
     }
 
@@ -932,7 +932,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn is_enabled(&self, cap: u32) -> bool {
+    pub fn is_enabled(&self, Idl(cap): Idl<u32>) -> bool {
         canvas_c::canvas_native_webgl_is_enabled(cap, self.state)
     }
 
@@ -962,7 +962,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn line_width(&self, width: f64) {
+    pub fn line_width(&self, Idl(width): Idl<f64>) {
         canvas_c::canvas_native_webgl_line_width(width as f32, self.state);
     }
 
@@ -972,7 +972,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn pixel_storei(&self, pname: u32, param: Either<bool, i32>) {
+    pub fn pixel_storei(&self, Idl(pname): Idl<u32>, param: Either<bool, i32>) {
         match param {
             Either::A(param) => {
                 let param = if param { 1 } else { 0 };
@@ -998,14 +998,14 @@ macro_rules! impl_webgl_context {
 
 
     #[napi]
-    pub fn polygon_offset(&self, factor: f64, units: f64) {
+    pub fn polygon_offset(&self, Idl(factor): Idl<f64>, Idl(units): Idl<f64>) {
         canvas_c::canvas_native_webgl_polygon_offset(factor as f32, units as f32, self.state)
     }
 
     #[napi(
         ts_args_type = "x: number, y: number, width: number, height: number, format: number, type: number, pixels: ArrayBuffer | ArrayBufferView"
     )]
-    pub fn read_pixels(&self, x: i32, y: i32, width: i32, height: i32, format: u32, type_: u32, mut pixels: Buffer) {
+    pub fn read_pixels(&self, Idl(x): Idl<i32>, Idl(y): Idl<i32>, Idl(width): Idl<i32>, Idl(height): Idl<i32>, Idl(format): Idl<u32>, Idl(type_): Idl<u32>, mut pixels: Buffer) {
         // todo
         canvas_c::canvas_native_webgl_read_pixels_u8(
             x, y, width, height, format, type_, pixels.as_mut_ptr(), pixels.len(), self.state,
@@ -1013,7 +1013,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn renderbuffer_storage(&self, target: u32, internal_format: u32, width: i32, height: i32) {
+    pub fn renderbuffer_storage(&self, Idl(target): Idl<u32>, Idl(internal_format): Idl<u32>, Idl(width): Idl<i32>, Idl(height): Idl<i32>) {
         let mut internal_format = internal_format;
         if (internal_format == gl_bindings::DEPTH_STENCIL) {
             // DEPTH24_STENCIL8 = 35056
@@ -1024,12 +1024,12 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn sample_coverage(&self, value: f64, invert: bool) {
+    pub fn sample_coverage(&self, Idl(value): Idl<f64>, Idl(invert): Idl<bool>) {
         canvas_c::canvas_native_webgl_sample_coverage(value as f32, invert, self.state);
     }
 
     #[napi]
-    pub fn scissor(&self, x: i32, y: i32, width: i32, height: i32) {
+    pub fn scissor(&self, Idl(x): Idl<i32>, Idl(y): Idl<i32>, Idl(width): Idl<i32>, Idl(height): Idl<i32>) {
         canvas_c::canvas_native_webgl_scissor(x, y, width, height, self.state)
     }
 
@@ -1058,32 +1058,32 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(ts_args_type = "face:number, func: number, ref: number, mask: number")]
-    pub fn stencil_func_separate(&self, face: u32, func: u32, ref_: i32, mask: u32) {
+    pub fn stencil_func_separate(&self, Idl(face): Idl<u32>, Idl(func): Idl<u32>, Idl(ref_): Idl<i32>, Idl(mask): Idl<u32>) {
         canvas_c::canvas_native_webgl_stencil_func_separate(face, func, ref_, mask, self.state)
     }
 
     #[napi(ts_args_type = "func: number, ref: number, mask: number")]
-    pub fn stencil_func(&self, func: u32, ref_: i32, mask: u32) {
+    pub fn stencil_func(&self, Idl(func): Idl<u32>, Idl(ref_): Idl<i32>, Idl(mask): Idl<u32>) {
         canvas_c::canvas_native_webgl_stencil_func(func, ref_, mask, self.state)
     }
 
     #[napi]
-    pub fn stencil_mask_separate(&self, face: u32, mask: u32) {
+    pub fn stencil_mask_separate(&self, Idl(face): Idl<u32>, Idl(mask): Idl<u32>) {
         canvas_c::canvas_native_webgl_stencil_mask_separate(face, mask, self.state);
     }
 
     #[napi]
-    pub fn stencil_mask(&self, mask: u32) {
+    pub fn stencil_mask(&self, Idl(mask): Idl<u32>) {
         canvas_c::canvas_native_webgl_stencil_mask(mask, self.state);
     }
 
     #[napi]
-    pub fn stencil_op_separate(&self, face: u32, fail: u32, zfail: u32, zpass: u32) {
+    pub fn stencil_op_separate(&self, Idl(face): Idl<u32>, Idl(fail): Idl<u32>, Idl(zfail): Idl<u32>, Idl(zpass): Idl<u32>) {
         canvas_c::canvas_native_webgl_stencil_op_separate(face, fail, zfail, zpass, self.state);
     }
 
     #[napi]
-    pub fn stencil_op(&self, fail: u32, zfail: u32, zpass: u32) {
+    pub fn stencil_op(&self, Idl(fail): Idl<u32>, Idl(zfail): Idl<u32>, Idl(zpass): Idl<u32>) {
         canvas_c::canvas_native_webgl_stencil_op(fail, zfail, zpass, self.state);
     }
 
@@ -1093,11 +1093,11 @@ macro_rules! impl_webgl_context {
     #[napi]
     pub fn tex_image_2_d(
         &self,
-        target: i32,
-        level: i32,
-        internalformat: i32,
-        width_or_format: i32,
-        height_or_type: i32,
+        Idl(target): Idl<i32>,
+        Idl(level): Idl<i32>,
+        Idl(internalformat): Idl<i32>,
+        Idl(width_or_format): Idl<i32>,
+        Idl(height_or_type): Idl<i32>,
         border_or_pixels: Either9<
             i32,
             &crate::image_bitmap::ImageBitmap,
@@ -1198,15 +1198,15 @@ macro_rules! impl_webgl_context {
     #[napi(js_name = "__texImageVideoFrame")]
     pub fn tex_image_video_frame(
         &self,
-        frame: f64,
-        target: u32,
-        level: i32,
-        internalformat: i32,
-        three_d: bool,
-        sub: bool,
-        xoffset: i32,
-        yoffset: i32,
-        zoffset: i32,
+        Idl(frame): Idl<f64>,
+        Idl(target): Idl<u32>,
+        Idl(level): Idl<i32>,
+        Idl(internalformat): Idl<i32>,
+        Idl(three_d): Idl<bool>,
+        Idl(sub): Idl<bool>,
+        Idl(xoffset): Idl<i32>,
+        Idl(yoffset): Idl<i32>,
+        Idl(zoffset): Idl<i32>,
     ) -> bool {
         #[cfg(target_os = "linux")]
         return unsafe {
@@ -1223,24 +1223,24 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn tex_parameterf(&self, target: u32, pname: u32, param: f64) {
+    pub fn tex_parameterf(&self, Idl(target): Idl<u32>, Idl(pname): Idl<u32>, Idl(param): Idl<f64>) {
         canvas_c::canvas_native_webgl_tex_parameterf(target, pname, param as f32, self.state);
     }
 
     #[napi]
-    pub fn tex_parameteri(&self, target: u32, pname: u32, param: i32) {
+    pub fn tex_parameteri(&self, Idl(target): Idl<u32>, Idl(pname): Idl<u32>, Idl(param): Idl<i32>) {
         canvas_c::canvas_native_webgl_tex_parameteri(target, pname, param, self.state);
     }
 
     #[napi]
     pub fn tex_sub_image_2_d(
     &self,
-    target: u32,
-    level: i32,
-    xoffset: i32,
-    yoffset: i32,
-    format_or_width: i32,
-    type_or_height: i32,
+    Idl(target): Idl<u32>,
+    Idl(level): Idl<i32>,
+    Idl(xoffset): Idl<i32>,
+    Idl(yoffset): Idl<i32>,
+    Idl(format_or_width): Idl<i32>,
+    Idl(type_or_height): Idl<i32>,
     pixels_or_format: Either9<
       u32,
       &crate::image_bitmap::ImageBitmap,
@@ -1435,13 +1435,13 @@ macro_rules! impl_webgl_context {
 
 
     #[napi(js_name = "uniform1f")]
-    pub fn uniform1f(&self, location: ClassInstance<WebGLUniformLocation>, v0: f64) {
+    pub fn uniform1f(&self, location: ClassInstance<WebGLUniformLocation>, Idl(v0): Idl<f64>) {
         canvas_c::canvas_native_webgl_uniform1f(location.0, v0 as f32, self.state);
     }
 
 
     #[napi(js_name = "uniform1iv")]
-    pub fn uniform1iv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Vec<i32>, Int32Array>) {
+    pub fn uniform1iv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<i32>, Int32Array>) {
         match value {
             Either::A(array) => {
                 canvas_c::canvas_native_webgl_uniform1iv(location.0, array.as_ptr(), array.len(), self.state);
@@ -1453,7 +1453,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform1fv")]
-    pub fn uniform1fv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Vec<f64>, Float32Array>) {
+    pub fn uniform1fv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<f64>, Float32Array>) {
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1475,12 +1475,12 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform2f")]
-    pub fn uniform2f(&self, location: ClassInstance<WebGLUniformLocation>, v0: f64, v1: f64) {
+    pub fn uniform2f(&self, location: ClassInstance<WebGLUniformLocation>, Idl(v0): Idl<f64>, Idl(v1): Idl<f64>) {
         canvas_c::canvas_native_webgl_uniform2f(location.0, v0 as f32, v1 as f32, self.state);
     }
 
     #[napi(js_name = "uniform2iv")]
-    pub fn uniform2iv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Vec<i32>, Int32Array>) {
+    pub fn uniform2iv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<i32>, Int32Array>) {
         match value {
             Either::A(array) => {
                 canvas_c::canvas_native_webgl_uniform2iv(location.0, array.as_ptr(), array.len(), self.state);
@@ -1492,7 +1492,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform2fv")]
-    pub fn uniform2fv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Vec<f64>, Float32Array>) {
+    pub fn uniform2fv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<f64>, Float32Array>) {
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1505,17 +1505,17 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform2i")]
-    pub fn uniform2i(&self, location: ClassInstance<WebGLUniformLocation>, v0: i32, v1: i32) {
+    pub fn uniform2i(&self, location: ClassInstance<WebGLUniformLocation>, Idl(v0): Idl<i32>, Idl(v1): Idl<i32>) {
         canvas_c::canvas_native_webgl_uniform2i(location.0, v0, v1, self.state);
     }
 
     #[napi(js_name = "uniform3f")]
-    pub fn uniform3f(&self, location: ClassInstance<WebGLUniformLocation>, v0: f64, v1: f64, v2: f64) {
+    pub fn uniform3f(&self, location: ClassInstance<WebGLUniformLocation>, Idl(v0): Idl<f64>, Idl(v1): Idl<f64>, Idl(v2): Idl<f64>) {
         canvas_c::canvas_native_webgl_uniform3f(location.0, v0 as f32, v1 as f32, v2 as f32, self.state);
     }
 
     #[napi(js_name = "uniform3iv")]
-    pub fn uniform3iv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Vec<i32>, Int32Array>) {
+    pub fn uniform3iv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<i32>, Int32Array>) {
         match value {
             Either::A(array) => {
                 canvas_c::canvas_native_webgl_uniform3iv(location.0, array.as_ptr(), array.len(), self.state);
@@ -1527,7 +1527,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform3fv")]
-    pub fn uniform3fv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Vec<f64>, Float32Array>) {
+    pub fn uniform3fv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<f64>, Float32Array>) {
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1540,17 +1540,17 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform3i")]
-    pub fn uniform3i(&self, location: ClassInstance<WebGLUniformLocation>, v0: i32, v1: i32, v2: i32) {
+    pub fn uniform3i(&self, location: ClassInstance<WebGLUniformLocation>, Idl(v0): Idl<i32>, Idl(v1): Idl<i32>, Idl(v2): Idl<i32>) {
         canvas_c::canvas_native_webgl_uniform3i(location.0, v0, v1, v2, self.state);
     }
 
     #[napi(js_name = "uniform4f")]
-    pub fn uniform4f(&self, location: ClassInstance<WebGLUniformLocation>, v0: f64, v1: f64, v2: f64, v3: f64) {
+    pub fn uniform4f(&self, location: ClassInstance<WebGLUniformLocation>, Idl(v0): Idl<f64>, Idl(v1): Idl<f64>, Idl(v2): Idl<f64>, Idl(v3): Idl<f64>) {
         canvas_c::canvas_native_webgl_uniform4f(location.0, v0 as f32, v1 as f32, v2 as f32, v3 as f32, self.state);
     }
 
     #[napi(js_name = "uniform4iv")]
-    pub fn uniform4iv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Vec<i32>, Int32Array>) {
+    pub fn uniform4iv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<i32>, Int32Array>) {
         match value {
             Either::A(array) => {
                 canvas_c::canvas_native_webgl_uniform4iv(location.0, array.as_ptr(), array.len(), self.state);
@@ -1562,7 +1562,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform4fv")]
-    pub fn uniform4fv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Vec<f64>, Float32Array>) {
+    pub fn uniform4fv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<f64>, Float32Array>) {
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1575,12 +1575,12 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform4i")]
-    pub fn uniform4i(&self, location: ClassInstance<WebGLUniformLocation>, v0: i32, v1: i32, v2: i32, v3: i32) {
+    pub fn uniform4i(&self, location: ClassInstance<WebGLUniformLocation>, Idl(v0): Idl<i32>, Idl(v1): Idl<i32>, Idl(v2): Idl<i32>, Idl(v3): Idl<i32>) {
         canvas_c::canvas_native_webgl_uniform4i(location.0, v0, v1, v2, v3, self.state);
     }
 
     #[napi(js_name = "uniformMatrix2fv")]
-    pub fn uniform_matrix2fv(&self, location: ClassInstance<WebGLUniformLocation>, transpose: bool, value: Either<Vec<f64>, Float32Array>) {
+    pub fn uniform_matrix2fv(&self, location: ClassInstance<WebGLUniformLocation>, Idl(transpose): Idl<bool>, value: Either<Seq<f64>, Float32Array>) {
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1593,7 +1593,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniformMatrix3fv")]
-    pub fn uniform_matrix3fv(&self, location: ClassInstance<WebGLUniformLocation>, transpose: bool, value: Either<Vec<f64>, Float32Array>) {
+    pub fn uniform_matrix3fv(&self, location: ClassInstance<WebGLUniformLocation>, Idl(transpose): Idl<bool>, value: Either<Seq<f64>, Float32Array>) {
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1606,7 +1606,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniformMatrix4fv")]
-    pub fn uniform_matrix4fv(&self, location: ClassInstance<WebGLUniformLocation>, transpose: bool, value: Either<Vec<f64>, Float32Array>) {
+    pub fn uniform_matrix4fv(&self, location: ClassInstance<WebGLUniformLocation>, Idl(transpose): Idl<bool>, value: Either<Seq<f64>, Float32Array>) {
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1630,12 +1630,12 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "vertexAttrib1f")]
-    pub fn vertex_attrib1f(&self, index: u32, v0: f64) {
+    pub fn vertex_attrib1f(&self, Idl(index): Idl<u32>, Idl(v0): Idl<f64>) {
         canvas_c::canvas_native_webgl_vertex_attrib1f(index, v0 as f32, self.state);
     }
 
     #[napi(js_name = "vertexAttrib1fv")]
-    pub fn vertex_attrib1fv(&self, index: u32, value: Either<Vec<f64>, Float32Array>) {
+    pub fn vertex_attrib1fv(&self, Idl(index): Idl<u32>, value: Either<Seq<f64>, Float32Array>) {
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1649,12 +1649,12 @@ macro_rules! impl_webgl_context {
 
 
     #[napi(js_name = "vertexAttrib2f")]
-    pub fn vertex_attrib2f(&self, index: u32, v0: f64, v1: f64) {
+    pub fn vertex_attrib2f(&self, Idl(index): Idl<u32>, Idl(v0): Idl<f64>, Idl(v1): Idl<f64>) {
         canvas_c::canvas_native_webgl_vertex_attrib2f(index, v0 as f32, v1 as f32, self.state);
     }
 
     #[napi(js_name = "vertexAttrib2fv")]
-    pub fn vertex_attrib2fv(&self, index: u32, value: Either<Vec<f64>, Float32Array>) {
+    pub fn vertex_attrib2fv(&self, Idl(index): Idl<u32>, value: Either<Seq<f64>, Float32Array>) {
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1667,12 +1667,12 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "vertexAttrib3f")]
-    pub fn vertex_attrib3f(&self, index: u32, v0: f64, v1: f64, v2: f64) {
+    pub fn vertex_attrib3f(&self, Idl(index): Idl<u32>, Idl(v0): Idl<f64>, Idl(v1): Idl<f64>, Idl(v2): Idl<f64>) {
         canvas_c::canvas_native_webgl_vertex_attrib3f(index, v0 as f32, v1 as f32, v2 as f32, self.state);
     }
 
     #[napi(js_name = "vertexAttrib3fv")]
-    pub fn vertex_attrib3fv(&self, index: u32, value: Either<Vec<f64>, Float32Array>) {
+    pub fn vertex_attrib3fv(&self, Idl(index): Idl<u32>, value: Either<Seq<f64>, Float32Array>) {
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1685,12 +1685,12 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "vertexAttrib4f")]
-    pub fn vertex_attrib4f(&self, index: u32, v0: f64, v1: f64, v2: f64, v3: f64) {
+    pub fn vertex_attrib4f(&self, Idl(index): Idl<u32>, Idl(v0): Idl<f64>, Idl(v1): Idl<f64>, Idl(v2): Idl<f64>, Idl(v3): Idl<f64>) {
         canvas_c::canvas_native_webgl_vertex_attrib4f(index, v0 as f32, v1 as f32, v2 as f32, v3 as f32, self.state);
     }
 
     #[napi(js_name = "vertexAttrib4fv")]
-    pub fn vertex_attrib4fv(&self, index: u32, value: Either<Vec<f64>, Float32Array>) {
+    pub fn vertex_attrib4fv(&self, Idl(index): Idl<u32>, value: Either<Seq<f64>, Float32Array>) {
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1705,14 +1705,14 @@ macro_rules! impl_webgl_context {
     #[napi(
         ts_args_type = "index: number, size: number, type: number, normalized: boolean, stride: number, offset: number"
     )]
-    pub fn vertex_attrib_pointer(&self, index: u32, size: i32, type_: u32, normalized: bool, stride: i32, offset: i64) {
+    pub fn vertex_attrib_pointer(&self, Idl(index): Idl<u32>, Idl(size): Idl<i32>, Idl(type_): Idl<u32>, Idl(normalized): Idl<bool>, Idl(stride): Idl<i32>, Idl(offset): Idl<i64>) {
         canvas_c::canvas_native_webgl_vertex_attrib_pointer(
             index, size, type_, normalized, stride, offset as isize, self.state,
         )
     }
 
     #[napi]
-    pub fn viewport(&self, x: i32, y: i32, width: i32, height: i32) {
+    pub fn viewport(&self, Idl(x): Idl<i32>, Idl(y): Idl<i32>, Idl(width): Idl<i32>, Idl(height): Idl<i32>) {
         canvas_c::canvas_native_webgl_viewport(x, y, width, height, self.state);
     }
 
@@ -1760,7 +1760,7 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(setter)]
-    pub fn set_continuous_render_mode(&self, value: bool) {
+    pub fn set_continuous_render_mode(&self, Idl(value): Idl<bool>) {
         self.continuous_render.set(value);
     }
 

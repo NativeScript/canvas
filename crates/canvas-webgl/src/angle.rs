@@ -7,7 +7,7 @@
 //! extensions in core). WebGL 1 contexts are OpenGL ES 2 contexts, so the extension objects call
 //! the suffixed (`ANGLE` / `OES` / `EXT`) entry points.
 
-use std::ffi::{c_char, CStr, CString};
+use std::ffi::{c_char, c_void, CStr, CString};
 use std::sync::OnceLock;
 
 use crate::prelude::*;
@@ -58,9 +58,8 @@ const EXTENSIONS: &[(&str, u8, &[&str])] = &[
     ("WEBGL_depth_texture", V1, &["GL_ANGLE_depth_texture"]),
     ("WEBGL_draw_buffers", V1, &["GL_EXT_draw_buffers"]),
     ("WEBGL_lose_context", BOTH, &[]),
-    // Drawn as a loop of draws; WebGL 1's instanced ones need ANGLE_instanced_arrays enabled.
-    ("WEBGL_multi_draw", V1, &["GL_ANGLE_instanced_arrays"]),
-    ("WEBGL_multi_draw", V2, &[]),
+    ("WEBGL_multi_draw", V1, &["GL_ANGLE_multi_draw", "GL_ANGLE_instanced_arrays"]),
+    ("WEBGL_multi_draw", V2, &["GL_ANGLE_multi_draw"]),
 ];
 
 fn version_bit(state: &WebGLState) -> u8 {
@@ -95,6 +94,42 @@ fn request(extension: &str) {
     if let (Some(request), Ok(name)) = (request, CString::new(extension)) {
         unsafe { request(name.as_ptr()) };
     }
+}
+
+type MultiDrawArrays = unsafe extern "system" fn(u32, *const i32, *const i32, i32);
+type MultiDrawElements = unsafe extern "system" fn(u32, *const i32, u32, *const *const c_void, i32);
+type MultiDrawArraysInstanced =
+    unsafe extern "system" fn(u32, *const i32, *const i32, *const i32, i32);
+type MultiDrawElementsInstanced =
+    unsafe extern "system" fn(u32, *const i32, u32, *const *const c_void, *const i32, i32);
+
+pub(crate) struct MultiDraw {
+    pub arrays: MultiDrawArrays,
+    pub elements: MultiDrawElements,
+    pub arrays_instanced: MultiDrawArraysInstanced,
+    pub elements_instanced: MultiDrawElementsInstanced,
+}
+
+pub(crate) fn multi_draw() -> Option<&'static MultiDraw> {
+    static MULTI_DRAW: OnceLock<Option<MultiDraw>> = OnceLock::new();
+    MULTI_DRAW
+        .get_or_init(|| {
+            let load = |name: &str| {
+                let proc = canvas_core::gpu::gl::get_proc_address(name);
+                (!proc.is_null()).then_some(proc)
+            };
+            unsafe {
+                Some(MultiDraw {
+                    arrays: std::mem::transmute(load("glMultiDrawArraysANGLE")?),
+                    elements: std::mem::transmute(load("glMultiDrawElementsANGLE")?),
+                    arrays_instanced: std::mem::transmute(load("glMultiDrawArraysInstancedANGLE")?),
+                    elements_instanced: std::mem::transmute(load(
+                        "glMultiDrawElementsInstancedANGLE",
+                    )?),
+                })
+            }
+        })
+        .as_ref()
 }
 
 /// Whether GL extension `name` is enabled on the current context.

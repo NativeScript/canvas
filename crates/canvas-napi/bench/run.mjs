@@ -216,6 +216,19 @@ function context2D(width = 512, height = 512) {
 		bench('webgl', 'bufferSubData (24 B)', (n) => {
 			for (let i = 0; i < n; i++) gl.bufferSubData(0x8892, 0, vertices);
 		});
+		bench('webgl', 'blendFunc', (n) => {
+			for (let i = 0; i < n; i++) gl.blendFunc(1, 0x0303);
+		});
+		bench('webgl', 'texParameteri', (n) => {
+			for (let i = 0; i < n; i++) gl.texParameteri(0x0de1, 0x2801, 0x2601);
+		});
+		bench('webgl', 'depthMask', (n) => {
+			for (let i = 0; i < n; i++) gl.depthMask(true);
+		});
+		const color = [1, 0, 0, 1];
+		bench('webgl', 'uniform4fv (array)', (n) => {
+			for (let i = 0; i < n; i++) gl.uniform4fv(u, color);
+		});
 		bench('webgl', 'drawArrays', (n) => {
 			for (let i = 0; i < n; i++) gl.drawArrays(0x0004, 0, 3);
 		}, { iters: 5_000 });

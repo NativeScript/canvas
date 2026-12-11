@@ -61,7 +61,7 @@ unsafe fn illegal_invocation(env: sys::napi_env) -> sys::napi_value {
 }
 
 /// A number argument (WebIDL `ToNumber`: anything else is coerced).
-unsafe fn num(env: sys::napi_env, value: sys::napi_value) -> f64 {
+pub(crate) unsafe fn num(env: sys::napi_env, value: sys::napi_value) -> f64 {
   let mut out = 0.;
   if unsafe { sys::napi_get_value_double(env, value, &mut out) } == OK {
     return out;
@@ -75,8 +75,13 @@ unsafe fn num(env: sys::napi_env, value: sys::napi_value) -> f64 {
   f64::NAN
 }
 
-/// WebIDL `long` / `unsigned long` (modulo 2^32, NaN and infinities 0).
-unsafe fn int(env: sys::napi_env, value: sys::napi_value) -> i32 {
+/// WebIDL `long` / `unsigned long` (modulo 2^32, NaN and infinities 0). A number takes one call,
+/// as `napi_get_value_int32` already converts like that.
+pub(crate) unsafe fn int(env: sys::napi_env, value: sys::napi_value) -> i32 {
+  let mut out = 0;
+  if unsafe { sys::napi_get_value_int32(env, value, &mut out) } == OK {
+    return out;
+  }
   let v = unsafe { num(env, value) };
   if v.is_finite() {
     (v.trunc() as i64) as i32
@@ -85,12 +90,19 @@ unsafe fn int(env: sys::napi_env, value: sys::napi_value) -> i32 {
   }
 }
 
-unsafe fn uint(env: sys::napi_env, value: sys::napi_value) -> u32 {
+pub(crate) unsafe fn uint(env: sys::napi_env, value: sys::napi_value) -> u32 {
+  let mut out = 0;
+  if unsafe { sys::napi_get_value_uint32(env, value, &mut out) } == OK {
+    return out;
+  }
   unsafe { int(env, value) as u32 }
 }
 
-unsafe fn boolean(env: sys::napi_env, value: sys::napi_value) -> bool {
+pub(crate) unsafe fn boolean(env: sys::napi_env, value: sys::napi_value) -> bool {
   let mut out = false;
+  if unsafe { sys::napi_get_value_bool(env, value, &mut out) } == OK {
+    return out;
+  }
   let mut coerced = ptr::null_mut();
   unsafe {
     sys::napi_coerce_to_bool(env, value, &mut coerced) == OK && sys::napi_get_value_bool(env, coerced, &mut out) == OK && out

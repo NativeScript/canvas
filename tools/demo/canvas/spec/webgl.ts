@@ -314,6 +314,44 @@ function registerExtensions(version: 1 | 2) {
 			arrayEqual(multiDrawHits(gl).map(Number), [0, 0, 1], 'left, gap, right');
 		});
 
+		test('shaders that enable GL_ANGLE_multi_draw read gl_DrawID', () => {
+			const { gl } = makeGL(version);
+			const ext = gl.getExtension('WEBGL_multi_draw');
+			multiDrawScene(gl);
+			const [header, attr, out, frag, color] = version === 2 ? ['#version 300 es\n', 'in', 'out', 'in', 'outColor'] : ['', 'attribute', 'varying', 'varying', 'gl_FragColor'];
+			const vertex = `${header}#extension GL_ANGLE_multi_draw : require\n${attr} vec2 aPos;\n${out} float id;\nvoid main() { id = float(gl_DrawID); gl_Position = vec4(aPos, 0.0, 1.0); }\n`;
+			const fragment = `${header}precision mediump float;\n${version === 2 ? 'out vec4 outColor;\n' : ''}${frag} float id;\nvoid main() { ${color} = vec4(1.0 - id, id, 0.0, 1.0); }\n`;
+			const vs = gl.createShader(gl.VERTEX_SHADER);
+			gl.shaderSource(vs, vertex);
+			gl.compileShader(vs);
+			ok(gl.getShaderParameter(vs, gl.COMPILE_STATUS), `compile: ${gl.getShaderInfoLog(vs)}`);
+			equal(gl.getShaderSource(vs), vertex, 'getShaderSource');
+			const fs = gl.createShader(gl.FRAGMENT_SHADER);
+			gl.shaderSource(fs, fragment);
+			gl.compileShader(fs);
+			const program = gl.createProgram();
+			gl.attachShader(program, vs);
+			gl.attachShader(program, fs);
+			gl.bindAttribLocation(program, 0, 'aPos');
+			gl.linkProgram(program);
+			ok(gl.getProgramParameter(program, gl.LINK_STATUS), `link: ${gl.getProgramInfoLog(program)}`);
+			gl.useProgram(program);
+			gl.enableVertexAttribArray(0);
+			gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+			const pixel = new Uint8Array(4);
+			const at = (x: number) => {
+				gl.readPixels(x, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+				return Array.from(pixel);
+			};
+			ext.multiDrawElementsInstancedWEBGL(gl.TRIANGLES, new Int32Array([6, 6]), 0, gl.UNSIGNED_SHORT, new Int32Array([0, 12]), 0, new Int32Array([1, 1]), 0, 2);
+			equal(gl.getError(), gl.NO_ERROR, 'multiDrawElementsInstancedWEBGL raised an error');
+			arrayEqual(at(8), [255, 0, 0, 255], 'draw 0');
+			arrayEqual(at(56), [0, 255, 0, 255], 'draw 1');
+			gl.drawArrays(gl.TRIANGLE_STRIP, 5, 4);
+			arrayEqual(at(56), [255, 0, 0, 255], 'a plain draw is draw 0');
+		});
+
 		test('multi-draw lists are range checked', () => {
 			const { gl } = makeGL(version);
 			const ext = gl.getExtension('WEBGL_multi_draw');

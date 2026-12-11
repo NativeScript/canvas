@@ -79,3 +79,73 @@ test('WebGL 1 extension objects work on an ES 2 context', { skip }, () => {
 	assert.equal(gl.getExtension('EXT_texture_filter_anisotropic').TEXTURE_MAX_ANISOTROPY_EXT, 0x84fe);
 	assert.equal(gl.getError(), NO_ERROR);
 });
+
+const VERTEX_SHADER = 0x8b31;
+const FRAGMENT_SHADER = 0x8b30;
+const INVALID_ENUM = 0x500;
+const INVALID_VALUE = 0x501;
+
+function linked(gl, vertex, fragment) {
+	const program = gl.createProgram();
+	for (const [kind, source] of [
+		[VERTEX_SHADER, vertex],
+		[FRAGMENT_SHADER, fragment],
+	]) {
+		const shader = gl.createShader(kind);
+		gl.shaderSource(shader, source);
+		gl.compileShader(shader);
+		gl.attachShader(program, shader);
+	}
+	gl.linkProgram(program);
+	return program;
+}
+
+test('null and other non-number arguments convert like WebIDL', { skip }, () => {
+	const gl = webgl(2);
+	gl.bindTexture(TEXTURE_2D, gl.createTexture());
+	gl.texStorage2D(TEXTURE_2D, 1, null, 4, 4);
+	assert.equal(gl.getError(), INVALID_ENUM);
+	gl.texStorage2D(TEXTURE_2D, null, 0x8058, 4, 4);
+	assert.equal(gl.getError(), INVALID_VALUE);
+	gl.texStorage2D(TEXTURE_2D, 1, 0x8058, '4', undefined);
+	assert.equal(gl.getError(), INVALID_VALUE);
+	gl.texParameteri(TEXTURE_2D, 0x2801, null);
+	assert.equal(gl.getError(), INVALID_ENUM);
+	gl.depthMask(0);
+	gl.colorMask(1, 1, 1, null);
+	assert.equal(gl.getError(), NO_ERROR);
+
+	const program = linked(gl, 'uniform vec4 u; uniform ivec2 i; void main() { gl_Position = u + vec4(i, 0, 0); }', 'precision mediump float; void main() { gl_FragColor = vec4(1); }');
+	gl.useProgram(program);
+	const u = gl.getUniformLocation(program, 'u');
+	gl.uniform4fv(u, [1, null, NaN, '2']);
+	gl.uniform2iv(gl.getUniformLocation(program, 'i'), [null, 3.7]);
+	assert.equal(gl.getError(), NO_ERROR);
+	assert.deepEqual(Array.from(gl.getUniform(program, u)).slice(0, 2), [1, 0]);
+	assert.deepEqual(Array.from(gl.getUniform(program, gl.getUniformLocation(program, 'i'))), [0, 3]);
+	// Not a sequence: a TypeError, as in browsers.
+	assert.throws(() => gl.uniform4fv(u, null));
+});
+
+test('WEBGL_multi_draw shaders read gl_DrawID', { skip }, () => {
+	for (const version of [1, 2]) {
+		const gl = webgl(version);
+		const ext = gl.getExtension('WEBGL_multi_draw');
+		const vertex = '#extension GL_ANGLE_multi_draw : require\nattribute vec2 p;\nvarying float id;\nvoid main() { id = float(gl_DrawID); gl_Position = vec4(p, 0.0, 1.0); }';
+		const program = linked(gl, vertex, 'precision mediump float;\nvarying float id;\nvoid main() { gl_FragColor = vec4(1.0 - id, id, 0.0, 1.0); }');
+		assert.equal(gl.getProgramParameter(program, 0x8b82), true, `link, WebGL ${version}`);
+		gl.useProgram(program);
+		const buffer = gl.createBuffer();
+		gl.bindBuffer(0x8892, buffer);
+		gl.bufferData(0x8892, new Float32Array([-1, -1, 0, -1, -1, 1, 0, 1, 0, -1, 1, -1, 0, 1, 1, 1]), 0x88e4);
+		const p = gl.getAttribLocation(program, 'p');
+		gl.enableVertexAttribArray(p);
+		gl.vertexAttribPointer(p, 2, FLOAT, false, 0, 0);
+		ext.multiDrawArraysWEBGL(0x0005, new Int32Array([0, 4]), 0, new Int32Array([4, 4]), 0, 2);
+		const pixels = new Uint8Array(16 * 4);
+		gl.readPixels(0, 8, 16, 1, RGBA, 0x1401, pixels);
+		assert.deepEqual(Array.from(pixels.slice(0, 4)), [255, 0, 0, 255], `draw 0, WebGL ${version}`);
+		assert.deepEqual(Array.from(pixels.slice(60, 64)), [0, 255, 0, 255], `draw 1, WebGL ${version}`);
+		assert.equal(gl.getError(), NO_ERROR);
+	}
+});

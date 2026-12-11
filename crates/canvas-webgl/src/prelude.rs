@@ -142,6 +142,10 @@ pub(crate) struct WebGLStateInner {
     // Per-program cached active uniform block counts
     program_active_uniform_blocks: HashMap<u32, i32>,
     names: crate::names::ObjectNames,
+    multi_draw: bool,
+    /// Original source of rewritten shaders, for getShaderSource.
+    shader_sources: HashMap<u32, String>,
+    draw_ids: HashMap<u32, i32>,
 }
 
 #[cfg(target_os = "android")]
@@ -513,6 +517,9 @@ impl WebGLState {
                 max_fragment_uniform_blocks: 0,
                 gpu_safe: false,
                 program_active_uniform_blocks: HashMap::new(),
+                multi_draw: false,
+                shader_sources: HashMap::new(),
+                draw_ids: HashMap::new(),
                 names: Default::default(),
             })),
         };
@@ -581,6 +588,9 @@ impl WebGLState {
                 max_fragment_uniform_blocks: 0,
                 gpu_safe: false,
                 program_active_uniform_blocks: HashMap::new(),
+                multi_draw: false,
+                shader_sources: HashMap::new(),
+                draw_ids: HashMap::new(),
                 names: Default::default(),
             })),
         };
@@ -1015,6 +1025,51 @@ impl WebGLState {
             .remove(&program);
     }
 
+    pub fn enable_multi_draw_shaders(&self) {
+        // ANGLE has GL_ANGLE_multi_draw.
+        self.state.borrow_mut().multi_draw = !cfg!(target_os = "windows");
+    }
+
+    pub(crate) fn multi_draw_shaders(&self) -> bool {
+        self.state.borrow().multi_draw
+    }
+
+    pub(crate) fn set_shader_source(&self, shader: u32, original: Option<String>) {
+        let mut state = self.state.borrow_mut();
+        match original {
+            Some(source) => state.shader_sources.insert(shader, source),
+            None => state.shader_sources.remove(&shader),
+        };
+    }
+
+    pub(crate) fn shader_source(&self, shader: u32) -> Option<String> {
+        self.state.borrow().shader_sources.get(&shader).cloned()
+    }
+
+    pub(crate) fn forget_program_draw_id(&self, program: u32) {
+        self.state.borrow_mut().draw_ids.remove(&program);
+    }
+
+    pub(crate) fn draw_id_location(&self) -> i32 {
+        if !self.multi_draw_shaders() {
+            return -1;
+        }
+        let mut program = 0;
+        unsafe { gl_bindings::GetIntegerv(gl_bindings::CURRENT_PROGRAM, &mut program) };
+        let program = program as u32;
+        if program == 0 {
+            return -1;
+        }
+        if let Some(location) = self.state.borrow().draw_ids.get(&program) {
+            return *location;
+        }
+        let location = unsafe {
+            gl_bindings::GetUniformLocation(program, crate::multi_draw::DRAW_ID_C.as_ptr())
+        };
+        self.state.borrow_mut().draw_ids.insert(program, location);
+        location
+    }
+
     /// Remove the current context if it's the stored context. Returns true if it was removed.
     pub fn remove_if_current(&mut self) -> bool {
         // Delegate to the GLContext's portable helper which returns a bool consistently
@@ -1387,13 +1442,47 @@ impl WebGLExtension for EXT_texture_compression_bptc {
     }
 }
 
-/// One GL draw per list entry: a single call from JS instead of one per draw.
+/// Without ANGLE, each draw sets the uniform that replaces `gl_DrawID` (see `multi_draw`).
 pub struct WEBGL_multi_draw;
+
+struct DrawId(i32);
+
+impl DrawId {
+    fn new(state: &WebGLState) -> Self {
+        Self(state.draw_id_location())
+    }
+
+    fn set(&self, index: usize) {
+        if self.0 >= 0 {
+            unsafe { gl_bindings::Uniform1i(self.0, index as i32) }
+        }
+    }
+}
+
+impl Drop for DrawId {
+    fn drop(&mut self) {
+        self.set(0);
+    }
+}
+
+fn offsets_as_pointers(offsets: &[i32]) -> Vec<*const c_void> {
+    offsets
+        .iter()
+        .map(|&offset| offset as isize as *const c_void)
+        .collect()
+}
 
 impl WEBGL_multi_draw {
     pub fn multi_draw_arrays(mode: u32, firsts: &[i32], counts: &[i32], state: &WebGLState) {
         state.make_current();
-        for (&first, &count) in firsts.iter().zip(counts) {
+        #[cfg(target_os = "windows")]
+        if let Some(angle) = crate::angle::multi_draw() {
+            unsafe { (angle.arrays)(mode, firsts.as_ptr(), counts.as_ptr(), firsts.len() as i32) };
+            return;
+        }
+        let draw_id = DrawId::new(state);
+        for (index, (&first, &count)) in firsts.iter().zip(counts).enumerate() {
+            draw_id.set(index);
             unsafe { gl_bindings::DrawArrays(mode, first, count) }
         }
     }
@@ -1406,8 +1495,25 @@ impl WEBGL_multi_draw {
         state: &WebGLState,
     ) {
         state.make_current();
-        for (&count, &offset) in counts.iter().zip(offsets) {
-            unsafe { gl_bindings::DrawElements(mode, count, type_, offset as isize as *const c_void) }
+        #[cfg(target_os = "windows")]
+        if let Some(angle) = crate::angle::multi_draw() {
+            let offsets = offsets_as_pointers(offsets);
+            unsafe {
+                (angle.elements)(
+                    mode,
+                    counts.as_ptr(),
+                    type_,
+                    offsets.as_ptr(),
+                    counts.len() as i32,
+                )
+            };
+            return;
+        }
+        let draw_id = DrawId::new(state);
+        for (index, (&count, offset)) in counts.iter().zip(offsets_as_pointers(offsets)).enumerate()
+        {
+            draw_id.set(index);
+            unsafe { gl_bindings::DrawElements(mode, count, type_, offset) }
         }
     }
 
@@ -1419,12 +1525,28 @@ impl WEBGL_multi_draw {
         state: &WebGLState,
     ) {
         state.make_current();
+        #[cfg(target_os = "windows")]
+        if let Some(angle) = crate::angle::multi_draw() {
+            unsafe {
+                (angle.arrays_instanced)(
+                    mode,
+                    firsts.as_ptr(),
+                    counts.as_ptr(),
+                    instance_counts.as_ptr(),
+                    firsts.len() as i32,
+                )
+            };
+            return;
+        }
         let draw = if state.get_webgl_version() == WebGLVersion::V2 {
             gl_bindings::DrawArraysInstanced
         } else {
             ext_gl::DrawArraysInstanced
         };
-        for ((&first, &count), &instances) in firsts.iter().zip(counts).zip(instance_counts) {
+        let draw_id = DrawId::new(state);
+        let draws = firsts.iter().zip(counts).zip(instance_counts).enumerate();
+        for (index, ((&first, &count), &instances)) in draws {
+            draw_id.set(index);
             unsafe { draw(mode, first, count, instances) }
         }
     }
@@ -1438,13 +1560,31 @@ impl WEBGL_multi_draw {
         state: &WebGLState,
     ) {
         state.make_current();
+        let offsets = offsets_as_pointers(offsets);
+        #[cfg(target_os = "windows")]
+        if let Some(angle) = crate::angle::multi_draw() {
+            unsafe {
+                (angle.elements_instanced)(
+                    mode,
+                    counts.as_ptr(),
+                    type_,
+                    offsets.as_ptr(),
+                    instance_counts.as_ptr(),
+                    counts.len() as i32,
+                )
+            };
+            return;
+        }
         let draw = if state.get_webgl_version() == WebGLVersion::V2 {
             gl_bindings::DrawElementsInstanced
         } else {
             ext_gl::DrawElementsInstanced
         };
-        for ((&count, &offset), &instances) in counts.iter().zip(offsets).zip(instance_counts) {
-            unsafe { draw(mode, count, type_, offset as isize as *const c_void, instances) }
+        let draw_id = DrawId::new(state);
+        let draws = counts.iter().zip(offsets).zip(instance_counts).enumerate();
+        for (index, ((&count, offset), &instances)) in draws {
+            draw_id.set(index);
+            unsafe { draw(mode, count, type_, offset, instances) }
         }
     }
 }

@@ -63,19 +63,19 @@ impl ObjectFinalize for web_g_l_2_rendering_context {
 impl web_g_l_2_rendering_context {
   #[napi(factory)]
   pub fn offscreen(
-    width: i32,
-    height: i32,
-    alpha: bool,
-    antialias: bool,
-    depth: bool,
-    fail_if_major_performance_caveat: bool,
-    power_preference: i32,
-    premultiplied_alpha: bool,
-    preserve_drawing_buffer: bool,
-    stencil: bool,
-    desynchronized: bool,
-    xr_compatible: bool,
-    is_canvas: bool,
+    Idl(width): Idl<i32>,
+    Idl(height): Idl<i32>,
+    Idl(alpha): Idl<bool>,
+    Idl(antialias): Idl<bool>,
+    Idl(depth): Idl<bool>,
+    Idl(fail_if_major_performance_caveat): Idl<bool>,
+    Idl(power_preference): Idl<i32>,
+    Idl(premultiplied_alpha): Idl<bool>,
+    Idl(preserve_drawing_buffer): Idl<bool>,
+    Idl(stencil): Idl<bool>,
+    Idl(desynchronized): Idl<bool>,
+    Idl(xr_compatible): Idl<bool>,
+    Idl(is_canvas): Idl<bool>,
   ) -> Result<Self> {
     let ret = canvas_c::canvas_native_webgl_create_no_window(
       width,
@@ -104,28 +104,28 @@ impl web_g_l_2_rendering_context {
   /* Transform feedback */
 
   #[napi]
-  pub fn begin_query(&self, target: u32, query: ClassInstance<WebGLQuery>) {
+  pub fn begin_query(&self, Idl(target): Idl<u32>, query: ClassInstance<WebGLQuery>) {
     canvas_c::canvas_native_webgl2_begin_query(target, query.0, self.state);
   }
 
   #[napi]
-  pub fn begin_transform_feedback(&self, primitive_mode: u32) {
+  pub fn begin_transform_feedback(&self, Idl(primitive_mode): Idl<u32>) {
     canvas_c::canvas_native_webgl2_begin_transform_feedback(primitive_mode, self.state);
   }
 
   #[napi]
-  pub fn bind_buffer_base(&self, target: u32, index: u32, buffer: crate::gl::GLObject<WebGLBuffer>) {
+  pub fn bind_buffer_base(&self, Idl(target): Idl<u32>, Idl(index): Idl<u32>, buffer: crate::gl::GLObject<WebGLBuffer>) {
     canvas_c::canvas_native_webgl2_bind_buffer_base(target, index, buffer.name(|b| b.0), self.state);
   }
 
   #[napi]
   pub fn bind_buffer_range(
     &self,
-    target: u32,
-    index: u32,
+    Idl(target): Idl<u32>,
+    Idl(index): Idl<u32>,
     buffer: crate::gl::GLObject<WebGLBuffer>,
-    offset: i64,
-    size: i64,
+    Idl(offset): Idl<i64>,
+    Idl(size): Idl<i64>,
   ) {
     canvas_c::canvas_native_webgl2_bind_buffer_range(
       target,
@@ -138,12 +138,12 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn bind_sampler(&self, unit: u32, sampler: crate::gl::GLObject<WebGLSampler>) {
+  pub fn bind_sampler(&self, Idl(unit): Idl<u32>, sampler: crate::gl::GLObject<WebGLSampler>) {
     canvas_c::canvas_native_webgl2_bind_sampler(unit, sampler.name(|s| s.0), self.state);
   }
 
   #[napi]
-  pub fn bind_transform_feedback(&self, target: u32, transform_feedback: crate::gl::GLObject<WebGLTransformFeedback>) {
+  pub fn bind_transform_feedback(&self, Idl(target): Idl<u32>, transform_feedback: crate::gl::GLObject<WebGLTransformFeedback>) {
     canvas_c::canvas_native_webgl2_bind_transform_feedback(
       target,
       transform_feedback.name(|t| t.0),
@@ -159,16 +159,16 @@ impl web_g_l_2_rendering_context {
   #[napi]
   pub fn blit_framebuffer(
     &self,
-    src_x0: i32,
-    src_y0: i32,
-    src_x1: i32,
-    src_y1: i32,
-    dst_x0: i32,
-    dst_y0: i32,
-    dst_x1: i32,
-    dst_y1: i32,
-    mask: u32,
-    filter: u32,
+    Idl(src_x0): Idl<i32>,
+    Idl(src_y0): Idl<i32>,
+    Idl(src_x1): Idl<i32>,
+    Idl(src_y1): Idl<i32>,
+    Idl(dst_x0): Idl<i32>,
+    Idl(dst_y0): Idl<i32>,
+    Idl(dst_x1): Idl<i32>,
+    Idl(dst_y1): Idl<i32>,
+    Idl(mask): Idl<u32>,
+    Idl(filter): Idl<u32>,
   ) {
     canvas_c::canvas_native_webgl2_blit_framebuffer(
       src_x0, src_y0, src_x1, src_y1, dst_x0, dst_y0, dst_x1, dst_y1, mask, filter, self.state,
@@ -176,7 +176,7 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn clear_bufferfi(&self, buffer: u32, drawbuffer: i32, depth: f64, stencil: i32) {
+  pub fn clear_bufferfi(&self, Idl(buffer): Idl<u32>, Idl(drawbuffer): Idl<i32>, Idl(depth): Idl<f64>, Idl(stencil): Idl<i32>) {
     canvas_c::canvas_native_webgl2_clear_bufferfi(
       buffer,
       drawbuffer,
@@ -189,9 +189,9 @@ impl web_g_l_2_rendering_context {
   #[napi]
   pub fn clear_bufferfv(
     &self,
-    buffer: u32,
-    drawbuffer: i32,
-    values: Either<Vec<f64>, Float32Array>,
+    Idl(buffer): Idl<u32>,
+    Idl(drawbuffer): Idl<i32>,
+    values: Either<Seq<f64>, Float32Array>,
   ) {
     match values {
       Either::A(array) => {
@@ -215,7 +215,7 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn clear_bufferiv(&self, buffer: u32, drawbuffer: i32, values: Either<Vec<i32>, Int32Array>) {
+  pub fn clear_bufferiv(&self, Idl(buffer): Idl<u32>, Idl(drawbuffer): Idl<i32>, values: Either<Seq<i32>, Int32Array>) {
     match values {
       Either::A(array) => canvas_c::canvas_native_webgl2_clear_bufferiv(
         buffer,
@@ -237,9 +237,9 @@ impl web_g_l_2_rendering_context {
   #[napi]
   pub fn clear_bufferuiv(
     &self,
-    buffer: u32,
-    drawbuffer: i32,
-    values: Either<Vec<u32>, Uint32Array>,
+    Idl(buffer): Idl<u32>,
+    Idl(drawbuffer): Idl<i32>,
+    values: Either<Seq<u32>, Uint32Array>,
   ) {
     match values {
       Either::A(array) => canvas_c::canvas_native_webgl2_clear_bufferuiv(
@@ -260,20 +260,20 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn client_wait_sync(&self, sync: &WebGLSync, flags: u32, timeout: i64) -> u32 {
+  pub fn client_wait_sync(&self, sync: &WebGLSync, Idl(flags): Idl<u32>, Idl(timeout): Idl<i64>) -> u32 {
     canvas_c::canvas_native_webgl2_client_wait_sync(sync.0, flags, timeout as isize, self.state)
   }
 
   #[napi]
   pub fn compressed_tex_image_3_d(
     &self,
-    target: u32,
-    level: i32,
-    internalformat: u32,
-    width: i32,
-    height: i32,
-    depth: i32,
-    border: i32,
+    Idl(target): Idl<u32>,
+    Idl(level): Idl<i32>,
+    Idl(internalformat): Idl<u32>,
+    Idl(width): Idl<i32>,
+    Idl(height): Idl<i32>,
+    Idl(depth): Idl<i32>,
+    Idl(border): Idl<i32>,
     image_size_or_src_data: Either<i32, Buffer>,
     src_offset: Option<i64>,
     src_length_override: Option<i64>,
@@ -311,15 +311,15 @@ impl web_g_l_2_rendering_context {
   #[napi]
   pub fn compressed_tex_sub_image_3_d(
     &self,
-    target: u32,
-    level: i32,
-    xoffset: i32,
-    yoffset: i32,
-    zoffset: i32,
-    width: i32,
-    height: i32,
-    depth: i32,
-    format: u32,
+    Idl(target): Idl<u32>,
+    Idl(level): Idl<i32>,
+    Idl(xoffset): Idl<i32>,
+    Idl(yoffset): Idl<i32>,
+    Idl(zoffset): Idl<i32>,
+    Idl(width): Idl<i32>,
+    Idl(height): Idl<i32>,
+    Idl(depth): Idl<i32>,
+    Idl(format): Idl<u32>,
     image_size_or_src_data: Either<i32, Buffer>,
     src_offset: Option<i64>,
     src_length_override: Option<i64>,
@@ -365,11 +365,11 @@ impl web_g_l_2_rendering_context {
   #[napi]
   pub fn copy_buffer_sub_data(
     &self,
-    read_target: u32,
-    write_target: u32,
-    read_offset: i64,
-    write_offset: i64,
-    size: i64,
+    Idl(read_target): Idl<u32>,
+    Idl(write_target): Idl<u32>,
+    Idl(read_offset): Idl<i64>,
+    Idl(write_offset): Idl<i64>,
+    Idl(size): Idl<i64>,
   ) {
     canvas_c::canvas_native_webgl2_copy_buffer_sub_data(
       read_target,
@@ -384,15 +384,15 @@ impl web_g_l_2_rendering_context {
   #[napi]
   pub fn copy_tex_sub_image_3_d(
     &self,
-    target: u32,
-    level: i32,
-    xoffset: i32,
-    yoffset: i32,
-    zoffset: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    Idl(target): Idl<u32>,
+    Idl(level): Idl<i32>,
+    Idl(xoffset): Idl<i32>,
+    Idl(yoffset): Idl<i32>,
+    Idl(zoffset): Idl<i32>,
+    Idl(x): Idl<i32>,
+    Idl(y): Idl<i32>,
+    Idl(width): Idl<i32>,
+    Idl(height): Idl<i32>,
   ) {
     canvas_c::canvas_native_webgl2_copy_tex_sub_image3d(
       target, level, xoffset, yoffset, zoffset, x, y, width, height, self.state,
@@ -455,7 +455,7 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn draw_arrays_instanced(&mut self, mode: u32, first: i32, count: i32, instance_count: i32) {
+  pub fn draw_arrays_instanced(&mut self, Idl(mode): Idl<u32>, Idl(first): Idl<i32>, Idl(count): Idl<i32>, Idl(instance_count): Idl<i32>) {
     canvas_c::canvas_native_webgl2_draw_arrays_instanced(
       mode,
       first,
@@ -477,11 +477,11 @@ impl web_g_l_2_rendering_context {
   )]
   pub fn draw_elements_instanced(
     &mut self,
-    mode: u32,
-    count: i32,
-    type_: u32,
-    offset: i64,
-    instance_count: i32,
+    Idl(mode): Idl<u32>,
+    Idl(count): Idl<i32>,
+    Idl(type_): Idl<u32>,
+    Idl(offset): Idl<i64>,
+    Idl(instance_count): Idl<i32>,
   ) {
     canvas_c::canvas_native_webgl2_draw_elements_instanced(
       mode,
@@ -500,12 +500,12 @@ impl web_g_l_2_rendering_context {
   )]
   pub fn draw_range_elements(
     &mut self,
-    mode: u32,
-    start: u32,
-    end: u32,
-    count: i32,
-    type_: u32,
-    offset: i64,
+    Idl(mode): Idl<u32>,
+    Idl(start): Idl<u32>,
+    Idl(end): Idl<u32>,
+    Idl(count): Idl<i32>,
+    Idl(type_): Idl<u32>,
+    Idl(offset): Idl<i64>,
   ) {
     canvas_c::canvas_native_webgl2_draw_range_elements(
       mode,
@@ -521,7 +521,7 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn end_query(&self, target: u32) {
+  pub fn end_query(&self, Idl(target): Idl<u32>) {
     canvas_c::canvas_native_webgl2_end_query(target, self.state);
   }
 
@@ -533,8 +533,8 @@ impl web_g_l_2_rendering_context {
   #[napi]
   pub fn fence_sync(
     &self,
-    condition: u32,
-    flags: u32,
+    Idl(condition): Idl<u32>,
+    Idl(flags): Idl<u32>,
   ) -> WebGLSync {
     WebGLSync(canvas_c::canvas_native_webgl2_fence_sync(
       condition, flags, self.state,
@@ -544,11 +544,11 @@ impl web_g_l_2_rendering_context {
   #[napi]
   pub fn framebuffer_texture_layer(
     &self,
-    target: u32,
-    attachment: u32,
+    Idl(target): Idl<u32>,
+    Idl(attachment): Idl<u32>,
     texture: ClassInstance<WebGLTexture>,
-    level: i32,
-    layer: i32,
+    Idl(level): Idl<i32>,
+    Idl(layer): Idl<i32>,
   ) {
     canvas_c::canvas_native_webgl2_framebuffer_texture_layer(
       target, attachment, texture.0, level, layer, self.state,
@@ -563,7 +563,7 @@ impl web_g_l_2_rendering_context {
   pub fn get_active_uniform_block_name(
     &self,
     program: ClassInstance<WebGLProgram>,
-    uniform_block_index: u32,
+    Idl(uniform_block_index): Idl<u32>,
   ) -> String {
     let state = unsafe { &mut *self.state };
 
@@ -579,8 +579,8 @@ impl web_g_l_2_rendering_context {
     &self,
     env: &'env Env,
     program: ClassInstance<WebGLProgram>,
-    uniform_block_index: u32,
-    pname: u32,
+    Idl(uniform_block_index): Idl<u32>,
+    Idl(pname): Idl<u32>,
   ) -> Result<Unknown<'env>> {
     let result = canvas_c::canvas_native_webgl2_get_active_uniform_block_parameter(
       program.0,
@@ -628,7 +628,7 @@ impl web_g_l_2_rendering_context {
     env: &'env Env,
     program: ClassInstance<WebGLProgram>,
     uniform_indices: Vec<u32>,
-    pname: u32,
+    Idl(pname): Idl<u32>,
   ) -> Result<Unknown<'env>> {
     let result = canvas_c::canvas_native_webgl2_get_active_uniforms(
       program.0,
@@ -687,8 +687,8 @@ impl web_g_l_2_rendering_context {
   #[napi]
   pub fn get_buffer_sub_data(
     &self,
-    target: u32,
-    src_byte_offset: i64,
+    Idl(target): Idl<u32>,
+    Idl(src_byte_offset): Idl<i64>,
     mut dst_data: Buffer,
     dst_offset: Option<i64>,
     length: Option<i64>,
@@ -716,7 +716,7 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn get_indexed_parameter<'env>(&self, env: &'env Env, target: u32, index: u32) -> Result<Unknown<'env>> {
+  pub fn get_indexed_parameter<'env>(&self, env: &'env Env, Idl(target): Idl<u32>, Idl(index): Idl<u32>) -> Result<Unknown<'env>> {
     let state = unsafe { &mut *self.state };
     let ret = state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_get_indexed_parameter(
       target,
@@ -736,9 +736,9 @@ impl web_g_l_2_rendering_context {
   pub fn get_internalformat_parameter<'env>(
     &self,
     env: &'env Env,
-    target: u32,
-    internalformat: u32,
-    pname: u32,
+    Idl(target): Idl<u32>,
+    Idl(internalformat): Idl<u32>,
+    Idl(pname): Idl<u32>,
   ) -> Result<Unknown<'env>> {
     match internalformat {
       gl_bindings::RGB
@@ -819,7 +819,7 @@ impl web_g_l_2_rendering_context {
     &self,
     env: &'env Env,
     query: ClassInstance<WebGLQuery>,
-    pname: u32,
+    Idl(pname): Idl<u32>,
   ) -> Result<Unknown<'env>> {
     let result = canvas_c::canvas_native_webgl2_get_query_parameter(query.0, pname, self.state);
 
@@ -843,7 +843,7 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn get_parameter<'env>(&self, env: &'env Env, pname: u32) -> Result<Unknown<'env>> {
+  pub fn get_parameter<'env>(&self, env: &'env Env, Idl(pname): Idl<u32>) -> Result<Unknown<'env>> {
     let result = canvas_c::canvas_native_webgl2_get_parameter(pname, self.state);
     match pname {
       gl_bindings::COPY_READ_BUFFER_BINDING | gl_bindings::COPY_WRITE_BUFFER_BINDING => {
@@ -921,7 +921,7 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn get_query<'env>(&self, env: &'env Env, target: u32, pname: u32) -> Result<Unknown<'env>> {
+  pub fn get_query<'env>(&self, env: &'env Env, Idl(target): Idl<u32>, Idl(pname): Idl<u32>) -> Result<Unknown<'env>> {
     let result = canvas_c::canvas_native_webgl2_get_query(target, pname, self.state);
     if pname == gl_bindings::CURRENT_QUERY {
       let ret = canvas_c::canvas_native_webgl_result_get_i32(result);
@@ -945,7 +945,7 @@ impl web_g_l_2_rendering_context {
     &self,
     env: &'env Env,
     sampler: &WebGLSampler,
-    pname: u32,
+    Idl(pname): Idl<u32>,
   ) -> Result<Unknown<'env>> {
     let result = canvas_c::canvas_native_webgl2_get_sampler_parameter(sampler.0, pname, self.state);
     match pname {
@@ -970,7 +970,7 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn get_sync_parameter<'env>(&self, env: &'env Env, sync: &WebGLSync, pname: u32) -> Result<Unknown<'env>> {
+  pub fn get_sync_parameter<'env>(&self, env: &'env Env, sync: &WebGLSync, Idl(pname): Idl<u32>) -> Result<Unknown<'env>> {
     let result = canvas_c::canvas_native_webgl2_get_sync_parameter(sync.0, pname, self.state);
     match pname {
       gl_bindings::OBJECT_TYPE
@@ -989,7 +989,7 @@ impl web_g_l_2_rendering_context {
   pub fn get_transform_feedback_varying(
     &self,
     program: ClassInstance<WebGLProgram>,
-    index: u32,
+    Idl(index): Idl<u32>,
   ) -> Option<web_g_l_active_info> {
     let result =
       canvas_c::canvas_native_webgl2_get_transform_feedback_varying(program.0, index, self.state);
@@ -1034,7 +1034,7 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn invalidate_framebuffer(&self, target: u32, attachments: Vec<u32>) {
+  pub fn invalidate_framebuffer(&self, Idl(target): Idl<u32>, attachments: Vec<u32>) {
     let state = unsafe { &mut *self.state };
     state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_invalidate_framebuffer(
       target,
@@ -1046,12 +1046,12 @@ impl web_g_l_2_rendering_context {
   #[napi]
   pub fn invalidate_sub_framebuffer(
     &self,
-    target: u32,
+    Idl(target): Idl<u32>,
     attachments: Vec<u32>,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    Idl(x): Idl<i32>,
+    Idl(y): Idl<i32>,
+    Idl(width): Idl<i32>,
+    Idl(height): Idl<i32>,
   ) {
     let state = unsafe { &mut *self.state };
     state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_invalidate_sub_framebuffer(
@@ -1096,18 +1096,18 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn read_buffer(&self, src: u32) {
+  pub fn read_buffer(&self, Idl(src): Idl<u32>) {
     canvas_c::canvas_native_webgl2_read_buffer(src, self.state)
   }
 
   #[napi]
   pub fn renderbuffer_storage_multisample(
     &self,
-    target: u32,
-    samples: i32,
-    internal_format: u32,
-    width: i32,
-    height: i32,
+    Idl(target): Idl<u32>,
+    Idl(samples): Idl<i32>,
+    Idl(internal_format): Idl<u32>,
+    Idl(width): Idl<i32>,
+    Idl(height): Idl<i32>,
   ) {
     canvas_c::canvas_native_webgl2_renderbuffer_storage_multisample(
       target,
@@ -1125,7 +1125,7 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn sampler_parameterf(&self, sampler: ClassInstance<WebGLSampler>, pname: u32, param: f64) {
+  pub fn sampler_parameterf(&self, sampler: ClassInstance<WebGLSampler>, Idl(pname): Idl<u32>, Idl(param): Idl<f64>) {
     canvas_c::canvas_native_webgl2_sampler_parameterf(sampler.0, pname, param as f32, self.state)
   }
 
@@ -1134,22 +1134,22 @@ impl web_g_l_2_rendering_context {
   /* Sync objects */
 
   #[napi]
-  pub fn sampler_parameteri(&self, sampler: ClassInstance<WebGLSampler>, pname: u32, param: i32) {
+  pub fn sampler_parameteri(&self, sampler: ClassInstance<WebGLSampler>, Idl(pname): Idl<u32>, Idl(param): Idl<i32>) {
     canvas_c::canvas_native_webgl2_sampler_parameteri(sampler.0, pname, param, self.state)
   }
 
   #[napi]
   pub fn tex_image_3_d(
     &self,
-    target: u32,
-    level: i32,
-    internalformat: i32,
-    width: i32,
-    height: i32,
-    depth: i32,
-    border: i32,
-    format: u32,
-    type_: u32,
+    Idl(target): Idl<u32>,
+    Idl(level): Idl<i32>,
+    Idl(internalformat): Idl<i32>,
+    Idl(width): Idl<i32>,
+    Idl(height): Idl<i32>,
+    Idl(depth): Idl<i32>,
+    Idl(border): Idl<i32>,
+    Idl(format): Idl<u32>,
+    Idl(type_): Idl<u32>,
     offset_or_source_or_src_data: Option<Either8<
       i64,
       Buffer,
@@ -1272,11 +1272,11 @@ impl web_g_l_2_rendering_context {
   #[napi]
   pub fn tex_storage_2_d(
     &self,
-    target: u32,
-    levels: i32,
-    internalformat: u32,
-    width: i32,
-    height: i32,
+    Idl(target): Idl<u32>,
+    Idl(levels): Idl<i32>,
+    Idl(internalformat): Idl<u32>,
+    Idl(width): Idl<i32>,
+    Idl(height): Idl<i32>,
   ) {
     canvas_c::canvas_native_webgl2_tex_storage2d(
       target,
@@ -1291,12 +1291,12 @@ impl web_g_l_2_rendering_context {
   #[napi]
   pub fn tex_storage_3_d(
     &self,
-    target: u32,
-    levels: i32,
-    internalformat: u32,
-    width: i32,
-    height: i32,
-    depth: i32,
+    Idl(target): Idl<u32>,
+    Idl(levels): Idl<i32>,
+    Idl(internalformat): Idl<u32>,
+    Idl(width): Idl<i32>,
+    Idl(height): Idl<i32>,
+    Idl(depth): Idl<i32>,
   ) {
     canvas_c::canvas_native_webgl2_tex_storage3d(
       target,
@@ -1312,16 +1312,16 @@ impl web_g_l_2_rendering_context {
   #[napi]
   pub fn tex_sub_image_3_d(
     &self,
-    target: u32,
-    level: i32,
-    xoffset: i32,
-    yoffset: i32,
-    zoffset: i32,
-    width: i32,
-    height: i32,
-    depth: i32,
-    format: u32,
-    type_: u32,
+    Idl(target): Idl<u32>,
+    Idl(level): Idl<i32>,
+    Idl(xoffset): Idl<i32>,
+    Idl(yoffset): Idl<i32>,
+    Idl(zoffset): Idl<i32>,
+    Idl(width): Idl<i32>,
+    Idl(height): Idl<i32>,
+    Idl(depth): Idl<i32>,
+    Idl(format): Idl<u32>,
+    Idl(type_): Idl<u32>,
     src_data: Either8<
       i64,
       Buffer,
@@ -1414,7 +1414,7 @@ impl web_g_l_2_rendering_context {
     &self,
     program: &WebGLProgram,
     varyings: Vec<String>,
-    buffer_mode: u32,
+    Idl(buffer_mode): Idl<u32>,
   ) {
     let state = unsafe { &mut *self.state };
     state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_transform_feedback_varyings(
@@ -1426,12 +1426,12 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi(js_name = "uniform1ui")]
-  pub fn uniform1ui(&self, location: &WebGLUniformLocation, v0: u32) {
+  pub fn uniform1ui(&self, location: &WebGLUniformLocation, Idl(v0): Idl<u32>) {
     canvas_c::canvas_native_webgl2_uniform1ui(location.0, v0, self.state)
   }
 
   #[napi(js_name = "uniform1uiv")]
-  pub fn uniform1uiv(&self, location: &WebGLUniformLocation, data: Either<Vec<u32>, Uint32Array>) {
+  pub fn uniform1uiv(&self, location: &WebGLUniformLocation, data: Either<Seq<u32>, Uint32Array>) {
     match data {
       Either::A(array) => canvas_c::canvas_native_webgl2_uniform1uiv(
         location.0,
@@ -1449,12 +1449,12 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi(js_name = "uniform2ui")]
-  pub fn uniform2ui(&self, location: &WebGLUniformLocation, v0: u32, v1: u32) {
+  pub fn uniform2ui(&self, location: &WebGLUniformLocation, Idl(v0): Idl<u32>, Idl(v1): Idl<u32>) {
     canvas_c::canvas_native_webgl2_uniform2ui(location.0, v0, v1, self.state)
   }
 
   #[napi(js_name = "uniform2uiv")]
-  pub fn uniform2uiv(&self, location: &WebGLUniformLocation, data: Either<Vec<u32>, Uint32Array>) {
+  pub fn uniform2uiv(&self, location: &WebGLUniformLocation, data: Either<Seq<u32>, Uint32Array>) {
     match data {
       Either::A(array) => canvas_c::canvas_native_webgl2_uniform2uiv(
         location.0,
@@ -1476,12 +1476,12 @@ impl web_g_l_2_rendering_context {
   /* Miscellaneous constants */
 
   #[napi(js_name = "uniform3ui")]
-  pub fn uniform3ui(&self, location: &WebGLUniformLocation, v0: u32, v1: u32, v2: u32) {
+  pub fn uniform3ui(&self, location: &WebGLUniformLocation, Idl(v0): Idl<u32>, Idl(v1): Idl<u32>, Idl(v2): Idl<u32>) {
     canvas_c::canvas_native_webgl2_uniform3ui(location.0, v0, v1, v2, self.state)
   }
 
   #[napi(js_name = "uniform3uiv")]
-  pub fn uniform3uiv(&self, location: &WebGLUniformLocation, data: Either<Vec<u32>, Uint32Array>) {
+  pub fn uniform3uiv(&self, location: &WebGLUniformLocation, data: Either<Seq<u32>, Uint32Array>) {
     match data {
       Either::A(array) => canvas_c::canvas_native_webgl2_uniform3uiv(
         location.0,
@@ -1499,12 +1499,12 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi(js_name = "uniform4ui")]
-  pub fn uniform4ui(&self, location: &WebGLUniformLocation, v0: u32, v1: u32, v2: u32, v3: u32) {
+  pub fn uniform4ui(&self, location: &WebGLUniformLocation, Idl(v0): Idl<u32>, Idl(v1): Idl<u32>, Idl(v2): Idl<u32>, Idl(v3): Idl<u32>) {
     canvas_c::canvas_native_webgl2_uniform4ui(location.0, v0, v1, v2, v3, self.state)
   }
 
   #[napi(js_name = "uniform4uiv")]
-  pub fn uniform4uiv(&self, location: &WebGLUniformLocation, data: Either<Vec<u32>, Uint32Array>) {
+  pub fn uniform4uiv(&self, location: &WebGLUniformLocation, data: Either<Seq<u32>, Uint32Array>) {
     match data {
       Either::A(array) => canvas_c::canvas_native_webgl2_uniform4uiv(
         location.0,
@@ -1525,8 +1525,8 @@ impl web_g_l_2_rendering_context {
   pub fn uniform_block_binding(
     &self,
     program: &WebGLProgram,
-    uniform_block_index: u32,
-    uniform_block_binding: u32,
+    Idl(uniform_block_index): Idl<u32>,
+    Idl(uniform_block_binding): Idl<u32>,
   ) {
     canvas_c::canvas_native_webgl2_uniform_block_binding(
       program.0,
@@ -1540,7 +1540,7 @@ impl web_g_l_2_rendering_context {
   pub fn uniform_matrix2x3fv(
     &self,
     location: &WebGLUniformLocation,
-    transpose: bool,
+    Idl(transpose): Idl<bool>,
     data: Float32Array,
   ) {
     canvas_c::canvas_native_webgl2_uniform_matrix2x3fv(
@@ -1556,7 +1556,7 @@ impl web_g_l_2_rendering_context {
   pub fn uniform_matrix2x4fv(
     &self,
     location: &WebGLUniformLocation,
-    transpose: bool,
+    Idl(transpose): Idl<bool>,
     data: Float32Array,
   ) {
     canvas_c::canvas_native_webgl2_uniform_matrix2x4fv(
@@ -1572,7 +1572,7 @@ impl web_g_l_2_rendering_context {
   pub fn uniform_matrix3x2fv(
     &self,
     location: &WebGLUniformLocation,
-    transpose: bool,
+    Idl(transpose): Idl<bool>,
     data: Float32Array,
   ) {
     canvas_c::canvas_native_webgl2_uniform_matrix3x2fv(
@@ -1588,7 +1588,7 @@ impl web_g_l_2_rendering_context {
   pub fn uniform_matrix3x4fv(
     &self,
     location: &WebGLUniformLocation,
-    transpose: bool,
+    Idl(transpose): Idl<bool>,
     data: Float32Array,
   ) {
     canvas_c::canvas_native_webgl2_uniform_matrix3x4fv(
@@ -1604,7 +1604,7 @@ impl web_g_l_2_rendering_context {
   pub fn uniform_matrix4x2fv(
     &self,
     location: &WebGLUniformLocation,
-    transpose: bool,
+    Idl(transpose): Idl<bool>,
     data: Float32Array,
   ) {
     canvas_c::canvas_native_webgl2_uniform_matrix4x2fv(
@@ -1620,7 +1620,7 @@ impl web_g_l_2_rendering_context {
   pub fn uniform_matrix4x3fv(
     &self,
     location: &WebGLUniformLocation,
-    transpose: bool,
+    Idl(transpose): Idl<bool>,
     data: Float32Array,
   ) {
     canvas_c::canvas_native_webgl2_uniform_matrix4x3fv(
@@ -1633,27 +1633,27 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi(js_name = "vertexAttribIPointer", ts_args_type = "index: number, size: number, type: number, stride: number, offset: number")]
-  pub fn vertex_attrib_i_pointer(&self, index: u32, size: i32, type_: u32, stride: i32, offset: i64) {
+  pub fn vertex_attrib_i_pointer(&self, Idl(index): Idl<u32>, Idl(size): Idl<i32>, Idl(type_): Idl<u32>, Idl(stride): Idl<i32>, Idl(offset): Idl<i64>) {
     canvas_c::canvas_native_webgl2_vertex_attrib_i_pointer(index, size, type_, stride, offset as isize, self.state)
   }
 
   #[napi]
-  pub fn vertex_attrib_divisor(&self, index: u32, divisor: u32) {
+  pub fn vertex_attrib_divisor(&self, Idl(index): Idl<u32>, Idl(divisor): Idl<u32>) {
     canvas_c::canvas_native_webgl2_vertex_attrib_divisor(index, divisor, self.state)
   }
 
   #[napi(js_name = "vertexAttribI4i")]
-  pub fn vertex_attrib_i4i(&self, index: u32, v0: i32, v1: i32, v2: i32, v3: i32) {
+  pub fn vertex_attrib_i4i(&self, Idl(index): Idl<u32>, Idl(v0): Idl<i32>, Idl(v1): Idl<i32>, Idl(v2): Idl<i32>, Idl(v3): Idl<i32>) {
     canvas_c::canvas_native_webgl2_vertex_attrib_i4i(index, v0, v1, v2, v3, self.state)
   }
 
   #[napi(js_name = "vertexAttribI4ui")]
-  pub fn vertex_attrib_i4ui(&self, index: u32, v0: u32, v1: u32, v2: u32, v3: u32) {
+  pub fn vertex_attrib_i4ui(&self, Idl(index): Idl<u32>, Idl(v0): Idl<u32>, Idl(v1): Idl<u32>, Idl(v2): Idl<u32>, Idl(v3): Idl<u32>) {
     canvas_c::canvas_native_webgl2_vertex_attrib_i4ui(index, v0, v1, v2, v3, self.state)
   }
 
   #[napi(js_name = "vertexAttribI4iv")]
-  pub fn vertex_attrib_i4iv(&self, index: u32, value: Either<Vec<i32>, Int32Array>) {
+  pub fn vertex_attrib_i4iv(&self, Idl(index): Idl<u32>, value: Either<Seq<i32>, Int32Array>) {
     match value {
       Either::A(array) => canvas_c::canvas_native_webgl2_vertex_attrib_i4iv(
         index,
@@ -1671,7 +1671,7 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi(js_name = "vertexAttribI4uiv")]
-  pub fn vertex_attrib_i4uiv(&self, index: u32, value: Either<Vec<u32>, Uint32Array>) {
+  pub fn vertex_attrib_i4uiv(&self, Idl(index): Idl<u32>, value: Either<Seq<u32>, Uint32Array>) {
     match value {
       Either::A(array) => canvas_c::canvas_native_webgl2_vertex_attrib_i4uiv(
         index,

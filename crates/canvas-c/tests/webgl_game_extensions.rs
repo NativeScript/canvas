@@ -284,6 +284,73 @@ fn multi_draw_draws_each_range() {
     });
 }
 
+fn c_string(value: *const std::ffi::c_char) -> String {
+    let text = unsafe { CStr::from_ptr(value) }.to_string_lossy().into_owned();
+    canvas_c::canvas_native_string_destroy(value as _);
+    text
+}
+
+#[test]
+fn multi_draw_shaders_read_gl_draw_id() {
+    each(|version, state| {
+        let ext = extension("WEBGL_multi_draw", state).expect("WEBGL_multi_draw");
+        let draw = canvas_c::canvas_native_webgl_context_extension_to_webgl_multi_draw(ext);
+        strips(state);
+
+        let (header, attribute_kw, varying_out, varying_in, color) = if version == 2 {
+            ("#version 300 es\n", "in", "out", "in", "out vec4 color;\n")
+        } else {
+            ("", "attribute", "varying", "varying", "")
+        };
+        let vertex = format!(
+            "{header}#extension GL_ANGLE_multi_draw : require\n{attribute_kw} vec2 p;\n{varying_out} float id;\nvoid main() {{ id = float(gl_DrawID); gl_Position = vec4(p, 0.0, 1.0); }}\n"
+        );
+        let fragment = format!(
+            "{header}precision mediump float;\n{color}{varying_in} float id;\nvoid main() {{ {} = vec4(1.0 - id, id, 0.0, 1.0); }}\n",
+            if version == 2 { "color" } else { "gl_FragColor" }
+        );
+        let vs = shader(VERTEX_SHADER, &vertex, state);
+        assert_eq!(
+            c_string(canvas_c::canvas_native_webgl_get_shader_source(vs, state)),
+            vertex,
+            "getShaderSource, WebGL {version}"
+        );
+        let info_log = c_string(canvas_c::canvas_native_webgl_get_shader_info_log(vs, state));
+        let program = canvas_c::canvas_native_webgl_create_program(state);
+        canvas_c::canvas_native_webgl_attach_shader(program, vs, state);
+        canvas_c::canvas_native_webgl_attach_shader(
+            program,
+            shader(FRAGMENT_SHADER, &fragment, state),
+            state,
+        );
+        canvas_c::canvas_native_webgl_link_program(program, state);
+        let result = canvas_c::canvas_native_webgl_get_program_parameter(program, LINK_STATUS, state);
+        assert!(
+            canvas_c::canvas_native_webgl_result_get_bool(result),
+            "link, WebGL {version}: {info_log}"
+        );
+        canvas_c::canvas_native_webgl_WebGLResult_destroy(result);
+        canvas_c::canvas_native_webgl_use_program(program, state);
+        attribute(program, &[
+            0., 0.,
+            -1., -1., -0.5, -1., -1., 1., -0.5, 1.,
+            0.5, -1., 1., -1., 0.5, 1., 1., 1.,
+        ], state);
+
+        let (firsts, counts) = ([1, 5], [4, 4]);
+        canvas_c::canvas_native_webgl_multi_draw_arrays(
+            TRIANGLE_STRIP, firsts.as_ptr(), 2, 0, counts.as_ptr(), 2, 0, 2, draw,
+        );
+        assert_eq!(pixel(8, 32, state), [255, 0, 0, 255], "draw 0, WebGL {version}");
+        assert_eq!(pixel(56, 32, state), [0, 255, 0, 255], "draw 1, WebGL {version}");
+
+        canvas_c::canvas_native_webgl_draw_arrays(TRIANGLE_STRIP, 5, 4, state);
+        assert_eq!(pixel(56, 32, state), [255, 0, 0, 255], "plain draw, WebGL {version}");
+
+        canvas_c::canvas_native_webgl_WEBGL_multi_draw_destroy(draw);
+    });
+}
+
 /// Draws one compressed 4x4 block over the canvas and reads the centre texel.
 fn sample(format: u32, block: &[u8], state: *mut WebGLState) -> [u8; 4] {
     canvas_c::canvas_native_webgl_viewport(0, 0, SIZE, SIZE, state);
@@ -489,4 +556,77 @@ fn timer_queries_time_a_draw() {
             canvas_c::canvas_native_webgl_EXT_disjoint_timer_query_webgl2_destroy(timer);
         }
     });
+}
+
+/// `cargo test ... --test webgl_game_extensions -- --ignored --nocapture multi_draw_bench`
+#[test]
+#[ignore]
+fn multi_draw_bench() {
+    const DRAWS: usize = 1000;
+    const FRAMES: usize = 200;
+    for threaded in [false, true] {
+        let Some(state) = create(2, threaded) else {
+            return;
+        };
+        let ext = extension("WEBGL_multi_draw", state).expect("WEBGL_multi_draw");
+        let draw = canvas_c::canvas_native_webgl_context_extension_to_webgl_multi_draw(ext);
+        let firsts = vec![1; DRAWS];
+        let counts = vec![4; DRAWS];
+        let time = |label: &str, frame: &dyn Fn()| {
+            frame();
+            canvas_c::canvas_native_webgl_finish(state);
+            let start = std::time::Instant::now();
+            for _ in 0..FRAMES {
+                frame();
+            }
+            canvas_c::canvas_native_webgl_finish(state);
+            let per_frame = start.elapsed().as_secs_f64() * 1e3 / FRAMES as f64;
+            println!("threaded={threaded} {label}: {per_frame:.3} ms per {DRAWS} draws");
+        };
+
+        strips(state);
+        time("drawArrays loop", &|| {
+            for _ in 0..DRAWS {
+                canvas_c::canvas_native_webgl_draw_arrays(TRIANGLE_STRIP, 1, 4, state);
+            }
+        });
+        let multi = || {
+            canvas_c::canvas_native_webgl_multi_draw_arrays(
+                TRIANGLE_STRIP,
+                firsts.as_ptr(),
+                DRAWS,
+                0,
+                counts.as_ptr(),
+                DRAWS,
+                0,
+                DRAWS as i32,
+                draw,
+            );
+        };
+        time("multiDrawArrays", &multi);
+
+        let vertex = "#extension GL_ANGLE_multi_draw : require\nattribute vec2 p;\nvarying float id;\nvoid main() { id = float(gl_DrawID); gl_Position = vec4(p, 0.0, 1.0); }\n";
+        let vs = shader(VERTEX_SHADER, vertex, state);
+        let fs = shader(
+            FRAGMENT_SHADER,
+            "precision mediump float;\nvarying float id;\nvoid main() { gl_FragColor = vec4(id, 1.0, 0.0, 1.0); }\n",
+            state,
+        );
+        let program = canvas_c::canvas_native_webgl_create_program(state);
+        canvas_c::canvas_native_webgl_attach_shader(program, vs, state);
+        canvas_c::canvas_native_webgl_attach_shader(program, fs, state);
+        canvas_c::canvas_native_webgl_link_program(program, state);
+        let result = canvas_c::canvas_native_webgl_get_program_parameter(program, LINK_STATUS, state);
+        let linked = canvas_c::canvas_native_webgl_result_get_bool(result);
+        canvas_c::canvas_native_webgl_WebGLResult_destroy(result);
+        if linked {
+            canvas_c::canvas_native_webgl_use_program(program, state);
+            time("multiDrawArrays, gl_DrawID shader", &multi);
+        } else {
+            println!("threaded={threaded} gl_DrawID shader does not link");
+        }
+
+        canvas_c::canvas_native_webgl_WEBGL_multi_draw_destroy(draw);
+        canvas_c::canvas_native_webgl_state_destroy(state);
+    }
 }

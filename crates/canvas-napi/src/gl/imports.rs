@@ -9,6 +9,7 @@ macro_rules! webgl_context_imports {
     use crate::gl::webgl_texture::WebGLTexture;
 
     use napi::*;
+    use crate::webidl::{Idl, Seq};
 
     use crate::gl::webgl_active_info::web_g_l_active_info;
     use crate::gl::webgl_shader_precision_format::web_g_l_shader_precision_format;

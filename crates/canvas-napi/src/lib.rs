@@ -22,6 +22,7 @@ mod host;
 mod frame;
 mod logger;
 mod fast;
+mod webidl;
 mod image_bitmap;
 mod offscreen;
 mod module;

@@ -1262,6 +1262,10 @@ pub fn canvas_native_webgl_get_extension(
         return Some(Box::new(WEBGL_compressed_texture_s3tc_srgb::new()));
     } else if name.eq("WEBGL_multi_draw") && (version == WebGLVersion::V2 || context_is_es3()) {
         return Some(Box::new(WEBGL_multi_draw));
+    } else if name.eq("WEBGL_compressed_texture_astc") {
+        return astc(&extensions);
+    } else if name.eq("WEBGL_debug_renderer_info") {
+        return Some(Box::new(WEBGL_debug_renderer_info));
     } else if name.eq("EXT_sRGB") && extensions.contains("GL_EXT_sRGB") {
         return Some(Box::new(EXT_sRGB::new()));
     } else if name.eq("EXT_shader_texture_lod") && extensions.contains("GL_EXT_shader_texture_lod")
@@ -1387,6 +1391,10 @@ pub fn canvas_native_webgl_get_extension(
     // WebGL 1 offers ANGLE_instanced_arrays unconditionally here, which is all this needs.
     if name == "WEBGL_multi_draw" {
         return Some(Box::new(WEBGL_multi_draw));
+    } else if name == "WEBGL_compressed_texture_astc" {
+        return astc(&extensions);
+    } else if name == "WEBGL_debug_renderer_info" {
+        return Some(Box::new(WEBGL_debug_renderer_info));
     } else if name == "WEBGL_compressed_texture_pvrtc"
         && extensions.contains("GL_IMG_texture_compression_pvrtc")
     {
@@ -1708,7 +1716,14 @@ pub fn canvas_native_webgl_get_parameter(pname: u32, state: &mut WebGLState) -> 
         gl_bindings::RENDERER
         | gl_bindings::SHADING_LANGUAGE_VERSION
         | gl_bindings::VENDOR
-        | gl_bindings::VERSION => {
+        | gl_bindings::VERSION
+        | WEBGL_debug_renderer_info::UNMASKED_VENDOR_WEBGL
+        | WEBGL_debug_renderer_info::UNMASKED_RENDERER_WEBGL => {
+            let pname = match pname {
+                WEBGL_debug_renderer_info::UNMASKED_VENDOR_WEBGL => gl_bindings::VENDOR,
+                WEBGL_debug_renderer_info::UNMASKED_RENDERER_WEBGL => gl_bindings::RENDERER,
+                pname => pname,
+            };
             let params = unsafe { gl_bindings::GetString(pname) };
             if params.is_null() {
                 return WebGLResult::None;
@@ -1940,12 +1955,14 @@ const WEBGL_EXTENSIONS: &[(&str, bool, bool)] = &[
     ("OES_texture_half_float_linear", true, false),
     ("OES_vertex_array_object", true, false),
     ("WEBGL_color_buffer_float", true, false),
+    ("WEBGL_compressed_texture_astc", true, true),
     ("WEBGL_compressed_texture_atc", true, true),
     ("WEBGL_compressed_texture_etc", true, true),
     ("WEBGL_compressed_texture_etc1", true, true),
     ("WEBGL_compressed_texture_pvrtc", true, true),
     ("WEBGL_compressed_texture_s3tc", true, true),
     ("WEBGL_compressed_texture_s3tc_srgb", true, true),
+    ("WEBGL_debug_renderer_info", true, true),
     ("WEBGL_depth_texture", true, false),
     ("WEBGL_draw_buffers", true, false),
     ("WEBGL_lose_context", true, true),
@@ -1962,6 +1979,16 @@ pub fn canvas_native_webgl_get_supported_extensions(state: &mut WebGLState) -> V
         .filter(|(name, _, _)| canvas_native_webgl_get_extension(name, state).is_some())
         .map(|(name, _, _)| name.to_string())
         .collect()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn astc(extensions: &str) -> Option<Box<dyn WebGLExtension>> {
+    let listed = |name: &str| extensions.split(' ').any(|e| e == name);
+    listed("GL_KHR_texture_compression_astc_ldr").then(|| {
+        Box::new(WEBGL_compressed_texture_astc {
+            hdr: listed("GL_KHR_texture_compression_astc_hdr"),
+        }) as Box<dyn WebGLExtension>
+    })
 }
 
 /// Whether the context is OpenGL ES 3 or later (core instancing). Parses `VERSION`: asking ES 2

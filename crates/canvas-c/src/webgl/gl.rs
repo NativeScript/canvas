@@ -62,6 +62,8 @@ pub enum WebGLExtensionType {
     WebGLExtensionTypeEXT_texture_compression_bptc,
     WebGLExtensionTypeWEBGL_multi_draw,
     WebGLExtensionTypeEXT_disjoint_timer_query_webgl2,
+    WebGLExtensionTypeWEBGL_compressed_texture_astc,
+    WebGLExtensionTypeWEBGL_debug_renderer_info,
 }
 
 impl Into<WebGLExtensionType> for canvas_webgl::prelude::WebGLExtensionType {
@@ -153,6 +155,12 @@ impl Into<WebGLExtensionType> for canvas_webgl::prelude::WebGLExtensionType {
             }
             canvas_webgl::prelude::WebGLExtensionType::WEBGL_multi_draw => {
                 WebGLExtensionType::WebGLExtensionTypeWEBGL_multi_draw
+            }
+            canvas_webgl::prelude::WebGLExtensionType::WEBGL_compressed_texture_astc => {
+                WebGLExtensionType::WebGLExtensionTypeWEBGL_compressed_texture_astc
+            }
+            canvas_webgl::prelude::WebGLExtensionType::WEBGL_debug_renderer_info => {
+                WebGLExtensionType::WebGLExtensionTypeWEBGL_debug_renderer_info
             }
             canvas_webgl::prelude::WebGLExtensionType::EXT_disjoint_timer_query_webgl2 => {
                 WebGLExtensionType::WebGLExtensionTypeEXT_disjoint_timer_query_webgl2
@@ -1211,6 +1219,27 @@ pub extern "C" fn canvas_native_webgl_EXT_texture_compression_bptc_destroy(
         return;
     }
     let _ = unsafe { Box::from_raw(value) };
+}
+
+/// Whether WEBGL_compressed_texture_astc's `getSupportedProfiles` includes "hdr".
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_WEBGL_compressed_texture_astc_supports_hdr(
+    ext: *const WebGLExtension,
+) -> bool {
+    let Some(ext) = (unsafe { ext.as_ref() }) else {
+        return false;
+    };
+    match ext.0.as_ref() {
+        Some(inner)
+            if inner.extension_type()
+                == canvas_webgl::prelude::WebGLExtensionType::WEBGL_compressed_texture_astc =>
+        {
+            let astc = &**inner as *const dyn canvas_webgl::prelude::WebGLExtension
+                as *const canvas_webgl::prelude::WEBGL_compressed_texture_astc;
+            unsafe { (*astc).hdr }
+        }
+        _ => false,
+    }
 }
 
 #[allow(non_camel_case_types)]

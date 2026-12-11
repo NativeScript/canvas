@@ -379,6 +379,32 @@ function registerExtensions(version: 1 | 2) {
 			near(pixel, [255, 1, 127, 255], 2, 'BC7 texel');
 		});
 
+		test('WEBGL_compressed_texture_astc decodes a constant-colour block', () => {
+			const { gl } = makeGL(version);
+			const ext = gl.getExtension('WEBGL_compressed_texture_astc');
+			if (!ext) {
+				return;
+			}
+			equal(ext.COMPRESSED_RGBA_ASTC_4x4_KHR, 0x93b0);
+			equal(ext.COMPRESSED_SRGB8_ALPHA8_ASTC_12x12_KHR, 0x93dd);
+			ok(ext.getSupportedProfiles().includes('ldr'), 'ldr profile');
+			// Void-extent header, then RGBA as UNORM16.
+			const block = new Uint8Array([0xfc, 0xfd, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x80, 0xff, 0xff]);
+			near(sampleCompressed(gl, ext.COMPRESSED_RGBA_ASTC_4x4_KHR, block), [255, 0, 128, 255], 2, 'ASTC texel');
+		});
+
+		test('WEBGL_debug_renderer_info unmasks the vendor and renderer', () => {
+			const { gl } = makeGL(version);
+			const ext = gl.getExtension('WEBGL_debug_renderer_info');
+			ok(ext, 'WEBGL_debug_renderer_info is not offered');
+			equal(ext.UNMASKED_VENDOR_WEBGL, 0x9245);
+			equal(ext.UNMASKED_RENDERER_WEBGL, 0x9246);
+			const renderer = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+			console.log(`WEBGL_RENDERER|${label}|${gl.getParameter(ext.UNMASKED_VENDOR_WEBGL)}|${renderer}`);
+			ok(typeof renderer === 'string' && renderer.length > 0, 'renderer string');
+			equal(renderer, gl.getParameter(gl.RENDERER));
+		});
+
 		test('WEBGL_compressed_texture_s3tc_srgb decodes from sRGB', () => {
 			const { gl } = makeGL(version);
 			const srgb = gl.getExtension('WEBGL_compressed_texture_s3tc_srgb');

@@ -39,6 +39,11 @@ const EXTENSIONS: &[(&str, u8, &[&str])] = &[
     ("OES_texture_half_float_linear", V1, &["GL_OES_texture_half_float_linear"]),
     ("OES_vertex_array_object", V1, &["GL_OES_vertex_array_object"]),
     ("WEBGL_color_buffer_float", V1, &["GL_CHROMIUM_color_buffer_float_rgba"]),
+    (
+        "WEBGL_compressed_texture_astc",
+        BOTH,
+        &["GL_KHR_texture_compression_astc_ldr"],
+    ),
     ("WEBGL_compressed_texture_etc", BOTH, &["GL_ANGLE_compressed_texture_etc"]),
     ("WEBGL_compressed_texture_etc1", BOTH, &["GL_OES_compressed_ETC1_RGB8_texture"]),
     (
@@ -55,6 +60,7 @@ const EXTENSIONS: &[(&str, u8, &[&str])] = &[
         BOTH,
         &["GL_EXT_texture_compression_s3tc_srgb"],
     ),
+    ("WEBGL_debug_renderer_info", BOTH, &[]),
     ("WEBGL_depth_texture", V1, &["GL_ANGLE_depth_texture"]),
     ("WEBGL_draw_buffers", V1, &["GL_EXT_draw_buffers"]),
     ("WEBGL_lose_context", BOTH, &[]),
@@ -211,6 +217,10 @@ pub fn get_extension(name: &str, state: &mut WebGLState) -> Option<Box<dyn WebGL
         "OES_texture_half_float" => Box::new(OES_texture_half_float::new()),
         "OES_texture_half_float_linear" => Box::new(OES_texture_half_float_linear::new()),
         "OES_vertex_array_object" => Box::new(OES_vertex_array_object::new(state)),
+        "WEBGL_compressed_texture_astc" => Box::new(WEBGL_compressed_texture_astc {
+            hdr: enable_gl_extension("GL_KHR_texture_compression_astc_hdr"),
+        }),
+        "WEBGL_debug_renderer_info" => Box::new(WEBGL_debug_renderer_info),
         "WEBGL_compressed_texture_etc" => Box::new(WEBGL_compressed_texture_etc::new()),
         "WEBGL_compressed_texture_etc1" => Box::new(WEBGL_compressed_texture_etc1::new()),
         "WEBGL_compressed_texture_s3tc" => Box::new(WEBGL_compressed_texture_s3tc::new()),

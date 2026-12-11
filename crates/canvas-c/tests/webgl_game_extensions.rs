@@ -38,6 +38,11 @@ const GPU_DISJOINT_EXT: u32 = 0x8FBB;
 const COMPRESSED_RGBA_BPTC_UNORM_EXT: u32 = 0x8E8C;
 const COMPRESSED_RGB_S3TC_DXT1_EXT: u32 = 0x83F0;
 const COMPRESSED_SRGB_S3TC_DXT1_EXT: u32 = 0x8C4C;
+const COMPRESSED_RGBA_ASTC_4X4_KHR: u32 = 0x93B0;
+const VENDOR: u32 = 0x1F00;
+const RENDERER: u32 = 0x1F01;
+const UNMASKED_VENDOR_WEBGL: u32 = 0x9245;
+const UNMASKED_RENDERER_WEBGL: u32 = 0x9246;
 
 const SIZE: i32 = 64;
 
@@ -438,6 +443,44 @@ fn bptc_and_srgb_s3tc_decode() {
         } else {
             println!("WebGL {version}: no WEBGL_compressed_texture_s3tc_srgb");
         }
+    });
+}
+
+#[test]
+fn astc_decodes_a_void_extent_block() {
+    each(|version, state| {
+        let Some(ext) = extension("WEBGL_compressed_texture_astc", state) else {
+            println!("WebGL {version}: no WEBGL_compressed_texture_astc");
+            return;
+        };
+        let hdr = canvas_c::canvas_native_webgl_WEBGL_compressed_texture_astc_supports_hdr(ext);
+        println!("WebGL {version}: ASTC hdr {hdr}");
+        canvas_c::canvas_native_webgl_extension_destroy(ext);
+        // A constant-colour block: RGBA as UNORM16 after the void-extent header.
+        let block = [
+            0xFC, 0xFD, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x80, 0xFF,
+            0xFF,
+        ];
+        near(sample(COMPRESSED_RGBA_ASTC_4X4_KHR, &block, state), [255, 0, 128, 255], 2, "ASTC");
+    });
+}
+
+#[test]
+fn debug_renderer_info_unmasks_vendor_and_renderer() {
+    each(|_, state| {
+        let ext = extension("WEBGL_debug_renderer_info", state).expect("WEBGL_debug_renderer_info");
+        canvas_c::canvas_native_webgl_extension_destroy(ext);
+        let string = |pname: u32| {
+            let result = canvas_c::canvas_native_webgl_get_parameter(pname, state);
+            let value = c_string(canvas_c::canvas_native_webgl_result_get_string(result));
+            canvas_c::canvas_native_webgl_WebGLResult_destroy(result);
+            value
+        };
+        let (vendor, renderer) = (string(UNMASKED_VENDOR_WEBGL), string(UNMASKED_RENDERER_WEBGL));
+        println!("vendor {vendor:?}, renderer {renderer:?}");
+        assert!(!renderer.is_empty());
+        assert_eq!(vendor, string(VENDOR));
+        assert_eq!(renderer, string(RENDERER));
     });
 }
 

@@ -48,6 +48,8 @@ enum class NativeType {
     WEBGL_compressed_texture_s3tc_srgb,
     EXT_texture_compression_bptc,
     WEBGL_multi_draw,
+    WEBGL_compressed_texture_astc,
+    WEBGL_debug_renderer_info,
     EXT_disjoint_timer_query_webgl2,
     WEBGL_compressed_texture_etc,
     WEBGL_compressed_texture_pvrtc,

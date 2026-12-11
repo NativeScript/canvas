@@ -34,6 +34,18 @@ test('getSupportedExtensions lists WebGL names, per version', { skip }, () => {
 	assert.ok(!v2.includes('EXT_disjoint_timer_query'), 'the WebGL 1 timer extension on WebGL 2');
 });
 
+test('WEBGL_debug_renderer_info unmasks the vendor and renderer', { skip }, () => {
+	for (const version of [1, 2]) {
+		const gl = webgl(version);
+		const ext = gl.getExtension('WEBGL_debug_renderer_info');
+		assert.equal(ext.UNMASKED_RENDERER_WEBGL, 0x9246);
+		const renderer = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+		assert.ok(renderer.length > 0);
+		assert.equal(renderer, gl.getParameter(0x1f01));
+		assert.equal(gl.getParameter(ext.UNMASKED_VENDOR_WEBGL), gl.getParameter(0x1f00));
+	}
+});
+
 test('every supported extension comes back with its ext_name', { skip }, () => {
 	for (const version of [1, 2]) {
 		const gl = webgl(version);

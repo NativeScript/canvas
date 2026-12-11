@@ -536,6 +536,17 @@ macro_rules! impl_webgl_context {
                         EXT_disjoint_timer_query_webgl2(ext)
                             .to_js(env)
                     }
+                    "WEBGL_compressed_texture_astc" => {
+                        let hdr = canvas_c::canvas_native_webgl_WEBGL_compressed_texture_astc_supports_hdr(ext);
+                        canvas_c::canvas_native_webgl_extension_destroy(ext);
+                        WEBGL_compressed_texture_astc { hdr }
+                            .to_js(env)
+                    }
+                    "WEBGL_debug_renderer_info" => {
+                        canvas_c::canvas_native_webgl_extension_destroy(ext);
+                        WEBGL_debug_renderer_info
+                            .to_js(env)
+                    }
                     "EXT_texture_compression_bptc" => {
                         canvas_c::canvas_native_webgl_extension_destroy(ext);
                         EXT_texture_compression_bptc

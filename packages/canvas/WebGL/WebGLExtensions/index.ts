@@ -520,6 +520,34 @@ export class EXT_texture_compression_bptc {
 	}
 }
 
+const ASTC_BLOCKS = ['4x4', '5x4', '5x5', '6x5', '6x6', '8x5', '8x6', '8x8', '10x5', '10x6', '10x8', '10x10', '12x10', '12x12'];
+
+export class WEBGL_compressed_texture_astc {
+	[constant: string]: any;
+
+	constructor(private nativeInstance) {
+		for (const block of ASTC_BLOCKS) {
+			for (const name of [`COMPRESSED_RGBA_ASTC_${block}_KHR`, `COMPRESSED_SRGB8_ALPHA8_ASTC_${block}_KHR`]) {
+				this[name] = nativeInstance[name];
+			}
+		}
+	}
+
+	getSupportedProfiles(): string[] {
+		return Array.from(this.nativeInstance.getSupportedProfiles());
+	}
+}
+
+export class WEBGL_debug_renderer_info {
+	UNMASKED_VENDOR_WEBGL: number;
+	UNMASKED_RENDERER_WEBGL: number;
+
+	constructor(nativeInstance) {
+		this.UNMASKED_VENDOR_WEBGL = nativeInstance.UNMASKED_VENDOR_WEBGL;
+		this.UNMASKED_RENDERER_WEBGL = nativeInstance.UNMASKED_RENDERER_WEBGL;
+	}
+}
+
 type DrawList = Int32Array | number[];
 
 export class WEBGL_multi_draw {

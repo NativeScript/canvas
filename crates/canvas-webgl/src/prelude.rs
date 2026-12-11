@@ -64,6 +64,8 @@ pub enum WebGLExtensionType {
     EXT_texture_compression_bptc,
     WEBGL_multi_draw,
     EXT_disjoint_timer_query_webgl2,
+    WEBGL_compressed_texture_astc,
+    WEBGL_debug_renderer_info,
 }
 
 #[derive(Copy, Clone, Debug, PartialOrd, PartialEq)]
@@ -1439,6 +1441,61 @@ impl EXT_texture_compression_bptc {
 impl WebGLExtension for EXT_texture_compression_bptc {
     fn extension_type(&self) -> WebGLExtensionType {
         WebGLExtensionType::EXT_texture_compression_bptc
+    }
+}
+
+pub struct WEBGL_compressed_texture_astc {
+    pub hdr: bool,
+}
+
+#[allow(non_upper_case_globals)]
+impl WEBGL_compressed_texture_astc {
+    pub const COMPRESSED_RGBA_ASTC_4x4_KHR: u32 = 0x93B0;
+    pub const COMPRESSED_RGBA_ASTC_5x4_KHR: u32 = 0x93B1;
+    pub const COMPRESSED_RGBA_ASTC_5x5_KHR: u32 = 0x93B2;
+    pub const COMPRESSED_RGBA_ASTC_6x5_KHR: u32 = 0x93B3;
+    pub const COMPRESSED_RGBA_ASTC_6x6_KHR: u32 = 0x93B4;
+    pub const COMPRESSED_RGBA_ASTC_8x5_KHR: u32 = 0x93B5;
+    pub const COMPRESSED_RGBA_ASTC_8x6_KHR: u32 = 0x93B6;
+    pub const COMPRESSED_RGBA_ASTC_8x8_KHR: u32 = 0x93B7;
+    pub const COMPRESSED_RGBA_ASTC_10x5_KHR: u32 = 0x93B8;
+    pub const COMPRESSED_RGBA_ASTC_10x6_KHR: u32 = 0x93B9;
+    pub const COMPRESSED_RGBA_ASTC_10x8_KHR: u32 = 0x93BA;
+    pub const COMPRESSED_RGBA_ASTC_10x10_KHR: u32 = 0x93BB;
+    pub const COMPRESSED_RGBA_ASTC_12x10_KHR: u32 = 0x93BC;
+    pub const COMPRESSED_RGBA_ASTC_12x12_KHR: u32 = 0x93BD;
+    pub const COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR: u32 = 0x93D0;
+    pub const COMPRESSED_SRGB8_ALPHA8_ASTC_5x4_KHR: u32 = 0x93D1;
+    pub const COMPRESSED_SRGB8_ALPHA8_ASTC_5x5_KHR: u32 = 0x93D2;
+    pub const COMPRESSED_SRGB8_ALPHA8_ASTC_6x5_KHR: u32 = 0x93D3;
+    pub const COMPRESSED_SRGB8_ALPHA8_ASTC_6x6_KHR: u32 = 0x93D4;
+    pub const COMPRESSED_SRGB8_ALPHA8_ASTC_8x5_KHR: u32 = 0x93D5;
+    pub const COMPRESSED_SRGB8_ALPHA8_ASTC_8x6_KHR: u32 = 0x93D6;
+    pub const COMPRESSED_SRGB8_ALPHA8_ASTC_8x8_KHR: u32 = 0x93D7;
+    pub const COMPRESSED_SRGB8_ALPHA8_ASTC_10x5_KHR: u32 = 0x93D8;
+    pub const COMPRESSED_SRGB8_ALPHA8_ASTC_10x6_KHR: u32 = 0x93D9;
+    pub const COMPRESSED_SRGB8_ALPHA8_ASTC_10x8_KHR: u32 = 0x93DA;
+    pub const COMPRESSED_SRGB8_ALPHA8_ASTC_10x10_KHR: u32 = 0x93DB;
+    pub const COMPRESSED_SRGB8_ALPHA8_ASTC_12x10_KHR: u32 = 0x93DC;
+    pub const COMPRESSED_SRGB8_ALPHA8_ASTC_12x12_KHR: u32 = 0x93DD;
+}
+
+impl WebGLExtension for WEBGL_compressed_texture_astc {
+    fn extension_type(&self) -> WebGLExtensionType {
+        WebGLExtensionType::WEBGL_compressed_texture_astc
+    }
+}
+
+pub struct WEBGL_debug_renderer_info;
+
+impl WEBGL_debug_renderer_info {
+    pub const UNMASKED_VENDOR_WEBGL: u32 = 0x9245;
+    pub const UNMASKED_RENDERER_WEBGL: u32 = 0x9246;
+}
+
+impl WebGLExtension for WEBGL_debug_renderer_info {
+    fn extension_type(&self) -> WebGLExtensionType {
+        WebGLExtensionType::WEBGL_debug_renderer_info
     }
 }
 

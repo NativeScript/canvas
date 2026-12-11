@@ -701,6 +701,8 @@ typedef enum WebGLExtensionType {
   WebGLExtensionTypeWebGLExtensionTypeEXT_texture_compression_bptc,
   WebGLExtensionTypeWebGLExtensionTypeWEBGL_multi_draw,
   WebGLExtensionTypeWebGLExtensionTypeEXT_disjoint_timer_query_webgl2,
+  WebGLExtensionTypeWebGLExtensionTypeWEBGL_compressed_texture_astc,
+  WebGLExtensionTypeWebGLExtensionTypeWEBGL_debug_renderer_info,
 } WebGLExtensionType;
 
 typedef enum WebGLResultType {
@@ -4442,6 +4444,11 @@ void canvas_native_webgl_EXT_disjoint_timer_query_destroy(struct EXT_disjoint_ti
 void canvas_native_webgl_EXT_disjoint_timer_query_webgl2_destroy(struct EXT_disjoint_timer_query_webgl2 *value);
 
 void canvas_native_webgl_EXT_texture_compression_bptc_destroy(struct EXT_texture_compression_bptc *value);
+
+/**
+ * Whether WEBGL_compressed_texture_astc's `getSupportedProfiles` includes "hdr".
+ */
+bool canvas_native_webgl_WEBGL_compressed_texture_astc_supports_hdr(const struct WebGLExtension *ext);
 
 void canvas_native_webgl_WEBGL_multi_draw_destroy(struct WEBGL_multi_draw *value);
 

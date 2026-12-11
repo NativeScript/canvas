@@ -390,7 +390,9 @@ pub(crate) fn get_parameter_inner<'env>(
     gl_bindings::RENDERER
     | gl_bindings::SHADING_LANGUAGE_VERSION
     | gl_bindings::VENDOR
-    | gl_bindings::VERSION => {
+    | gl_bindings::VERSION
+    | 0x9245 // UNMASKED_VENDOR_WEBGL
+    | 0x9246 => {
       let ret = canvas_c::canvas_native_webgl_result_get_string(result);
       if ret.is_null() {
         return Null.to_js(env);

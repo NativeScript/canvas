@@ -588,7 +588,9 @@ v8::Local<v8::Value> WebGLRenderingContext::GetParameterInternal(v8::Isolate *is
         case GL_RENDERER:
         case GL_SHADING_LANGUAGE_VERSION:
         case GL_VENDOR:
-        case GL_VERSION: {
+        case GL_VERSION:
+        case 0x9245: // UNMASKED_VENDOR_WEBGL
+        case 0x9246: { // UNMASKED_RENDERER_WEBGL
             auto ret = canvas_native_webgl_result_get_string(result);
             auto value = new OneByteStringResource((char *) ret);
             return scope.Escape(v8::String::NewExternalOneByte(isolate, value).ToLocalChecked());
@@ -2481,6 +2483,20 @@ void WebGLRenderingContext::GetExtension(const v8::FunctionCallbackInfo<v8::Valu
         case WebGLExtensionType::WebGLExtensionTypeWebGLExtensionTypeEXT_texture_compression_bptc: {
             auto ret = EXT_texture_compression_bptcImpl::NewInstance(isolate,
                                                                      new EXT_texture_compression_bptcImpl());
+            args.GetReturnValue().Set(ret);
+            canvas_native_webgl_extension_destroy(ext);
+            return;
+        }
+        case WebGLExtensionType::WebGLExtensionTypeWebGLExtensionTypeWEBGL_compressed_texture_astc: {
+            auto hdr = canvas_native_webgl_WEBGL_compressed_texture_astc_supports_hdr(ext);
+            auto ret = WEBGL_compressed_texture_astcImpl::NewInstance(isolate,
+                                                                      new WEBGL_compressed_texture_astcImpl(hdr));
+            args.GetReturnValue().Set(ret);
+            canvas_native_webgl_extension_destroy(ext);
+            return;
+        }
+        case WebGLExtensionType::WebGLExtensionTypeWebGLExtensionTypeWEBGL_debug_renderer_info: {
+            auto ret = WEBGL_debug_renderer_infoImpl::NewInstance(isolate, new WEBGL_debug_renderer_infoImpl());
             args.GetReturnValue().Set(ret);
             canvas_native_webgl_extension_destroy(ext);
             return;

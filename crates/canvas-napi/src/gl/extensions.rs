@@ -184,6 +184,171 @@ constant_extension!(
 );
 
 constant_extension!(
+  WEBGL_debug_renderer_info,
+  "WEBGL_debug_renderer_info",
+  "UNMASKED_VENDOR_WEBGL" unmasked_vendor_webgl = 0x9245,
+  "UNMASKED_RENDERER_WEBGL" unmasked_renderer_webgl = 0x9246,
+);
+
+#[napi(js_name = "WEBGL_compressed_texture_astc")]
+pub struct WEBGL_compressed_texture_astc {
+  pub(crate) hdr: bool,
+}
+
+#[napi]
+impl WEBGL_compressed_texture_astc {
+  #[napi(getter, js_name = "ext_name")]
+  pub fn ext_name(&self) -> &'static str {
+    "WEBGL_compressed_texture_astc"
+  }
+
+  #[napi(js_name = "getSupportedProfiles")]
+  pub fn get_supported_profiles(&self) -> Vec<&'static str> {
+    if self.hdr { vec!["ldr", "hdr"] } else { vec!["ldr"] }
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_RGBA_ASTC_4x4_KHR")]
+  pub fn compressed_rgba_astc_4x4_khr(&self) -> u32 {
+    0x93B0
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_RGBA_ASTC_5x4_KHR")]
+  pub fn compressed_rgba_astc_5x4_khr(&self) -> u32 {
+    0x93B1
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_RGBA_ASTC_5x5_KHR")]
+  pub fn compressed_rgba_astc_5x5_khr(&self) -> u32 {
+    0x93B2
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_RGBA_ASTC_6x5_KHR")]
+  pub fn compressed_rgba_astc_6x5_khr(&self) -> u32 {
+    0x93B3
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_RGBA_ASTC_6x6_KHR")]
+  pub fn compressed_rgba_astc_6x6_khr(&self) -> u32 {
+    0x93B4
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_RGBA_ASTC_8x5_KHR")]
+  pub fn compressed_rgba_astc_8x5_khr(&self) -> u32 {
+    0x93B5
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_RGBA_ASTC_8x6_KHR")]
+  pub fn compressed_rgba_astc_8x6_khr(&self) -> u32 {
+    0x93B6
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_RGBA_ASTC_8x8_KHR")]
+  pub fn compressed_rgba_astc_8x8_khr(&self) -> u32 {
+    0x93B7
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_RGBA_ASTC_10x5_KHR")]
+  pub fn compressed_rgba_astc_10x5_khr(&self) -> u32 {
+    0x93B8
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_RGBA_ASTC_10x6_KHR")]
+  pub fn compressed_rgba_astc_10x6_khr(&self) -> u32 {
+    0x93B9
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_RGBA_ASTC_10x8_KHR")]
+  pub fn compressed_rgba_astc_10x8_khr(&self) -> u32 {
+    0x93BA
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_RGBA_ASTC_10x10_KHR")]
+  pub fn compressed_rgba_astc_10x10_khr(&self) -> u32 {
+    0x93BB
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_RGBA_ASTC_12x10_KHR")]
+  pub fn compressed_rgba_astc_12x10_khr(&self) -> u32 {
+    0x93BC
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_RGBA_ASTC_12x12_KHR")]
+  pub fn compressed_rgba_astc_12x12_khr(&self) -> u32 {
+    0x93BD
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_SRGB8_ALPHA8_ASTC_4x4_KHR")]
+  pub fn compressed_srgb8_alpha8_astc_4x4_khr(&self) -> u32 {
+    0x93D0
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_SRGB8_ALPHA8_ASTC_5x4_KHR")]
+  pub fn compressed_srgb8_alpha8_astc_5x4_khr(&self) -> u32 {
+    0x93D1
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_SRGB8_ALPHA8_ASTC_5x5_KHR")]
+  pub fn compressed_srgb8_alpha8_astc_5x5_khr(&self) -> u32 {
+    0x93D2
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_SRGB8_ALPHA8_ASTC_6x5_KHR")]
+  pub fn compressed_srgb8_alpha8_astc_6x5_khr(&self) -> u32 {
+    0x93D3
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_SRGB8_ALPHA8_ASTC_6x6_KHR")]
+  pub fn compressed_srgb8_alpha8_astc_6x6_khr(&self) -> u32 {
+    0x93D4
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_SRGB8_ALPHA8_ASTC_8x5_KHR")]
+  pub fn compressed_srgb8_alpha8_astc_8x5_khr(&self) -> u32 {
+    0x93D5
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_SRGB8_ALPHA8_ASTC_8x6_KHR")]
+  pub fn compressed_srgb8_alpha8_astc_8x6_khr(&self) -> u32 {
+    0x93D6
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_SRGB8_ALPHA8_ASTC_8x8_KHR")]
+  pub fn compressed_srgb8_alpha8_astc_8x8_khr(&self) -> u32 {
+    0x93D7
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_SRGB8_ALPHA8_ASTC_10x5_KHR")]
+  pub fn compressed_srgb8_alpha8_astc_10x5_khr(&self) -> u32 {
+    0x93D8
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_SRGB8_ALPHA8_ASTC_10x6_KHR")]
+  pub fn compressed_srgb8_alpha8_astc_10x6_khr(&self) -> u32 {
+    0x93D9
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_SRGB8_ALPHA8_ASTC_10x8_KHR")]
+  pub fn compressed_srgb8_alpha8_astc_10x8_khr(&self) -> u32 {
+    0x93DA
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_SRGB8_ALPHA8_ASTC_10x10_KHR")]
+  pub fn compressed_srgb8_alpha8_astc_10x10_khr(&self) -> u32 {
+    0x93DB
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_SRGB8_ALPHA8_ASTC_12x10_KHR")]
+  pub fn compressed_srgb8_alpha8_astc_12x10_khr(&self) -> u32 {
+    0x93DC
+  }
+
+  #[napi(getter, js_name = "COMPRESSED_SRGB8_ALPHA8_ASTC_12x12_KHR")]
+  pub fn compressed_srgb8_alpha8_astc_12x12_khr(&self) -> u32 {
+    0x93DD
+  }
+}
+
+constant_extension!(
   WEBGL_depth_texture,
   "WEBGL_depth_texture",
   "UNSIGNED_INT_24_8_WEBGL" unsigned_int_24_8_webgl = 0x84FA,

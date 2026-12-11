@@ -26,7 +26,7 @@ macro_rules! webgl_context_imports {
       EXT_texture_filter_anisotropic, KHR_parallel_shader_compile, OES_element_index_uint, OES_fbo_render_mipmap,
       OES_standard_derivatives, OES_texture_float, OES_texture_float_linear,
       OES_texture_half_float, OES_texture_half_float_linear, OES_vertex_array_object,
-      WEBGL_color_buffer_float, WEBGL_compressed_texture_atc, WEBGL_compressed_texture_etc,
+      WEBGL_color_buffer_float, WEBGL_compressed_texture_astc, WEBGL_compressed_texture_atc, WEBGL_debug_renderer_info, WEBGL_compressed_texture_etc,
       WEBGL_compressed_texture_etc1, WEBGL_compressed_texture_pvrtc, WEBGL_compressed_texture_s3tc,
       WEBGL_compressed_texture_s3tc_srgb, WEBGL_depth_texture, WEBGL_draw_buffers,
       WEBGL_multi_draw,

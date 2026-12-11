@@ -33,7 +33,9 @@ import {
 	OES_vertex_array_object,
 	WEBGL_color_buffer_float,
 	EXT_color_buffer_float,
+	WEBGL_compressed_texture_astc,
 	WEBGL_compressed_texture_atc,
+	WEBGL_debug_renderer_info,
 	WEBGL_compressed_texture_etc,
 	WEBGL_compressed_texture_etc1,
 	WEBGL_compressed_texture_pvrtc,
@@ -650,6 +652,10 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 					return new WEBGL_compressed_texture_s3tc_srgb(ext);
 				case 'WEBGL_multi_draw':
 					return new WEBGL_multi_draw(ext);
+				case 'WEBGL_compressed_texture_astc':
+					return new WEBGL_compressed_texture_astc(ext);
+				case 'WEBGL_debug_renderer_info':
+					return new WEBGL_debug_renderer_info(ext);
 				case 'WEBGL_lose_context':
 					return new WEBGL_lose_context(ext);
 				case 'WEBGL_depth_texture':

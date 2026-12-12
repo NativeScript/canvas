@@ -20,6 +20,7 @@ use crate::gl::webgl_texture::WebGLTexture;
 use crate::gl::webgl_uniform_location::WebGLUniformLocation;
 use crate::gl::web_g_l_rendering_context;
 use crate::gl2::web_g_l_2_rendering_context;
+use crate::gl2::webgl_vertex_array_object::WebGLVertexArrayObject;
 
 const OK: sys::napi_status = sys::Status::napi_ok;
 
@@ -114,8 +115,6 @@ unsafe fn number(env: sys::napi_env, value: f64) -> sys::napi_value {
   unsafe { sys::napi_create_double(env, value, &mut out) };
   out
 }
-
-// -------------------------------------------------------------------------------------------- 2D
 
 /// A 2D method on `this` with `N` number arguments.
 macro_rules! context_2d {
@@ -213,8 +212,6 @@ unsafe extern "C" fn set_global_alpha(env: sys::napi_env, info: sys::napi_callba
     None => unsafe { illegal_invocation(env) },
   }
 }
-
-// ------------------------------------------------------------------------ fillStyle / strokeStyle
 
 const FILL: usize = 0;
 const STROKE: usize = 1;
@@ -373,8 +370,6 @@ unsafe extern "C" fn forget_style_accessors(_: *mut c_void) {
   LAST_COLOR.with(|last| *last.borrow_mut() = [None, None]);
 }
 
-// ----------------------------------------------------------------------------------------- WebGL
-
 /// The WebGL or WebGL 2 context behind `this`: its state, invalidation flags and frame slot.
 struct Gl {
   state: *mut canvas_c::WebGLState,
@@ -390,13 +385,66 @@ impl Gl {
   }
 }
 
-unsafe fn gl(env: sys::napi_env, this: sys::napi_value) -> Option<Gl> {
-  if let Some(context) = unsafe { unwrap::<web_g_l_rendering_context>(env, this) } {
-    let context = unsafe { &mut *context };
-    return Some(Gl { state: context.state, invalidate: &mut context.invalidate_state, frame: &context.frame });
+thread_local! {
+  /// Whether the last receiver was a WebGL 2 context: its tag is checked first next time, so an
+  /// app on one version pays for one tag check, not two.
+  static LAST_WEBGL2: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+unsafe fn native(env: sys::napi_env, this: sys::napi_value) -> Option<*mut c_void> {
+  let mut data: *mut c_void = ptr::null_mut();
+  (unsafe { sys::napi_unwrap(env, this, &mut data) } == OK && !data.is_null()).then_some(data)
+}
+
+unsafe fn gl1(env: sys::napi_env, this: sys::napi_value) -> Option<Gl> {
+  if !unsafe { tagged(env, this, &web_g_l_rendering_context::type_tag()) } {
+    return None;
   }
-  let context = unsafe { &mut *unwrap::<web_g_l_2_rendering_context>(env, this)? };
+  let context = unsafe { &mut *(native(env, this)? as *mut web_g_l_rendering_context) };
   Some(Gl { state: context.state, invalidate: &mut context.invalidate_state, frame: &context.frame })
+}
+
+unsafe fn gl2(env: sys::napi_env, this: sys::napi_value) -> Option<Gl> {
+  if !unsafe { tagged(env, this, &web_g_l_2_rendering_context::type_tag()) } {
+    return None;
+  }
+  let context = unsafe { &mut *(native(env, this)? as *mut web_g_l_2_rendering_context) };
+  Some(Gl { state: context.state, invalidate: &mut context.invalidate_state, frame: &context.frame })
+}
+
+unsafe fn is_object(env: sys::napi_env, value: sys::napi_value) -> bool {
+  let mut kind = 0;
+  unsafe { sys::napi_typeof(env, value, &mut kind) == OK && kind == sys::ValueType::napi_object }
+}
+
+unsafe fn gl(env: sys::napi_env, this: sys::napi_value) -> Option<Gl> {
+  if !unsafe { is_object(env, this) } {
+    return None;
+  }
+  let last = LAST_WEBGL2.get();
+  for webgl2 in [last, !last] {
+    if let Some(gl) = unsafe { if webgl2 { gl2(env, this) } else { gl1(env, this) } } {
+      LAST_WEBGL2.set(webgl2);
+      return Some(gl);
+    }
+  }
+  None
+}
+
+/// A WebGL 2 only method on `this` with `N` arguments.
+macro_rules! webgl2 {
+  ($name:ident, $n:literal, |$env:ident, $gl:ident, $a:ident| $body:expr) => {
+    unsafe extern "C" fn $name($env: sys::napi_env, info: sys::napi_callback_info) -> sys::napi_value {
+      let (this, $a) = unsafe { call_info::<$n>($env, info) };
+      let Some($gl) = (if unsafe { is_object($env, this) } { unsafe { gl2($env, this) } } else { None }) else {
+        return unsafe { illegal_invocation($env) };
+      };
+      #[allow(unused_unsafe)]
+      unsafe {
+        $body
+      }
+    }
+  };
 }
 
 /// A GL object's name: 0 for null/undefined (and anything that is not a `T`).
@@ -569,7 +617,15 @@ webgl!(draw_elements, 4, |env, gl, a| {
   ptr::null_mut()
 });
 
-// --------------------------------------------------------------------------------------- install
+webgl!(get_error, 0, |env, gl, _a| {
+  let mut out = ptr::null_mut();
+  sys::napi_create_uint32(env, canvas_c::canvas_native_webgl_get_error(gl.state), &mut out);
+  out
+});
+webgl2!(bind_vertex_array, 1, |env, gl, a| {
+  canvas_c::canvas_native_webgl2_bind_vertex_array(name::<WebGLVertexArrayObject>(env, a[0], |v| v.0), gl.state);
+  ptr::null_mut()
+});
 
 type Callback = unsafe extern "C" fn(sys::napi_env, sys::napi_callback_info) -> sys::napi_value;
 
@@ -625,7 +681,10 @@ const WEBGL: &[Member] = &[
   Member::Method(c"useProgram", use_program),
   Member::Method(c"drawArrays", draw_arrays),
   Member::Method(c"drawElements", draw_elements),
+  Member::Method(c"getError", get_error),
 ];
+
+const WEBGL2_ONLY: &[Member] = &[Member::Method(c"bindVertexArray", bind_vertex_array)];
 
 unsafe fn prototype_of(env: sys::napi_env, exports: sys::napi_value, class: &CStr) -> napi::Result<sys::napi_value> {
   let (mut constructor, mut prototype) = (ptr::null_mut(), ptr::null_mut());
@@ -682,6 +741,7 @@ pub fn install(env: sys::napi_env, exports: sys::napi_value) -> napi::Result<()>
     install_on(env, exports, c"CanvasRenderingContext2D", CONTEXT_2D)?;
     install_on(env, exports, c"WebGLRenderingContext", WEBGL)?;
     install_on(env, exports, c"WebGL2RenderingContext", WEBGL)?;
+    install_on(env, exports, c"WebGL2RenderingContext", WEBGL2_ONLY)?;
   }
   Ok(())
 }

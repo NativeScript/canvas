@@ -203,7 +203,7 @@ fn protect_immediate_context(egl: &Egl) {
 fn device_display(instance: &EglInstance) -> Option<egl::Display> {
     use windows::Win32::Foundation::HMODULE;
     use windows::Win32::Graphics::Direct3D::{
-        D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_10_1,
+        D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_10_1,
         D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1,
     };
     use windows::Win32::Graphics::Direct3D11::{D3D11CreateDevice, ID3D11Device, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION};
@@ -218,11 +218,11 @@ fn device_display(instance: &EglInstance) -> Option<egl::Display> {
         return None;
     }
     let levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0];
-    let create = |driver: D3D_DRIVER_TYPE| {
+    let create = |driver: D3D_DRIVER_TYPE, adapter: Option<&windows::Win32::Graphics::Dxgi::IDXGIAdapter>| {
         let mut device: Option<ID3D11Device> = None;
         unsafe {
             D3D11CreateDevice(
-                None,
+                adapter,
                 driver,
                 HMODULE::default(),
                 D3D11_CREATE_DEVICE_BGRA_SUPPORT,
@@ -236,10 +236,17 @@ fn device_display(instance: &EglInstance) -> Option<egl::Display> {
         .ok()
         .and(device)
     };
+    let preferred = crate::gpu::adapter::adapter(crate::gpu::adapter::fix())
+        .and_then(|adapter| crate::gpu::adapter::dxgi_adapter(&adapter));
     let device = if env_flag("CANVAS_FORCE_WARP") {
-        create(D3D_DRIVER_TYPE_WARP)
+        create(D3D_DRIVER_TYPE_WARP, None)
     } else {
-        create(D3D_DRIVER_TYPE_HARDWARE).or_else(|| create(D3D_DRIVER_TYPE_WARP))
+        // An explicit adapter takes D3D_DRIVER_TYPE_UNKNOWN.
+        preferred
+            .as_ref()
+            .and_then(|adapter| create(D3D_DRIVER_TYPE_UNKNOWN, Some(adapter)))
+            .or_else(|| create(D3D_DRIVER_TYPE_HARDWARE, None))
+            .or_else(|| create(D3D_DRIVER_TYPE_WARP, None))
     }?;
 
     type CreateDeviceAngle = unsafe extern "system" fn(egl::Int, *mut c_void, *const egl::Attrib) -> *mut c_void;
@@ -271,13 +278,28 @@ fn platform_display(instance: &EglInstance) -> Option<egl::Display> {
     } else {
         EGL_PLATFORM_ANGLE_DEVICE_TYPE_HARDWARE_ANGLE
     };
-    let attribs = [
+    let mut attribs = vec![
         EGL_PLATFORM_ANGLE_TYPE_ANGLE,
         EGL_PLATFORM_ANGLE_TYPE_D3D11_ANGLE,
         EGL_PLATFORM_ANGLE_DEVICE_TYPE_ANGLE,
         device,
-        egl::NONE as egl::Attrib,
     ];
+    if device == EGL_PLATFORM_ANGLE_DEVICE_TYPE_HARDWARE_ANGLE {
+        const EGL_PLATFORM_ANGLE_D3D_LUID_HIGH_ANGLE: egl::Attrib = 0x34A0;
+        const EGL_PLATFORM_ANGLE_D3D_LUID_LOW_ANGLE: egl::Attrib = 0x34A1;
+        let luid = crate::gpu::adapter::adapter(crate::gpu::adapter::fix())
+            .and_then(|adapter| unsafe { adapter.GetDesc1() }.ok())
+            .map(|desc| desc.AdapterLuid);
+        if let Some(luid) = luid {
+            attribs.extend([
+                EGL_PLATFORM_ANGLE_D3D_LUID_HIGH_ANGLE,
+                luid.HighPart as egl::Attrib,
+                EGL_PLATFORM_ANGLE_D3D_LUID_LOW_ANGLE,
+                luid.LowPart as egl::Attrib,
+            ]);
+        }
+    }
+    attribs.push(egl::NONE as egl::Attrib);
     match unsafe {
         instance.get_platform_display(EGL_PLATFORM_ANGLE_ANGLE, egl::DEFAULT_DISPLAY, &attribs)
     } {

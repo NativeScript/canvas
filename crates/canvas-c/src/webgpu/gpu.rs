@@ -176,8 +176,21 @@ pub unsafe extern "C" fn canvas_native_webgpu_request_adapter(
         *options
     };
 
+    #[allow(unused_mut)]
+    let mut power_preference: wgt::PowerPreference = options.power_preference.into();
+    // A request without powerPreference follows the process's GPU preference.
+    #[cfg(all(target_os = "windows", any(feature = "gl", feature = "d3d")))]
+    if matches!(options.power_preference, CanvasGPUPowerPreference::None) {
+        use canvas_core::gpu::adapter::{preference, GpuPreference};
+        match preference() {
+            GpuPreference::Default => {}
+            GpuPreference::LowPower => power_preference = wgt::PowerPreference::LowPower,
+            GpuPreference::HighPerformance => power_preference = wgt::PowerPreference::HighPerformance,
+        }
+    }
+
     let opts: wgt::RequestAdapterOptions<&Surface> = wgt::RequestAdapterOptions {
-        power_preference: options.power_preference.into(),
+        power_preference,
         force_fallback_adapter: options.force_fallback_adapter,
         compatible_surface: None,
         apply_limit_buckets: false,

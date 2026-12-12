@@ -122,6 +122,12 @@ impl D3D12Context {
 
     /// `None`: no GPU device, and WARP not allowed.
     fn create(preference: PowerPreference, allow_warp: bool) -> Result<Option<D3D12Context>> {
+        use crate::gpu::adapter::GpuPreference;
+        let preference = match crate::gpu::adapter::fix() {
+            GpuPreference::Default => preference,
+            GpuPreference::LowPower => PowerPreference::LowPower,
+            GpuPreference::HighPerformance => PowerPreference::HighPerformance,
+        };
         let debug = env_flag("CANVAS_D3D_DEBUG");
         if debug {
             let mut layer: Option<ID3D12Debug> = None;

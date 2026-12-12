@@ -51,6 +51,21 @@ pub fn d3d_adapter_info() -> Option<D3DAdapterInfo> {
     })
 }
 
+/// `CanvasModule.setGPUPreference('default' | 'low-power' | 'high-performance')`: the GPU every
+/// canvas in the process renders on (also `CANVAS_GPU_PREFERENCE`); "default" leaves it to the
+/// OS. Fixed once the first canvas has a device: later calls only report whether it matches.
+#[napi(js_name = "setGPUPreference")]
+pub fn set_gpu_preference(preference: String) -> napi::Result<bool> {
+  use canvas_core::gpu::adapter;
+  let Some(preference) = adapter::GpuPreference::parse(&preference) else {
+    return Err(napi::Error::new(
+      napi::Status::InvalidArg,
+      format!("{preference:?} is not 'default', 'low-power' or 'high-performance'"),
+    ));
+  };
+  Ok(adapter::set_preference(preference))
+}
+
 thread_local! {
   static HEADLESS_PANELS: std::cell::RefCell<Vec<IUnknown>> = const { std::cell::RefCell::new(Vec::new()) };
 }

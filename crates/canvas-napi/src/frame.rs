@@ -118,7 +118,7 @@ pub fn flush_all() {
 }
 
 fn request_retry() {
-  if let Some(scheduler) = MICROTASK.with(|m| m.borrow().clone()) {
+  if let Some(scheduler) = FLUSH_SCHEDULER.with(|m| m.borrow().clone()) {
     scheduler.request_retry();
   }
 }
@@ -185,12 +185,13 @@ pub fn flush_all_js(env: napi::Env) {
   dispatch_lost(env.raw());
 }
 
-/// The default scheduler: the first context dirtied in a JS turn queues one microtask that
-/// flushes everything, so a turn (a rAF batch, an event handler) presents once, after all of
-/// its drawing. Works on any Node-API host; a host with frame-end hooks can replace it.
-struct MicrotaskScheduler {
+/// The default scheduler: the first context dirtied in a task queues one flush, so the task
+/// presents once, after all of its drawing. Without requestAnimationFrame (Node) the flush is a
+/// `setImmediate`: a microtask runs at every `await`, presenting after nearly every call. Hosts
+/// with rAF may run timers only once a frame, so they keep the microtask.
+struct FlushScheduler {
   env: sys::napi_env,
-  queue_microtask: sys::napi_ref,
+  schedule: sys::napi_ref,
   flush: sys::napi_ref,
   queued: Cell<bool>,
   retry: sys::napi_ref,
@@ -198,11 +199,11 @@ struct MicrotaskScheduler {
 }
 
 thread_local! {
-  static MICROTASK: RefCell<Option<Rc<MicrotaskScheduler>>> = const { RefCell::new(None) };
+  static FLUSH_SCHEDULER: RefCell<Option<Rc<FlushScheduler>>> = const { RefCell::new(None) };
 }
 
-unsafe extern "C" fn microtask_flush(env: sys::napi_env, _: sys::napi_callback_info) -> sys::napi_value {
-  if let Some(scheduler) = MICROTASK.with(|m| m.borrow().clone()) {
+unsafe extern "C" fn scheduled_flush(env: sys::napi_env, _: sys::napi_callback_info) -> sys::napi_value {
+  if let Some(scheduler) = FLUSH_SCHEDULER.with(|m| m.borrow().clone()) {
     scheduler.queued.set(false);
   }
   flush_all();
@@ -213,7 +214,7 @@ unsafe extern "C" fn microtask_flush(env: sys::napi_env, _: sys::napi_callback_i
 }
 
 unsafe extern "C" fn retry_flush(env: sys::napi_env, _: sys::napi_callback_info) -> sys::napi_value {
-  if let Some(scheduler) = MICROTASK.with(|m| m.borrow().clone()) {
+  if let Some(scheduler) = FLUSH_SCHEDULER.with(|m| m.borrow().clone()) {
     scheduler.retry_queued.set(false);
     if RETRY.with(|r| !r.borrow().is_empty()) {
       scheduler.request();
@@ -224,17 +225,25 @@ unsafe extern "C" fn retry_flush(env: sys::napi_env, _: sys::napi_callback_info)
   undefined
 }
 
-unsafe fn call_global(env: sys::napi_env, global: sys::napi_value, name: &CStr, arg: sys::napi_value) -> bool {
-  let (mut function, mut kind, mut result) = (std::ptr::null_mut(), 0, std::ptr::null_mut());
+unsafe fn global_function(env: sys::napi_env, global: sys::napi_value, name: &CStr) -> Option<sys::napi_value> {
+  let (mut function, mut kind) = (std::ptr::null_mut(), 0);
   unsafe {
-    sys::napi_get_named_property(env, global, name.as_ptr(), &mut function) == sys::Status::napi_ok
+    (sys::napi_get_named_property(env, global, name.as_ptr(), &mut function) == sys::Status::napi_ok
       && sys::napi_typeof(env, function, &mut kind) == sys::Status::napi_ok
-      && kind == sys::ValueType::napi_function
-      && sys::napi_call_function(env, global, function, 1, &arg, &mut result) == sys::Status::napi_ok
+      && kind == sys::ValueType::napi_function)
+      .then_some(function)
   }
 }
 
-impl MicrotaskScheduler {
+unsafe fn call_global(env: sys::napi_env, global: sys::napi_value, name: &CStr, arg: sys::napi_value) -> bool {
+  let mut result = std::ptr::null_mut();
+  unsafe {
+    global_function(env, global, name)
+      .is_some_and(|function| sys::napi_call_function(env, global, function, 1, &arg, &mut result) == sys::Status::napi_ok)
+  }
+}
+
+impl FlushScheduler {
   fn request_retry(&self) {
     if self.retry_queued.replace(true) {
       return;
@@ -256,12 +265,12 @@ impl MicrotaskScheduler {
       return;
     }
     unsafe {
-      let (mut queue_microtask, mut flush, mut global, mut result) =
+      let (mut schedule, mut flush, mut global, mut result) =
         (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
-      let ok = sys::napi_get_reference_value(self.env, self.queue_microtask, &mut queue_microtask) == sys::Status::napi_ok
+      let ok = sys::napi_get_reference_value(self.env, self.schedule, &mut schedule) == sys::Status::napi_ok
         && sys::napi_get_reference_value(self.env, self.flush, &mut flush) == sys::Status::napi_ok
         && sys::napi_get_global(self.env, &mut global) == sys::Status::napi_ok
-        && sys::napi_call_function(self.env, global, queue_microtask, 1, &flush, &mut result) == sys::Status::napi_ok;
+        && sys::napi_call_function(self.env, global, schedule, 1, &flush, &mut result) == sys::Status::napi_ok;
       if !ok {
         // Nothing will flush; let the next dirty context try again.
         self.queued.set(false);
@@ -270,29 +279,28 @@ impl MicrotaskScheduler {
   }
 }
 
-unsafe extern "C" fn microtask_teardown(_: *mut c_void) {
-  MICROTASK.with(|m| m.borrow_mut().take());
+unsafe extern "C" fn scheduler_teardown(_: *mut c_void) {
+  FLUSH_SCHEDULER.with(|m| m.borrow_mut().take());
   set_scheduler(None);
   // The env is going away with its references.
   LOST_LISTENER.with(|l| l.set(std::ptr::null_mut()));
 }
 
-/// Installs the microtask scheduler for `env`'s thread (no-op without `queueMicrotask`).
-pub fn install_microtask_scheduler(env: sys::napi_env) -> napi::Result<()> {
+/// Installs the flush scheduler for `env`'s thread (no-op without `setImmediate` or `queueMicrotask`).
+pub fn install_flush_scheduler(env: sys::napi_env) -> napi::Result<()> {
   unsafe {
-    let (mut global, mut queue_microtask, mut flush) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+    let (mut global, mut flush) = (std::ptr::null_mut(), std::ptr::null_mut());
     napi::check_status!(sys::napi_get_global(env, &mut global))?;
-    napi::check_status!(sys::napi_get_named_property(env, global, c"queueMicrotask".as_ptr(), &mut queue_microtask))?;
-    let mut kind = 0;
-    napi::check_status!(sys::napi_typeof(env, queue_microtask, &mut kind))?;
-    if kind != sys::ValueType::napi_function {
+    let has_frames = global_function(env, global, c"requestAnimationFrame").is_some();
+    let immediate = if has_frames { None } else { global_function(env, global, c"setImmediate") };
+    let Some(schedule) = immediate.or_else(|| global_function(env, global, c"queueMicrotask")) else {
       return Ok(());
-    }
+    };
     napi::check_status!(sys::napi_create_function(
       env,
       c"__canvasFlush".as_ptr(),
       -1, // NAPI_AUTO_LENGTH: the name is NUL-terminated
-      Some(microtask_flush),
+      Some(scheduled_flush),
       std::ptr::null_mut(),
       &mut flush,
     ))?;
@@ -305,21 +313,21 @@ pub fn install_microtask_scheduler(env: sys::napi_env) -> napi::Result<()> {
       std::ptr::null_mut(),
       &mut retry,
     ))?;
-    let (mut queue_ref, mut flush_ref, mut retry_ref) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
-    napi::check_status!(sys::napi_create_reference(env, queue_microtask, 1, &mut queue_ref))?;
+    let (mut schedule_ref, mut flush_ref, mut retry_ref) = (std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
+    napi::check_status!(sys::napi_create_reference(env, schedule, 1, &mut schedule_ref))?;
     napi::check_status!(sys::napi_create_reference(env, flush, 1, &mut flush_ref))?;
     napi::check_status!(sys::napi_create_reference(env, retry, 1, &mut retry_ref))?;
-    napi::check_status!(sys::napi_add_env_cleanup_hook(env, Some(microtask_teardown), std::ptr::null_mut()))?;
+    napi::check_status!(sys::napi_add_env_cleanup_hook(env, Some(scheduler_teardown), std::ptr::null_mut()))?;
 
-    let scheduler = Rc::new(MicrotaskScheduler {
+    let scheduler = Rc::new(FlushScheduler {
       env,
-      queue_microtask: queue_ref,
+      schedule: schedule_ref,
       flush: flush_ref,
       queued: Cell::new(false),
       retry: retry_ref,
       retry_queued: Cell::new(false),
     });
-    MICROTASK.with(|m| *m.borrow_mut() = Some(scheduler.clone()));
+    FLUSH_SCHEDULER.with(|m| *m.borrow_mut() = Some(scheduler.clone()));
     set_scheduler(Some(Box::new(move || scheduler.request())));
   }
   Ok(())

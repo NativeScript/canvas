@@ -1446,13 +1446,15 @@ macro_rules! impl_webgl_context {
 
 
     #[napi(js_name = "uniform1f")]
-    pub fn uniform1f(&self, location: ClassInstance<WebGLUniformLocation>, Idl(v0): Idl<f64>) {
+    pub fn uniform1f(&self, location: Option<ClassInstance<WebGLUniformLocation>>, Idl(v0): Idl<f64>) {
+        let Some(location) = location else { return };
         canvas_c::canvas_native_webgl_uniform1f(location.0, v0 as f32, self.state);
     }
 
 
     #[napi(js_name = "uniform1iv")]
-    pub fn uniform1iv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<i32>, Int32Array>) {
+    pub fn uniform1iv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, value: Either<Seq<i32>, Int32Array>) {
+        let Some(location) = location else { return };
         match value {
             Either::A(array) => {
                 canvas_c::canvas_native_webgl_uniform1iv(location.0, array.as_ptr(), array.len(), self.state);
@@ -1464,7 +1466,8 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform1fv")]
-    pub fn uniform1fv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<f64>, Float32Array>) {
+    pub fn uniform1fv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, value: Either<Seq<f64>, Float32Array>) {
+        let Some(location) = location else { return };
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1477,7 +1480,8 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform1i")]
-    pub fn uniform1i(&self, location: ClassInstance<WebGLUniformLocation>, v0: Either<i32, bool>) {
+    pub fn uniform1i(&self, location: Option<ClassInstance<WebGLUniformLocation>>, v0: Either<i32, bool>) {
+        let Some(location) = location else { return };
           let v0 = match v0 {
               Either::A(v) => v,
               Either::B(v) => if v { 1 } else { 0 },
@@ -1486,12 +1490,14 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform2f")]
-    pub fn uniform2f(&self, location: ClassInstance<WebGLUniformLocation>, Idl(v0): Idl<f64>, Idl(v1): Idl<f64>) {
+    pub fn uniform2f(&self, location: Option<ClassInstance<WebGLUniformLocation>>, Idl(v0): Idl<f64>, Idl(v1): Idl<f64>) {
+        let Some(location) = location else { return };
         canvas_c::canvas_native_webgl_uniform2f(location.0, v0 as f32, v1 as f32, self.state);
     }
 
     #[napi(js_name = "uniform2iv")]
-    pub fn uniform2iv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<i32>, Int32Array>) {
+    pub fn uniform2iv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, value: Either<Seq<i32>, Int32Array>) {
+        let Some(location) = location else { return };
         match value {
             Either::A(array) => {
                 canvas_c::canvas_native_webgl_uniform2iv(location.0, array.as_ptr(), array.len(), self.state);
@@ -1503,7 +1509,8 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform2fv")]
-    pub fn uniform2fv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<f64>, Float32Array>) {
+    pub fn uniform2fv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, value: Either<Seq<f64>, Float32Array>) {
+        let Some(location) = location else { return };
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1516,17 +1523,20 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform2i")]
-    pub fn uniform2i(&self, location: ClassInstance<WebGLUniformLocation>, Idl(v0): Idl<i32>, Idl(v1): Idl<i32>) {
+    pub fn uniform2i(&self, location: Option<ClassInstance<WebGLUniformLocation>>, Idl(v0): Idl<i32>, Idl(v1): Idl<i32>) {
+        let Some(location) = location else { return };
         canvas_c::canvas_native_webgl_uniform2i(location.0, v0, v1, self.state);
     }
 
     #[napi(js_name = "uniform3f")]
-    pub fn uniform3f(&self, location: ClassInstance<WebGLUniformLocation>, Idl(v0): Idl<f64>, Idl(v1): Idl<f64>, Idl(v2): Idl<f64>) {
+    pub fn uniform3f(&self, location: Option<ClassInstance<WebGLUniformLocation>>, Idl(v0): Idl<f64>, Idl(v1): Idl<f64>, Idl(v2): Idl<f64>) {
+        let Some(location) = location else { return };
         canvas_c::canvas_native_webgl_uniform3f(location.0, v0 as f32, v1 as f32, v2 as f32, self.state);
     }
 
     #[napi(js_name = "uniform3iv")]
-    pub fn uniform3iv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<i32>, Int32Array>) {
+    pub fn uniform3iv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, value: Either<Seq<i32>, Int32Array>) {
+        let Some(location) = location else { return };
         match value {
             Either::A(array) => {
                 canvas_c::canvas_native_webgl_uniform3iv(location.0, array.as_ptr(), array.len(), self.state);
@@ -1538,7 +1548,8 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform3fv")]
-    pub fn uniform3fv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<f64>, Float32Array>) {
+    pub fn uniform3fv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, value: Either<Seq<f64>, Float32Array>) {
+        let Some(location) = location else { return };
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1551,17 +1562,20 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform3i")]
-    pub fn uniform3i(&self, location: ClassInstance<WebGLUniformLocation>, Idl(v0): Idl<i32>, Idl(v1): Idl<i32>, Idl(v2): Idl<i32>) {
+    pub fn uniform3i(&self, location: Option<ClassInstance<WebGLUniformLocation>>, Idl(v0): Idl<i32>, Idl(v1): Idl<i32>, Idl(v2): Idl<i32>) {
+        let Some(location) = location else { return };
         canvas_c::canvas_native_webgl_uniform3i(location.0, v0, v1, v2, self.state);
     }
 
     #[napi(js_name = "uniform4f")]
-    pub fn uniform4f(&self, location: ClassInstance<WebGLUniformLocation>, Idl(v0): Idl<f64>, Idl(v1): Idl<f64>, Idl(v2): Idl<f64>, Idl(v3): Idl<f64>) {
+    pub fn uniform4f(&self, location: Option<ClassInstance<WebGLUniformLocation>>, Idl(v0): Idl<f64>, Idl(v1): Idl<f64>, Idl(v2): Idl<f64>, Idl(v3): Idl<f64>) {
+        let Some(location) = location else { return };
         canvas_c::canvas_native_webgl_uniform4f(location.0, v0 as f32, v1 as f32, v2 as f32, v3 as f32, self.state);
     }
 
     #[napi(js_name = "uniform4iv")]
-    pub fn uniform4iv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<i32>, Int32Array>) {
+    pub fn uniform4iv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, value: Either<Seq<i32>, Int32Array>) {
+        let Some(location) = location else { return };
         match value {
             Either::A(array) => {
                 canvas_c::canvas_native_webgl_uniform4iv(location.0, array.as_ptr(), array.len(), self.state);
@@ -1573,7 +1587,8 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform4fv")]
-    pub fn uniform4fv(&self, location: ClassInstance<WebGLUniformLocation>, value: Either<Seq<f64>, Float32Array>) {
+    pub fn uniform4fv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, value: Either<Seq<f64>, Float32Array>) {
+        let Some(location) = location else { return };
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1586,12 +1601,14 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniform4i")]
-    pub fn uniform4i(&self, location: ClassInstance<WebGLUniformLocation>, Idl(v0): Idl<i32>, Idl(v1): Idl<i32>, Idl(v2): Idl<i32>, Idl(v3): Idl<i32>) {
+    pub fn uniform4i(&self, location: Option<ClassInstance<WebGLUniformLocation>>, Idl(v0): Idl<i32>, Idl(v1): Idl<i32>, Idl(v2): Idl<i32>, Idl(v3): Idl<i32>) {
+        let Some(location) = location else { return };
         canvas_c::canvas_native_webgl_uniform4i(location.0, v0, v1, v2, v3, self.state);
     }
 
     #[napi(js_name = "uniformMatrix2fv")]
-    pub fn uniform_matrix2fv(&self, location: ClassInstance<WebGLUniformLocation>, Idl(transpose): Idl<bool>, value: Either<Seq<f64>, Float32Array>) {
+    pub fn uniform_matrix2fv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, Idl(transpose): Idl<bool>, value: Either<Seq<f64>, Float32Array>) {
+        let Some(location) = location else { return };
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1604,7 +1621,8 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniformMatrix3fv")]
-    pub fn uniform_matrix3fv(&self, location: ClassInstance<WebGLUniformLocation>, Idl(transpose): Idl<bool>, value: Either<Seq<f64>, Float32Array>) {
+    pub fn uniform_matrix3fv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, Idl(transpose): Idl<bool>, value: Either<Seq<f64>, Float32Array>) {
+        let Some(location) = location else { return };
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();
@@ -1617,7 +1635,8 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "uniformMatrix4fv")]
-    pub fn uniform_matrix4fv(&self, location: ClassInstance<WebGLUniformLocation>, Idl(transpose): Idl<bool>, value: Either<Seq<f64>, Float32Array>) {
+    pub fn uniform_matrix4fv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, Idl(transpose): Idl<bool>, value: Either<Seq<f64>, Float32Array>) {
+        let Some(location) = location else { return };
         match value {
             Either::A(array) => {
                 let array = array.into_iter().map(|v| v as f32).collect::<Vec<f32>>();

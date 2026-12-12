@@ -183,6 +183,9 @@ public:
     std::unique_ptr<v8::Persistent<v8::FunctionTemplate>> WEBGL_debug_renderer_infoTmpl = std::unique_ptr<v8::Persistent<v8::FunctionTemplate>>(
             nullptr);
 
+    std::unique_ptr<v8::Persistent<v8::FunctionTemplate>> WEBGL_clip_cull_distanceTmpl = std::unique_ptr<v8::Persistent<v8::FunctionTemplate>>(
+            nullptr);
+
     std::unique_ptr<v8::Persistent<v8::FunctionTemplate>> EXT_disjoint_timer_query_webgl2Tmpl = std::unique_ptr<v8::Persistent<v8::FunctionTemplate>>(
             nullptr);
 

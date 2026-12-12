@@ -1668,6 +1668,9 @@ void WebGL2RenderingContext::GetParameter(const v8::FunctionCallbackInfo<v8::Val
         // WebGL 2 pnames: the shared GetParameterInternal switch below only
         // knows the WebGL 1 table and returns null for anything else.
         case GL_MAX_3D_TEXTURE_SIZE:
+        case 0x0D32: // MAX_CLIP_DISTANCES_WEBGL
+        case 0x82F9: // MAX_CULL_DISTANCES_WEBGL
+        case 0x82FA: // MAX_COMBINED_CLIP_AND_CULL_DISTANCES_WEBGL
         case GL_MAX_ARRAY_TEXTURE_LAYERS:
         case GL_MAX_COLOR_ATTACHMENTS:
         case GL_MAX_COMBINED_UNIFORM_BLOCKS:

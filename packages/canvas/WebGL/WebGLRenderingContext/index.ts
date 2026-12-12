@@ -36,6 +36,7 @@ import {
 	WEBGL_compressed_texture_astc,
 	WEBGL_compressed_texture_atc,
 	WEBGL_debug_renderer_info,
+	WEBGL_clip_cull_distance,
 	WEBGL_compressed_texture_etc,
 	WEBGL_compressed_texture_etc1,
 	WEBGL_compressed_texture_pvrtc,
@@ -656,6 +657,8 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 					return new WEBGL_compressed_texture_astc(ext);
 				case 'WEBGL_debug_renderer_info':
 					return new WEBGL_debug_renderer_info(ext);
+				case 'WEBGL_clip_cull_distance':
+					return new WEBGL_clip_cull_distance();
 				case 'WEBGL_lose_context':
 					return new WEBGL_lose_context(ext);
 				case 'WEBGL_depth_texture':

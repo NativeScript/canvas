@@ -1266,6 +1266,8 @@ pub fn canvas_native_webgl_get_extension(
         return astc(&extensions);
     } else if name.eq("WEBGL_debug_renderer_info") {
         return Some(Box::new(WEBGL_debug_renderer_info));
+    } else if name.eq("WEBGL_clip_cull_distance") {
+        return clip_cull_distance(&extensions, version, state);
     } else if name.eq("EXT_sRGB") && extensions.contains("GL_EXT_sRGB") {
         return Some(Box::new(EXT_sRGB::new()));
     } else if name.eq("EXT_shader_texture_lod") && extensions.contains("GL_EXT_shader_texture_lod")
@@ -1395,6 +1397,8 @@ pub fn canvas_native_webgl_get_extension(
         return astc(&extensions);
     } else if name == "WEBGL_debug_renderer_info" {
         return Some(Box::new(WEBGL_debug_renderer_info));
+    } else if name == "WEBGL_clip_cull_distance" {
+        return clip_cull_distance(&extensions, version, state);
     } else if name == "WEBGL_compressed_texture_pvrtc"
         && extensions.contains("GL_IMG_texture_compression_pvrtc")
     {
@@ -1885,17 +1889,20 @@ pub fn canvas_native_webgl_get_shader_precision_format(
 }
 
 #[cfg(not(target_os = "windows"))]
-fn multi_draw_source(shader: u32, source: &str, state: &WebGLState) -> Option<String> {
+fn rewritten_source(shader: u32, source: &str, state: &WebGLState) -> Option<String> {
+    let clip_cull = (state.clip_cull_shaders() && source.contains("GL_ANGLE_clip_cull_distance"))
+        .then(|| crate::multi_draw::rename_identifier(source, "GL_ANGLE_clip_cull_distance", "GL_EXT_clip_cull_distance"));
+    let source = clip_cull.as_deref().unwrap_or(source);
     if !state.multi_draw_shaders() || !source.contains("GL_ANGLE_multi_draw") {
-        return None;
+        return clip_cull;
     }
     let mut shader_type = 0;
     unsafe { gl_bindings::GetShaderiv(shader, gl_bindings::SHADER_TYPE, &mut shader_type) };
-    crate::multi_draw::rewrite(source, shader_type as u32 == gl_bindings::VERTEX_SHADER)
+    crate::multi_draw::rewrite(source, shader_type as u32 == gl_bindings::VERTEX_SHADER).or(clip_cull)
 }
 
 #[cfg(target_os = "windows")]
-fn multi_draw_source(_: u32, _: &str, _: &WebGLState) -> Option<String> {
+fn rewritten_source(_: u32, _: &str, _: &WebGLState) -> Option<String> {
     None
 }
 
@@ -1954,6 +1961,7 @@ const WEBGL_EXTENSIONS: &[(&str, bool, bool)] = &[
     ("OES_texture_half_float", true, false),
     ("OES_texture_half_float_linear", true, false),
     ("OES_vertex_array_object", true, false),
+    ("WEBGL_clip_cull_distance", false, true),
     ("WEBGL_color_buffer_float", true, false),
     ("WEBGL_compressed_texture_astc", true, true),
     ("WEBGL_compressed_texture_atc", true, true),
@@ -1979,6 +1987,25 @@ pub fn canvas_native_webgl_get_supported_extensions(state: &mut WebGLState) -> V
         .filter(|(name, _, _)| canvas_native_webgl_get_extension(name, state).is_some())
         .map(|(name, _, _)| name.to_string())
         .collect()
+}
+
+#[cfg(not(target_os = "windows"))]
+fn clip_cull_distance(
+    extensions: &str,
+    version: WebGLVersion,
+    state: &WebGLState,
+) -> Option<Box<dyn WebGLExtension>> {
+    let listed = |name: &str| extensions.split(' ').any(|e| e == name);
+    if version != WebGLVersion::V2 {
+        return None;
+    }
+    if !listed("GL_ANGLE_clip_cull_distance") {
+        if !listed("GL_EXT_clip_cull_distance") {
+            return None;
+        }
+        state.enable_clip_cull_shaders();
+    }
+    Some(Box::new(WEBGL_clip_cull_distance))
 }
 
 #[cfg(not(target_os = "windows"))]
@@ -2555,7 +2582,7 @@ pub fn canvas_native_webgl_shader_source(shader: u32, source: &str, state: &mut 
         return;
     };
     state.make_current();
-    let rewritten = multi_draw_source(shader, source, state);
+    let rewritten = rewritten_source(shader, source, state);
     state.set_shader_source(shader, rewritten.is_some().then(|| source.to_string()));
     let src = CString::new(rewritten.as_deref().unwrap_or(source)).unwrap();
     unsafe { gl_bindings::ShaderSource(shader, 1, &src.as_ptr(), std::ptr::null()) }

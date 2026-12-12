@@ -28,6 +28,13 @@ fn rename(line: &str, from: &str, to: &str, out: &mut String) {
     out.push_str(&line[rest..]);
 }
 
+/// `source` with every whole-identifier `from` replaced by `to`.
+pub(crate) fn rename_identifier(source: &str, from: &str, to: &str) -> String {
+    let mut out = String::with_capacity(source.len() + 8);
+    rename(source, from, to, &mut out);
+    out
+}
+
 fn extension_directive(line: &str) -> Option<(&str, &str)> {
     let rest = line.trim_start().strip_prefix('#')?.trim_start();
     let rest = rest.strip_prefix("extension")?;

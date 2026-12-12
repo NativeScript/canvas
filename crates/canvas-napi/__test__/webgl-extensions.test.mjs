@@ -158,6 +158,21 @@ test('a null uniform location is ignored, without an error', { skip }, () => {
 	}
 });
 
+test('WEBGL_clip_cull_distance: WebGL 2 only, constants, limits', { skip }, () => {
+	assert.equal(webgl(1).getExtension('WEBGL_clip_cull_distance'), null);
+	const gl = webgl(2);
+	const ext = gl.getExtension('WEBGL_clip_cull_distance');
+	assert.ok(ext, 'WEBGL_clip_cull_distance');
+	assert.equal(ext.ext_name, 'WEBGL_clip_cull_distance');
+	assert.equal(ext.CLIP_DISTANCE0_WEBGL, 0x3000);
+	assert.equal(ext.CLIP_DISTANCE7_WEBGL, 0x3007);
+	assert.ok(gl.getParameter(ext.MAX_CLIP_DISTANCES_WEBGL) >= 8);
+	assert.equal(typeof gl.getParameter(ext.MAX_CULL_DISTANCES_WEBGL), 'number');
+	gl.enable(ext.CLIP_DISTANCE0_WEBGL);
+	assert.equal(gl.isEnabled(ext.CLIP_DISTANCE0_WEBGL), true);
+	assert.equal(gl.getError(), NO_ERROR);
+});
+
 test('WEBGL_multi_draw shaders read gl_DrawID', { skip }, () => {
 	for (const version of [1, 2]) {
 		const gl = webgl(version);

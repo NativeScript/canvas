@@ -860,6 +860,9 @@ impl web_g_l_2_rendering_context {
       }
       // WebGL 2 pnames: the WebGL 1 table get_parameter_inner uses returns null for them.
       gl_bindings::MAX_3D_TEXTURE_SIZE
+      | 0x0D32 // MAX_CLIP_DISTANCES_WEBGL
+      | 0x82F9 // MAX_CULL_DISTANCES_WEBGL
+      | 0x82FA // MAX_COMBINED_CLIP_AND_CULL_DISTANCES_WEBGL
       | gl_bindings::MAX_ARRAY_TEXTURE_LAYERS
       | gl_bindings::MAX_COLOR_ATTACHMENTS
       | gl_bindings::MAX_COMBINED_UNIFORM_BLOCKS

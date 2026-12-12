@@ -2501,6 +2501,12 @@ void WebGLRenderingContext::GetExtension(const v8::FunctionCallbackInfo<v8::Valu
             canvas_native_webgl_extension_destroy(ext);
             return;
         }
+        case WebGLExtensionType::WebGLExtensionTypeWebGLExtensionTypeWEBGL_clip_cull_distance: {
+            auto ret = WEBGL_clip_cull_distanceImpl::NewInstance(isolate, new WEBGL_clip_cull_distanceImpl());
+            args.GetReturnValue().Set(ret);
+            canvas_native_webgl_extension_destroy(ext);
+            return;
+        }
         case WebGLExtensionType::WebGLExtensionTypeWebGLExtensionTypeWEBGL_multi_draw: {
             auto draw = canvas_native_webgl_context_extension_to_webgl_multi_draw(ext);
             auto ret = WEBGL_multi_drawImpl::NewInstance(isolate, new WEBGL_multi_drawImpl(draw));

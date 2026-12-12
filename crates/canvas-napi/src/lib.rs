@@ -34,7 +34,7 @@ pub fn install_global(exports: napi::bindgen_prelude::Object, env: napi::Env) ->
   logger::install(env.raw())?;
   #[cfg(target_os = "linux")]
   host::linux::init();
-  frame::install_microtask_scheduler(env.raw())?;
+  frame::install_flush_scheduler(env.raw())?;
   fast::install(env.raw(), napi::JsValue::raw(&exports))?;
   install_canvases_behind(env.raw(), napi::JsValue::raw(&exports));
   let mut global = env.get_global()?;

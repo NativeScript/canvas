@@ -139,6 +139,25 @@ test('null and other non-number arguments convert like WebIDL', { skip }, () => 
 	assert.throws(() => gl.uniform4fv(u, null));
 });
 
+test('a null uniform location is ignored, without an error', { skip }, () => {
+	const gl = webgl(2);
+	const calls = [
+		() => gl.uniform1f(null, 1),
+		() => gl.uniform2i(null, 1, 2),
+		() => gl.uniform3fv(null, [1, 2, 3]),
+		() => gl.uniform4iv(undefined, new Int32Array(4)),
+		() => gl.uniformMatrix3fv(null, false, new Float32Array(9)),
+		() => gl.uniformMatrix4fv(null, false, new Float32Array(16)),
+		() => gl.uniform2ui(null, 1, 2),
+		() => gl.uniform4uiv(null, new Uint32Array(4)),
+		() => gl.uniformMatrix2x3fv(null, false, new Float32Array(6)),
+	];
+	for (const call of calls) {
+		assert.doesNotThrow(call, call.toString());
+		assert.equal(gl.getError(), NO_ERROR, call.toString());
+	}
+});
+
 test('WEBGL_multi_draw shaders read gl_DrawID', { skip }, () => {
 	for (const version of [1, 2]) {
 		const gl = webgl(version);

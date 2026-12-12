@@ -1426,12 +1426,14 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi(js_name = "uniform1ui")]
-  pub fn uniform1ui(&self, location: &WebGLUniformLocation, Idl(v0): Idl<u32>) {
+  pub fn uniform1ui(&self, location: Option<ClassInstance<WebGLUniformLocation>>, Idl(v0): Idl<u32>) {
+    let Some(location) = location else { return };
     canvas_c::canvas_native_webgl2_uniform1ui(location.0, v0, self.state)
   }
 
   #[napi(js_name = "uniform1uiv")]
-  pub fn uniform1uiv(&self, location: &WebGLUniformLocation, data: Either<Seq<u32>, Uint32Array>) {
+  pub fn uniform1uiv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, data: Either<Seq<u32>, Uint32Array>) {
+    let Some(location) = location else { return };
     match data {
       Either::A(array) => canvas_c::canvas_native_webgl2_uniform1uiv(
         location.0,
@@ -1449,12 +1451,14 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi(js_name = "uniform2ui")]
-  pub fn uniform2ui(&self, location: &WebGLUniformLocation, Idl(v0): Idl<u32>, Idl(v1): Idl<u32>) {
+  pub fn uniform2ui(&self, location: Option<ClassInstance<WebGLUniformLocation>>, Idl(v0): Idl<u32>, Idl(v1): Idl<u32>) {
+    let Some(location) = location else { return };
     canvas_c::canvas_native_webgl2_uniform2ui(location.0, v0, v1, self.state)
   }
 
   #[napi(js_name = "uniform2uiv")]
-  pub fn uniform2uiv(&self, location: &WebGLUniformLocation, data: Either<Seq<u32>, Uint32Array>) {
+  pub fn uniform2uiv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, data: Either<Seq<u32>, Uint32Array>) {
+    let Some(location) = location else { return };
     match data {
       Either::A(array) => canvas_c::canvas_native_webgl2_uniform2uiv(
         location.0,
@@ -1476,12 +1480,14 @@ impl web_g_l_2_rendering_context {
   /* Miscellaneous constants */
 
   #[napi(js_name = "uniform3ui")]
-  pub fn uniform3ui(&self, location: &WebGLUniformLocation, Idl(v0): Idl<u32>, Idl(v1): Idl<u32>, Idl(v2): Idl<u32>) {
+  pub fn uniform3ui(&self, location: Option<ClassInstance<WebGLUniformLocation>>, Idl(v0): Idl<u32>, Idl(v1): Idl<u32>, Idl(v2): Idl<u32>) {
+    let Some(location) = location else { return };
     canvas_c::canvas_native_webgl2_uniform3ui(location.0, v0, v1, v2, self.state)
   }
 
   #[napi(js_name = "uniform3uiv")]
-  pub fn uniform3uiv(&self, location: &WebGLUniformLocation, data: Either<Seq<u32>, Uint32Array>) {
+  pub fn uniform3uiv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, data: Either<Seq<u32>, Uint32Array>) {
+    let Some(location) = location else { return };
     match data {
       Either::A(array) => canvas_c::canvas_native_webgl2_uniform3uiv(
         location.0,
@@ -1499,12 +1505,14 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi(js_name = "uniform4ui")]
-  pub fn uniform4ui(&self, location: &WebGLUniformLocation, Idl(v0): Idl<u32>, Idl(v1): Idl<u32>, Idl(v2): Idl<u32>, Idl(v3): Idl<u32>) {
+  pub fn uniform4ui(&self, location: Option<ClassInstance<WebGLUniformLocation>>, Idl(v0): Idl<u32>, Idl(v1): Idl<u32>, Idl(v2): Idl<u32>, Idl(v3): Idl<u32>) {
+    let Some(location) = location else { return };
     canvas_c::canvas_native_webgl2_uniform4ui(location.0, v0, v1, v2, v3, self.state)
   }
 
   #[napi(js_name = "uniform4uiv")]
-  pub fn uniform4uiv(&self, location: &WebGLUniformLocation, data: Either<Seq<u32>, Uint32Array>) {
+  pub fn uniform4uiv(&self, location: Option<ClassInstance<WebGLUniformLocation>>, data: Either<Seq<u32>, Uint32Array>) {
+    let Some(location) = location else { return };
     match data {
       Either::A(array) => canvas_c::canvas_native_webgl2_uniform4uiv(
         location.0,
@@ -1539,10 +1547,11 @@ impl web_g_l_2_rendering_context {
   #[napi(js_name = "uniformMatrix2x3fv")]
   pub fn uniform_matrix2x3fv(
     &self,
-    location: &WebGLUniformLocation,
+    location: Option<ClassInstance<WebGLUniformLocation>>,
     Idl(transpose): Idl<bool>,
     data: Float32Array,
   ) {
+    let Some(location) = location else { return };
     canvas_c::canvas_native_webgl2_uniform_matrix2x3fv(
       location.0,
       transpose,
@@ -1555,10 +1564,11 @@ impl web_g_l_2_rendering_context {
   #[napi(js_name = "uniformMatrix2x4fv")]
   pub fn uniform_matrix2x4fv(
     &self,
-    location: &WebGLUniformLocation,
+    location: Option<ClassInstance<WebGLUniformLocation>>,
     Idl(transpose): Idl<bool>,
     data: Float32Array,
   ) {
+    let Some(location) = location else { return };
     canvas_c::canvas_native_webgl2_uniform_matrix2x4fv(
       location.0,
       transpose,
@@ -1571,10 +1581,11 @@ impl web_g_l_2_rendering_context {
   #[napi(js_name = "uniformMatrix3x2fv")]
   pub fn uniform_matrix3x2fv(
     &self,
-    location: &WebGLUniformLocation,
+    location: Option<ClassInstance<WebGLUniformLocation>>,
     Idl(transpose): Idl<bool>,
     data: Float32Array,
   ) {
+    let Some(location) = location else { return };
     canvas_c::canvas_native_webgl2_uniform_matrix3x2fv(
       location.0,
       transpose,
@@ -1587,10 +1598,11 @@ impl web_g_l_2_rendering_context {
   #[napi(js_name = "uniformMatrix3x4fv")]
   pub fn uniform_matrix3x4fv(
     &self,
-    location: &WebGLUniformLocation,
+    location: Option<ClassInstance<WebGLUniformLocation>>,
     Idl(transpose): Idl<bool>,
     data: Float32Array,
   ) {
+    let Some(location) = location else { return };
     canvas_c::canvas_native_webgl2_uniform_matrix3x4fv(
       location.0,
       transpose,
@@ -1603,10 +1615,11 @@ impl web_g_l_2_rendering_context {
   #[napi(js_name = "uniformMatrix4x2fv")]
   pub fn uniform_matrix4x2fv(
     &self,
-    location: &WebGLUniformLocation,
+    location: Option<ClassInstance<WebGLUniformLocation>>,
     Idl(transpose): Idl<bool>,
     data: Float32Array,
   ) {
+    let Some(location) = location else { return };
     canvas_c::canvas_native_webgl2_uniform_matrix4x2fv(
       location.0,
       transpose,
@@ -1619,10 +1632,11 @@ impl web_g_l_2_rendering_context {
   #[napi(js_name = "uniformMatrix4x3fv")]
   pub fn uniform_matrix4x3fv(
     &self,
-    location: &WebGLUniformLocation,
+    location: Option<ClassInstance<WebGLUniformLocation>>,
     Idl(transpose): Idl<bool>,
     data: Float32Array,
   ) {
+    let Some(location) = location else { return };
     canvas_c::canvas_native_webgl2_uniform_matrix4x3fv(
       location.0,
       transpose,

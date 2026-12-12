@@ -55,6 +55,7 @@
 #include "extensions/WEBGL_multi_drawImpl.h"
 #include "extensions/WEBGL_compressed_texture_astcImpl.h"
 #include "extensions/WEBGL_debug_renderer_infoImpl.h"
+#include "extensions/WEBGL_clip_cull_distanceImpl.h"
 #include "extensions/EXT_disjoint_timer_query_webgl2Impl.h"
 #include "extensions/WEBGL_depth_textureImpl.h"
 #include "extensions/WEBGL_lose_contextImpl.h"

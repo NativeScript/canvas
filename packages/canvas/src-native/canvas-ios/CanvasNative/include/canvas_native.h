@@ -703,6 +703,7 @@ typedef enum WebGLExtensionType {
   WebGLExtensionTypeWebGLExtensionTypeEXT_disjoint_timer_query_webgl2,
   WebGLExtensionTypeWebGLExtensionTypeWEBGL_compressed_texture_astc,
   WebGLExtensionTypeWebGLExtensionTypeWEBGL_debug_renderer_info,
+  WebGLExtensionTypeWebGLExtensionTypeWEBGL_clip_cull_distance,
 } WebGLExtensionType;
 
 typedef enum WebGLResultType {

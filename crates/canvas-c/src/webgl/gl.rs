@@ -64,6 +64,7 @@ pub enum WebGLExtensionType {
     WebGLExtensionTypeEXT_disjoint_timer_query_webgl2,
     WebGLExtensionTypeWEBGL_compressed_texture_astc,
     WebGLExtensionTypeWEBGL_debug_renderer_info,
+    WebGLExtensionTypeWEBGL_clip_cull_distance,
 }
 
 impl Into<WebGLExtensionType> for canvas_webgl::prelude::WebGLExtensionType {
@@ -161,6 +162,9 @@ impl Into<WebGLExtensionType> for canvas_webgl::prelude::WebGLExtensionType {
             }
             canvas_webgl::prelude::WebGLExtensionType::WEBGL_debug_renderer_info => {
                 WebGLExtensionType::WebGLExtensionTypeWEBGL_debug_renderer_info
+            }
+            canvas_webgl::prelude::WebGLExtensionType::WEBGL_clip_cull_distance => {
+                WebGLExtensionType::WebGLExtensionTypeWEBGL_clip_cull_distance
             }
             canvas_webgl::prelude::WebGLExtensionType::EXT_disjoint_timer_query_webgl2 => {
                 WebGLExtensionType::WebGLExtensionTypeEXT_disjoint_timer_query_webgl2

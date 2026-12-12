@@ -1,6 +1,6 @@
-//! WEBGL_multi_draw, BPTC / sRGB S3TC and timer queries, on the hosts where a headless context
-//! can be made: ANGLE (Windows) and Mesa (Linux). iOS and Android run the same checks in the
-//! `webgl.extensions` spec suite.
+//! WEBGL_multi_draw, BPTC / sRGB S3TC, timer queries and clip distances, on the hosts where a
+//! headless context can be made: ANGLE (Windows) and Mesa (Linux). iOS and Android run the same
+//! checks in the `webgl.extensions` spec suite.
 //!
 //!     cargo test -p canvas-c --features 2d,webgl,gl[,d3d] --test webgl_game_extensions -- --nocapture
 #![cfg(all(any(target_os = "windows", target_os = "linux"), feature = "webgl", feature = "gl"))]
@@ -43,6 +43,9 @@ const VENDOR: u32 = 0x1F00;
 const RENDERER: u32 = 0x1F01;
 const UNMASKED_VENDOR_WEBGL: u32 = 0x9245;
 const UNMASKED_RENDERER_WEBGL: u32 = 0x9246;
+const MAX_CLIP_DISTANCES_WEBGL: u32 = 0x0D32;
+const MAX_COMBINED_CLIP_AND_CULL_DISTANCES_WEBGL: u32 = 0x82FA;
+const CLIP_DISTANCE0_WEBGL: u32 = 0x3000;
 
 const SIZE: i32 = 64;
 
@@ -481,6 +484,48 @@ fn debug_renderer_info_unmasks_vendor_and_renderer() {
         assert!(!renderer.is_empty());
         assert_eq!(vendor, string(VENDOR));
         assert_eq!(renderer, string(RENDERER));
+    });
+}
+
+#[test]
+fn clip_cull_distance_clips_by_gl_clip_distance() {
+    each(|version, state| {
+        let ext = extension("WEBGL_clip_cull_distance", state);
+        if version == 1 {
+            assert!(ext.is_none(), "WEBGL_clip_cull_distance on WebGL 1");
+            return;
+        }
+        let Some(ext) = ext else {
+            eprintln!("WEBGL_clip_cull_distance unavailable: skipped");
+            return;
+        };
+        canvas_c::canvas_native_webgl_extension_destroy(ext);
+        assert!(supported(state).iter().any(|n| n == "WEBGL_clip_cull_distance"));
+        let integer = |pname: u32| {
+            let result = canvas_c::canvas_native_webgl2_get_parameter(pname, state);
+            let value = canvas_c::canvas_native_webgl_result_get_i32(result);
+            canvas_c::canvas_native_webgl_WebGLResult_destroy(result);
+            value
+        };
+        assert!(integer(MAX_CLIP_DISTANCES_WEBGL) >= 8, "MAX_CLIP_DISTANCES_WEBGL");
+        assert!(integer(MAX_COMBINED_CLIP_AND_CULL_DISTANCES_WEBGL) >= 8);
+
+        canvas_c::canvas_native_webgl_viewport(0, 0, SIZE, SIZE, state);
+        canvas_c::canvas_native_webgl_clear_color(0., 0., 0., 1., state);
+        canvas_c::canvas_native_webgl_clear(COLOR_BUFFER_BIT, state);
+        let vertex = "#version 300 es\n#extension GL_ANGLE_clip_cull_distance : enable\nin vec2 p;\nvoid main() { gl_ClipDistance[0] = p.x; gl_Position = vec4(p, 0.0, 1.0); }\n";
+        let program = program(
+            vertex,
+            "#version 300 es\nprecision mediump float;\nout vec4 color;\nvoid main() { color = vec4(0.0, 1.0, 0.0, 1.0); }\n",
+            state,
+        );
+        attribute(program, &[-1., -1., 1., -1., -1., 1., 1., 1.], state);
+        canvas_c::canvas_native_webgl_enable(CLIP_DISTANCE0_WEBGL, state);
+        assert!(canvas_c::canvas_native_webgl_is_enabled(CLIP_DISTANCE0_WEBGL, state));
+        canvas_c::canvas_native_webgl_draw_arrays(TRIANGLE_STRIP, 0, 4, state);
+        assert_eq!(pixel(8, 32, state), [0, 0, 0, 255], "x < 0 is clipped");
+        assert_eq!(pixel(56, 32, state), [0, 255, 0, 255], "x > 0 is drawn");
+        canvas_c::canvas_native_webgl_disable(CLIP_DISTANCE0_WEBGL, state);
     });
 }
 

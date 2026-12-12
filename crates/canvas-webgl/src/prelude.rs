@@ -66,6 +66,7 @@ pub enum WebGLExtensionType {
     EXT_disjoint_timer_query_webgl2,
     WEBGL_compressed_texture_astc,
     WEBGL_debug_renderer_info,
+    WEBGL_clip_cull_distance,
 }
 
 #[derive(Copy, Clone, Debug, PartialOrd, PartialEq)]
@@ -145,6 +146,7 @@ pub(crate) struct WebGLStateInner {
     program_active_uniform_blocks: HashMap<u32, i32>,
     names: crate::names::ObjectNames,
     multi_draw: bool,
+    clip_cull: bool,
     /// Original source of rewritten shaders, for getShaderSource.
     shader_sources: HashMap<u32, String>,
     draw_ids: HashMap<u32, i32>,
@@ -520,6 +522,7 @@ impl WebGLState {
                 gpu_safe: false,
                 program_active_uniform_blocks: HashMap::new(),
                 multi_draw: false,
+                clip_cull: false,
                 shader_sources: HashMap::new(),
                 draw_ids: HashMap::new(),
                 names: Default::default(),
@@ -591,6 +594,7 @@ impl WebGLState {
                 gpu_safe: false,
                 program_active_uniform_blocks: HashMap::new(),
                 multi_draw: false,
+                clip_cull: false,
                 shader_sources: HashMap::new(),
                 draw_ids: HashMap::new(),
                 names: Default::default(),
@@ -1034,6 +1038,15 @@ impl WebGLState {
 
     pub(crate) fn multi_draw_shaders(&self) -> bool {
         self.state.borrow().multi_draw
+    }
+
+    /// Shaders name GL_ANGLE_clip_cull_distance; a driver with only the EXT one gets that name.
+    pub(crate) fn enable_clip_cull_shaders(&self) {
+        self.state.borrow_mut().clip_cull = true;
+    }
+
+    pub(crate) fn clip_cull_shaders(&self) -> bool {
+        self.state.borrow().clip_cull
     }
 
     pub(crate) fn set_shader_source(&self, shader: u32, original: Option<String>) {
@@ -1496,6 +1509,28 @@ impl WEBGL_debug_renderer_info {
 impl WebGLExtension for WEBGL_debug_renderer_info {
     fn extension_type(&self) -> WebGLExtensionType {
         WebGLExtensionType::WEBGL_debug_renderer_info
+    }
+}
+
+pub struct WEBGL_clip_cull_distance;
+
+impl WEBGL_clip_cull_distance {
+    pub const MAX_CLIP_DISTANCES_WEBGL: u32 = 0x0D32;
+    pub const MAX_CULL_DISTANCES_WEBGL: u32 = 0x82F9;
+    pub const MAX_COMBINED_CLIP_AND_CULL_DISTANCES_WEBGL: u32 = 0x82FA;
+    pub const CLIP_DISTANCE0_WEBGL: u32 = 0x3000;
+    pub const CLIP_DISTANCE1_WEBGL: u32 = 0x3001;
+    pub const CLIP_DISTANCE2_WEBGL: u32 = 0x3002;
+    pub const CLIP_DISTANCE3_WEBGL: u32 = 0x3003;
+    pub const CLIP_DISTANCE4_WEBGL: u32 = 0x3004;
+    pub const CLIP_DISTANCE5_WEBGL: u32 = 0x3005;
+    pub const CLIP_DISTANCE6_WEBGL: u32 = 0x3006;
+    pub const CLIP_DISTANCE7_WEBGL: u32 = 0x3007;
+}
+
+impl WebGLExtension for WEBGL_clip_cull_distance {
+    fn extension_type(&self) -> WebGLExtensionType {
+        WebGLExtensionType::WEBGL_clip_cull_distance
     }
 }
 

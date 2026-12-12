@@ -939,6 +939,9 @@ pub fn canvas_native_webgl2_get_parameter(pname: u32, state: &mut WebGLState) ->
         // WebGL 2 pnames the WebGL 1 table does not know; they would otherwise fall
         // through to WebGLResult::None and read back as an object in JS.
         MAX_3D_TEXTURE_SIZE
+        | WEBGL_clip_cull_distance::MAX_CLIP_DISTANCES_WEBGL
+        | WEBGL_clip_cull_distance::MAX_CULL_DISTANCES_WEBGL
+        | WEBGL_clip_cull_distance::MAX_COMBINED_CLIP_AND_CULL_DISTANCES_WEBGL
         | MAX_ARRAY_TEXTURE_LAYERS
         | MAX_COLOR_ATTACHMENTS
         | MAX_COMBINED_UNIFORM_BLOCKS

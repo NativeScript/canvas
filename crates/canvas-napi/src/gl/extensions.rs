@@ -184,6 +184,22 @@ constant_extension!(
 );
 
 constant_extension!(
+  WEBGL_clip_cull_distance,
+  "WEBGL_clip_cull_distance",
+  "MAX_CLIP_DISTANCES_WEBGL" max_clip_distances_webgl = 0x0D32,
+  "MAX_CULL_DISTANCES_WEBGL" max_cull_distances_webgl = 0x82F9,
+  "MAX_COMBINED_CLIP_AND_CULL_DISTANCES_WEBGL" max_combined_clip_and_cull_distances_webgl = 0x82FA,
+  "CLIP_DISTANCE0_WEBGL" clip_distance0_webgl = 0x3000,
+  "CLIP_DISTANCE1_WEBGL" clip_distance1_webgl = 0x3001,
+  "CLIP_DISTANCE2_WEBGL" clip_distance2_webgl = 0x3002,
+  "CLIP_DISTANCE3_WEBGL" clip_distance3_webgl = 0x3003,
+  "CLIP_DISTANCE4_WEBGL" clip_distance4_webgl = 0x3004,
+  "CLIP_DISTANCE5_WEBGL" clip_distance5_webgl = 0x3005,
+  "CLIP_DISTANCE6_WEBGL" clip_distance6_webgl = 0x3006,
+  "CLIP_DISTANCE7_WEBGL" clip_distance7_webgl = 0x3007,
+);
+
+constant_extension!(
   WEBGL_debug_renderer_info,
   "WEBGL_debug_renderer_info",
   "UNMASKED_VENDOR_WEBGL" unmasked_vendor_webgl = 0x9245,

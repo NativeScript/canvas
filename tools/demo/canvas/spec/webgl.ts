@@ -405,6 +405,41 @@ function registerExtensions(version: 1 | 2) {
 			equal(renderer, gl.getParameter(gl.RENDERER));
 		});
 
+		test('WEBGL_clip_cull_distance clips by gl_ClipDistance (WebGL 2 only)', () => {
+			const { gl } = makeGL(version);
+			const ext = gl.getExtension('WEBGL_clip_cull_distance');
+			if (version === 1) {
+				equal(ext, null, 'offered on WebGL 1');
+				return;
+			}
+			if (!ext) {
+				return;
+			}
+			equal(ext.CLIP_DISTANCE0_WEBGL, 0x3000);
+			equal(ext.CLIP_DISTANCE7_WEBGL, 0x3007);
+			ok(gl.getParameter(ext.MAX_CLIP_DISTANCES_WEBGL) >= 8, 'MAX_CLIP_DISTANCES_WEBGL');
+			const program = buildProgram(gl, '#version 300 es\n#extension GL_ANGLE_clip_cull_distance : enable\nin vec2 aPos;\nvoid main() { gl_ClipDistance[0] = aPos.x; gl_Position = vec4(aPos, 0.0, 1.0); }\n', '#version 300 es\nprecision mediump float;\nout vec4 color;\nvoid main() { color = vec4(0.0, 1.0, 0.0, 1.0); }\n');
+			gl.useProgram(program);
+			gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+			gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+			const position = gl.getAttribLocation(program, 'aPos');
+			gl.enableVertexAttribArray(position);
+			gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+			gl.clearColor(0, 0, 0, 1);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+			gl.enable(ext.CLIP_DISTANCE0_WEBGL);
+			equal(gl.isEnabled(ext.CLIP_DISTANCE0_WEBGL), true);
+			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+			const pixel = (x: number) => {
+				const out = new Uint8Array(4);
+				gl.readPixels(x, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
+				return Array.from(out);
+			};
+			arrayEqual(pixel(8), [0, 0, 0, 255], 'x < 0 is clipped');
+			arrayEqual(pixel(56), [0, 255, 0, 255], 'x > 0 is drawn');
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
 		test('WEBGL_compressed_texture_s3tc_srgb decodes from sRGB', () => {
 			const { gl } = makeGL(version);
 			const srgb = gl.getExtension('WEBGL_compressed_texture_s3tc_srgb');

@@ -547,6 +547,11 @@ macro_rules! impl_webgl_context {
                         WEBGL_debug_renderer_info
                             .to_js(env)
                     }
+                    "WEBGL_clip_cull_distance" => {
+                        canvas_c::canvas_native_webgl_extension_destroy(ext);
+                        WEBGL_clip_cull_distance
+                            .to_js(env)
+                    }
                     "EXT_texture_compression_bptc" => {
                         canvas_c::canvas_native_webgl_extension_destroy(ext);
                         EXT_texture_compression_bptc

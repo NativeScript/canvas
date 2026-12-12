@@ -84,6 +84,52 @@ test('WebGL fast members, and a null uniform location is a no-op', { skip: proce
 	}
 });
 
+test('getError and bindVertexArray fast members; WebGL 1 and 2 receivers alternate', { skip: process.platform !== 'win32' && 'ANGLE on Windows' }, () => {
+	const gl1 = CanvasModule.createWebGLContext({ version: 1 }, 8, 8);
+	const gl2 = CanvasModule.createWebGL2Context({ version: 2 }, 8, 8);
+	for (let i = 0; i < 3; i++) {
+		for (const gl of [gl1, gl2, gl2, gl1]) {
+			gl.enable(0x1234);
+			assert.equal(gl.getError(), 0x0500, 'INVALID_ENUM');
+			assert.equal(gl.getError(), 0);
+		}
+	}
+	// A full-canvas triangle draws only with the vertex array that holds its attribute bound.
+	const shader = (type, source) => {
+		const s = gl2.createShader(type);
+		gl2.shaderSource(s, source);
+		gl2.compileShader(s);
+		return s;
+	};
+	const program = gl2.createProgram();
+	gl2.attachShader(program, shader(0x8b31, '#version 300 es\nin vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }'));
+	gl2.attachShader(program, shader(0x8b30, '#version 300 es\nprecision mediump float; out vec4 c; void main() { c = vec4(0.0, 1.0, 0.0, 1.0); }'));
+	gl2.linkProgram(program);
+	gl2.useProgram(program);
+	const vao = gl2.createVertexArray();
+	gl2.bindVertexArray(vao);
+	assert.equal(gl2.isVertexArray(vao), true);
+	gl2.bindBuffer(0x8892, gl2.createBuffer());
+	gl2.bufferData(0x8892, new Float32Array([-1, -1, 3, -1, -1, 3]), 0x88e4);
+	gl2.enableVertexAttribArray(0);
+	gl2.vertexAttribPointer(0, 2, 0x1406, false, 0, 0);
+	const green = () => {
+		gl2.clearColor(0, 0, 0, 1);
+		gl2.clear(0x4000);
+		gl2.drawArrays(0x0004, 0, 3);
+		const px = new Uint8Array(4);
+		gl2.readPixels(4, 4, 1, 1, 0x1908, 0x1401, px);
+		return px[1] === 255;
+	};
+	gl2.bindVertexArray(null);
+	assert.equal(green(), false, 'drew without the vertex array');
+	gl2.bindVertexArray(vao);
+	assert.equal(green(), true, 'the bound vertex array did not draw');
+	assert.equal(gl2.getError(), 0);
+	assert.throws(() => gl2.bindVertexArray.call(gl1, null), /Illegal invocation/);
+	assert.throws(() => gl2.getError.call({}), /Illegal invocation/);
+});
+
 test('fillStyle / strokeStyle: colours (cached), invalid ones ignored, gradients and patterns through napi-rs', () => {
 	const ctx = context();
 	ctx.fillStyle = '#00ff00';

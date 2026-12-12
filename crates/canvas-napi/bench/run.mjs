@@ -64,7 +64,6 @@ function context2D(width = 512, height = 512) {
 	return { ctx: CanvasModule.CanvasRenderingContext2D.withCpu(width, height, 1, true, 0, 96, 0) };
 }
 
-// ------------------------------------------------------------------------------------------ 2D
 {
 	const { ctx, host } = context2D();
 	let sink = 0;
@@ -173,7 +172,6 @@ function context2D(width = 512, height = 512) {
 	void sink;
 }
 
-// --------------------------------------------------------------------------------------- WebGL
 {
 	const gl = CanvasModule.createWebGLContext({ version: 1 }, 256, 256);
 	if (gl) {
@@ -235,6 +233,52 @@ function context2D(width = 512, height = 512) {
 		bench('webgl', 'getError', (n) => {
 			for (let i = 0; i < n; i++) gl.getError();
 		});
+	}
+}
+
+// WebGL 2 (what three.js uses): `this` is checked against the WebGL 2 class.
+{
+	const gl = CanvasModule.createWebGL2Context({ version: 2 }, 256, 256);
+	if (gl) {
+		const vs = gl.createShader(0x8b31);
+		gl.shaderSource(vs, '#version 300 es\nin vec2 p; uniform mat4 m; void main(){ gl_Position = m * vec4(p, 0.0, 1.0); }');
+		gl.compileShader(vs);
+		const fs = gl.createShader(0x8b30);
+		gl.shaderSource(fs, '#version 300 es\nprecision highp float; out vec4 c; void main(){ c = vec4(1.0); }');
+		gl.compileShader(fs);
+		const program = gl.createProgram();
+		gl.attachShader(program, vs);
+		gl.attachShader(program, fs);
+		gl.linkProgram(program);
+		gl.useProgram(program);
+		const m = gl.getUniformLocation(program, 'm');
+		const vaos = [gl.createVertexArray(), gl.createVertexArray()];
+		for (const vao of vaos) {
+			gl.bindVertexArray(vao);
+			gl.bindBuffer(0x8892, gl.createBuffer());
+			gl.bufferData(0x8892, new Float32Array([0, 0, 1, 0, 0, 1]), 0x88e4);
+			gl.enableVertexAttribArray(0);
+			gl.vertexAttribPointer(0, 2, 0x1406, false, 0, 0);
+			gl.bindBuffer(0x8893, gl.createBuffer());
+			gl.bufferData(0x8893, new Uint16Array([0, 1, 2]), 0x88e4);
+		}
+		const matrix = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+		bench('webgl2', 'uniformMatrix4fv', (n) => {
+			for (let i = 0; i < n; i++) gl.uniformMatrix4fv(m, false, matrix);
+		});
+		bench('webgl2', 'bindVertexArray', (n) => {
+			for (let i = 0; i < n; i++) gl.bindVertexArray(vaos[i & 1]);
+		});
+		bench('webgl2', 'useProgram', (n) => {
+			for (let i = 0; i < n; i++) gl.useProgram(program);
+		});
+		bench('webgl2', 'drawElements', (n) => {
+			for (let i = 0; i < n; i++) gl.drawElements(0x0004, 3, 0x1403, 0);
+		}, { iters: 5_000 });
+		bench('webgl2', 'getError', (n) => {
+			for (let i = 0; i < n; i++) gl.getError();
+		});
+		CanvasModule.__flushAll();
 	}
 }
 

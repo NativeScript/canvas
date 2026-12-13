@@ -95,9 +95,6 @@ unsafe fn check<T: Tracked>(env: sys::napi_env, value: sys::napi_value, data: *m
 
 /// The native object behind `value` if it is a `T` wrapper.
 unsafe fn unwrap<T: Tracked>(env: sys::napi_env, value: sys::napi_value) -> Option<*mut T> {
-  if !unsafe { is_object(env, value) } {
-    return None;
-  }
   let data = unsafe { native(env, value) }?;
   (checked_type(data) == Some(TypeId::of::<T>()) || unsafe { check::<T>(env, value, data) }).then_some(data.cast())
 }
@@ -455,20 +452,14 @@ impl Gl {
   }
 }
 
+/// `napi_unwrap`, which fails without throwing for anything that is not a wrapped object
+/// (null and primitives included), so no `napi_typeof` is needed first.
 unsafe fn native(env: sys::napi_env, this: sys::napi_value) -> Option<*mut c_void> {
   let mut data: *mut c_void = ptr::null_mut();
   (unsafe { sys::napi_unwrap(env, this, &mut data) } == OK && !data.is_null()).then_some(data)
 }
 
-unsafe fn is_object(env: sys::napi_env, value: sys::napi_value) -> bool {
-  let mut kind = 0;
-  unsafe { sys::napi_typeof(env, value, &mut kind) == OK && kind == sys::ValueType::napi_object }
-}
-
 unsafe fn gl(env: sys::napi_env, this: sys::napi_value) -> Option<Gl> {
-  if !unsafe { is_object(env, this) } {
-    return None;
-  }
   let data = unsafe { native(env, this) }?;
   let known = checked_type(data);
   if known == Some(TypeId::of::<web_g_l_2_rendering_context>()) {
@@ -571,10 +562,9 @@ macro_rules! uniform_matrix {
     webgl!($name, 3, |env, gl, a| {
       if let Some(l) = location(env, a[0]) {
         let transpose = boolean(env, a[1]);
-        let (mut is_typed, mut kind, mut length, mut data) = (false, 0, 0usize, ptr::null_mut());
-        sys::napi_is_typedarray(env, a[2], &mut is_typed);
-        if is_typed
-          && sys::napi_get_typedarray_info(env, a[2], &mut kind, &mut length, &mut data, ptr::null_mut(), ptr::null_mut()) == OK
+        // Fails without throwing for anything but a typed array.
+        let (mut kind, mut length, mut data) = (0, 0usize, ptr::null_mut());
+        if sys::napi_get_typedarray_info(env, a[2], &mut kind, &mut length, &mut data, ptr::null_mut(), ptr::null_mut()) == OK
           && kind == sys::TypedarrayType::float32_array
         {
           $c(l, transpose, data as *const f32, length, gl.state);

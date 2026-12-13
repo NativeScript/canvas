@@ -3,10 +3,12 @@
 //!
 //! A napi-rs method or accessor creates a reference to `this` and registers a native borrow on
 //! every call: about 300 ns, four to five times the rest of a call like `fillRect`. These unwrap
-//! `this` directly (checking napi-rs's per-class type tag, so a foreign receiver still throws) and
-//! never call back into JS, which is what makes skipping the borrow bookkeeping sound. Each mirrors
-//! the napi-rs member it replaces.
+//! `this` directly (checking napi-rs's per-class type tag once per wrapper, so a foreign receiver
+//! still throws) and never call back into JS, which is what makes skipping the borrow bookkeeping
+//! sound. Each mirrors the napi-rs member it replaces.
 
+use std::any::TypeId;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_void, CStr};
 use std::ptr;
 
@@ -29,17 +31,75 @@ unsafe fn tagged(env: sys::napi_env, value: sys::napi_value, tag: &sys::napi_typ
   unsafe { sys::napi_check_object_type_tag(env, value, tag, &mut matches) == OK && matches }
 }
 
-/// The native object behind `value` if it is a `T` wrapper.
-unsafe fn unwrap<T: TypeTag>(env: sys::napi_env, value: sys::napi_value) -> Option<*mut T> {
-  let mut kind = 0;
-  if unsafe { sys::napi_typeof(env, value, &mut kind) } != OK || kind != sys::ValueType::napi_object {
-    return None;
+thread_local! {
+  /// Wrappers whose type tag has been checked, by address. `napi_check_object_type_tag` costs about
+  /// as much as the rest of a small call, so each wrapper pays it once.
+  static CHECKED: RefCell<rustc_hash::FxHashMap<usize, TypeId>> = RefCell::default();
+}
+
+/// A wrapper's entry in `CHECKED`, removed when the wrapper drops. napi-rs moves the value out of
+/// its box to finalize it, so the address is kept here rather than taken in `drop`. Removal
+/// happens in the finalizer, before the box can be reused: an address in `CHECKED` is always a
+/// live wrapper of that type.
+#[derive(Default)]
+pub(crate) struct Checked(Cell<usize>);
+
+impl Drop for Checked {
+  fn drop(&mut self) {
+    let address = self.0.get();
+    if address != 0 {
+      let _ = CHECKED.try_with(|checked| checked.borrow_mut().remove(&address));
+    }
   }
+}
+
+/// A wrapper the fast calls unwrap. Its `checked` field must live as long as the wrapper.
+pub(crate) trait Tracked: TypeTag + 'static {
+  fn checked(&self) -> &Checked;
+}
+
+macro_rules! tracked {
+  ($($type:ty => $field:tt),* $(,)?) => {
+    $(impl Tracked for $type {
+      fn checked(&self) -> &Checked {
+        &self.$field
+      }
+    })*
+  };
+}
+tracked!(
+  CanvasRenderingContext2D => checked,
+  web_g_l_rendering_context => checked,
+  web_g_l_2_rendering_context => checked,
+  WebGLBuffer => 1,
+  WebGLProgram => 1,
+  WebGLTexture => 1,
+  WebGLUniformLocation => 1,
+  WebGLVertexArrayObject => 1,
+);
+
+/// What `data` was last checked to be.
+fn checked_type(data: *mut c_void) -> Option<TypeId> {
+  CHECKED.with(|checked| checked.borrow().get(&(data as usize)).copied())
+}
+
+/// Checks `value`'s type tag, remembering `data` (unwrapped from it) if it is a `T`.
+unsafe fn check<T: Tracked>(env: sys::napi_env, value: sys::napi_value, data: *mut c_void) -> bool {
   if !unsafe { tagged(env, value, &T::type_tag()) } {
+    return false;
+  }
+  unsafe { &*data.cast::<T>() }.checked().0.set(data as usize);
+  CHECKED.with(|checked| checked.borrow_mut().insert(data as usize, TypeId::of::<T>()));
+  true
+}
+
+/// The native object behind `value` if it is a `T` wrapper.
+unsafe fn unwrap<T: Tracked>(env: sys::napi_env, value: sys::napi_value) -> Option<*mut T> {
+  if !unsafe { is_object(env, value) } {
     return None;
   }
-  let mut data: *mut c_void = ptr::null_mut();
-  (unsafe { sys::napi_unwrap(env, value, &mut data) } == OK && !data.is_null()).then_some(data.cast())
+  let data = unsafe { native(env, value) }?;
+  (checked_type(data) == Some(TypeId::of::<T>()) || unsafe { check::<T>(env, value, data) }).then_some(data.cast())
 }
 
 /// `this` and up to `N` arguments (missing ones are `undefined`).
@@ -383,33 +443,21 @@ impl Gl {
     unsafe { *self.invalidate |= canvas_c::InvalidateState::Pending as u32 };
     crate::frame::mark_dirty(unsafe { &*self.frame });
   }
-}
 
-thread_local! {
-  /// Whether the last receiver was a WebGL 2 context: its tag is checked first next time, so an
-  /// app on one version pays for one tag check, not two.
-  static LAST_WEBGL2: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+  fn of1(context: *mut web_g_l_rendering_context) -> Self {
+    let context = unsafe { &mut *context };
+    Self { state: context.state, invalidate: &mut context.invalidate_state, frame: &context.frame }
+  }
+
+  fn of2(context: *mut web_g_l_2_rendering_context) -> Self {
+    let context = unsafe { &mut *context };
+    Self { state: context.state, invalidate: &mut context.invalidate_state, frame: &context.frame }
+  }
 }
 
 unsafe fn native(env: sys::napi_env, this: sys::napi_value) -> Option<*mut c_void> {
   let mut data: *mut c_void = ptr::null_mut();
   (unsafe { sys::napi_unwrap(env, this, &mut data) } == OK && !data.is_null()).then_some(data)
-}
-
-unsafe fn gl1(env: sys::napi_env, this: sys::napi_value) -> Option<Gl> {
-  if !unsafe { tagged(env, this, &web_g_l_rendering_context::type_tag()) } {
-    return None;
-  }
-  let context = unsafe { &mut *(native(env, this)? as *mut web_g_l_rendering_context) };
-  Some(Gl { state: context.state, invalidate: &mut context.invalidate_state, frame: &context.frame })
-}
-
-unsafe fn gl2(env: sys::napi_env, this: sys::napi_value) -> Option<Gl> {
-  if !unsafe { tagged(env, this, &web_g_l_2_rendering_context::type_tag()) } {
-    return None;
-  }
-  let context = unsafe { &mut *(native(env, this)? as *mut web_g_l_2_rendering_context) };
-  Some(Gl { state: context.state, invalidate: &mut context.invalidate_state, frame: &context.frame })
 }
 
 unsafe fn is_object(env: sys::napi_env, value: sys::napi_value) -> bool {
@@ -421,14 +469,19 @@ unsafe fn gl(env: sys::napi_env, this: sys::napi_value) -> Option<Gl> {
   if !unsafe { is_object(env, this) } {
     return None;
   }
-  let last = LAST_WEBGL2.get();
-  for webgl2 in [last, !last] {
-    if let Some(gl) = unsafe { if webgl2 { gl2(env, this) } else { gl1(env, this) } } {
-      LAST_WEBGL2.set(webgl2);
-      return Some(gl);
-    }
+  let data = unsafe { native(env, this) }?;
+  let known = checked_type(data);
+  if known == Some(TypeId::of::<web_g_l_2_rendering_context>()) {
+    Some(Gl::of2(data.cast()))
+  } else if known == Some(TypeId::of::<web_g_l_rendering_context>()) {
+    Some(Gl::of1(data.cast()))
+  } else if unsafe { check::<web_g_l_2_rendering_context>(env, this, data) } {
+    Some(Gl::of2(data.cast()))
+  } else if unsafe { check::<web_g_l_rendering_context>(env, this, data) } {
+    Some(Gl::of1(data.cast()))
+  } else {
+    None
   }
-  None
 }
 
 /// A WebGL 2 only method on `this` with `N` arguments.
@@ -436,7 +489,7 @@ macro_rules! webgl2 {
   ($name:ident, $n:literal, |$env:ident, $gl:ident, $a:ident| $body:expr) => {
     unsafe extern "C" fn $name($env: sys::napi_env, info: sys::napi_callback_info) -> sys::napi_value {
       let (this, $a) = unsafe { call_info::<$n>($env, info) };
-      let Some($gl) = (if unsafe { is_object($env, this) } { unsafe { gl2($env, this) } } else { None }) else {
+      let Some($gl) = (unsafe { unwrap::<web_g_l_2_rendering_context>($env, this) }).map(Gl::of2) else {
         return unsafe { illegal_invocation($env) };
       };
       #[allow(unused_unsafe)]
@@ -448,7 +501,7 @@ macro_rules! webgl2 {
 }
 
 /// A GL object's name: 0 for null/undefined (and anything that is not a `T`).
-unsafe fn name<T: TypeTag>(env: sys::napi_env, value: sys::napi_value, get: impl Fn(&T) -> u32) -> u32 {
+unsafe fn name<T: Tracked>(env: sys::napi_env, value: sys::napi_value, get: impl Fn(&T) -> u32) -> u32 {
   unsafe { unwrap::<T>(env, value) }.map_or(0, |object| get(unsafe { &*object }))
 }
 

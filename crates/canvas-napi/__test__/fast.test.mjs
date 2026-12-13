@@ -130,6 +130,25 @@ test('getError and bindVertexArray fast members; WebGL 1 and 2 receivers alterna
 	assert.throws(() => gl2.getError.call({}), /Illegal invocation/);
 });
 
+test('a collected wrapper is forgotten: another type at its address is not taken for it', { skip: process.platform !== 'win32' && 'ANGLE on Windows' }, async () => {
+	const gl = CanvasModule.createWebGL2Context({ version: 2 }, 8, 8);
+	const ARRAY_BUFFER = 0x8892;
+	const ARRAY_BUFFER_BINDING = 0x8894;
+	for (let round = 0; round < 20; round++) {
+		for (let i = 0; i < 200; i++) gl.bindBuffer(ARRAY_BUFFER, gl.createBuffer());
+		gl.bindBuffer(ARRAY_BUFFER, null);
+		globalThis.gc();
+		// Finalizers run after the GC, on a later turn.
+		await new Promise(setImmediate);
+		// Textures are the same size as buffers, so they land on the freed addresses.
+		for (let i = 0; i < 200; i++) {
+			gl.bindBuffer(ARRAY_BUFFER, gl.createTexture());
+			assert.equal(gl.getParameter(ARRAY_BUFFER_BINDING), null);
+		}
+	}
+	assert.equal(gl.getError(), 0);
+});
+
 test('fillStyle / strokeStyle: colours (cached), invalid ones ignored, gradients and patterns through napi-rs', () => {
 	const ctx = context();
 	ctx.fillStyle = '#00ff00';

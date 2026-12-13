@@ -272,7 +272,7 @@ macro_rules! impl_webgl_context {
 
     #[napi]
     pub fn create_buffer(&self) -> WebGLBuffer {
-        WebGLBuffer(
+        WebGLBuffer::new(
             canvas_c::canvas_native_webgl_create_buffer(self.state)
         )
     }
@@ -286,7 +286,7 @@ macro_rules! impl_webgl_context {
 
     #[napi]
     pub fn create_program(&self) -> WebGLProgram {
-        WebGLProgram(
+        WebGLProgram::new(
             canvas_c::canvas_native_webgl_create_program(self.state)
         )
     }
@@ -307,7 +307,7 @@ macro_rules! impl_webgl_context {
 
     #[napi]
     pub fn create_texture(&self) -> WebGLTexture {
-        WebGLTexture(
+        WebGLTexture::new(
             canvas_c::canvas_native_webgl_create_texture(self.state)
         )
     }
@@ -698,7 +698,7 @@ macro_rules! impl_webgl_context {
             return WebGLRenderbuffer(ret.get_value() as _)
                 .to_js(env);
         } else if ret.get_is_texture() {
-            return WebGLTexture(ret.get_value() as _)
+            return WebGLTexture::new(ret.get_value() as _)
                 .to_js(env)
         }
 
@@ -800,7 +800,7 @@ macro_rules! impl_webgl_context {
             return Null.to_js(env);
         }
 
-        webgl_uniform_location::WebGLUniformLocation(location)
+        webgl_uniform_location::WebGLUniformLocation::new(location)
             .to_js(env)
     }
 

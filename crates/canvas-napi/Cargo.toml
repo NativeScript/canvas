@@ -26,6 +26,7 @@ canvas-2d = { workspace = true, features = ["gl"] }
 canvas-webgl.workspace = true
 gl-bindings.workspace = true
 parking_lot.workspace = true
+rustc-hash.workspace = true
 log.workspace = true
 
 # Windows renders 2D with Skia on Direct3D 12 (and WebGL on ANGLE, via `gl`).

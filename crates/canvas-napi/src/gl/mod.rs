@@ -51,6 +51,7 @@ pub struct web_g_l_rendering_context {
   /// Dirty tracking: drawing marks the context, the host presents it at frame end.
   pub(crate) frame: Rc<FrameSlot>,
   pub(crate) continuous_render: Cell<bool>,
+  pub(crate) checked: crate::fast::Checked,
 }
 
 impl ObjectFinalize for web_g_l_rendering_context {
@@ -130,6 +131,7 @@ impl web_g_l_rendering_context {
       invalidate_state: 0,
       frame: FrameSlot::new(state as *mut std::ffi::c_void, present_webgl),
       continuous_render: Cell::new(false),
+      checked: Default::default(),
     }
   }
 }

@@ -26,6 +26,7 @@ pub struct web_g_l_2_rendering_context {
   pub(crate) invalidate_state: u32,
   pub(crate) frame: std::rc::Rc<crate::frame::FrameSlot>,
   pub(crate) continuous_render: std::cell::Cell<bool>,
+  pub(crate) checked: crate::fast::Checked,
 }
 
 impl web_g_l_2_rendering_context {
@@ -35,6 +36,7 @@ impl web_g_l_2_rendering_context {
       invalidate_state: 0,
       frame: crate::frame::FrameSlot::new(state as *mut std::ffi::c_void, crate::gl::present_webgl),
       continuous_render: std::cell::Cell::new(false),
+      checked: Default::default(),
     }
   }
 }
@@ -418,7 +420,7 @@ impl web_g_l_2_rendering_context {
 
   #[napi]
   pub fn create_vertex_array(&self) -> WebGLVertexArrayObject {
-    WebGLVertexArrayObject(canvas_c::canvas_native_webgl2_create_vertex_array(
+    WebGLVertexArrayObject::new(canvas_c::canvas_native_webgl2_create_vertex_array(
       self.state,
     ))
   }
@@ -725,7 +727,7 @@ impl web_g_l_2_rendering_context {
     ));
 
     if ret.get_is_buffer() {
-      WebGLBuffer(ret.get_buffer_value() as u32)
+      WebGLBuffer::new(ret.get_buffer_value() as u32)
         .to_js(env)
     } else {
       (ret.get_value() as i64).to_js(env)
@@ -849,7 +851,7 @@ impl web_g_l_2_rendering_context {
       gl_bindings::COPY_READ_BUFFER_BINDING | gl_bindings::COPY_WRITE_BUFFER_BINDING => {
         let ret = canvas_c::canvas_native_webgl_result_get_i32(result);
         canvas_c::canvas_native_webgl_WebGLResult_destroy(result);
-        WebGLBuffer(ret as u32)
+        WebGLBuffer::new(ret as u32)
           .to_js(env)
       }
       gl_bindings::DRAW_FRAMEBUFFER_BINDING => {

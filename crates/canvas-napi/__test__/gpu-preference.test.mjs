@@ -61,13 +61,19 @@ if (scenario) {
 		assert.equal(out.other, false);
 	});
 
-	test('every preference lands on a hardware adapter', { skip }, () => {
+	test('every preference lands on a hardware adapter', { skip }, (t) => {
+		const software = /Microsoft Basic Render|WARP/i;
 		const renderers = ['default', 'low-power', 'high-performance'].map((preference) =>
 			run(preference === 'default' ? 'default' : 'env', preference === 'default' ? {} : { CANVAS_GPU_PREFERENCE: preference }).renderer,
 		);
 		console.log(`renderers: ${renderers.join(' | ')}`);
+		// Hosted CI runners have no GPU, so every adapter is WARP.
+		if (software.test(renderers[0])) {
+			t.skip('no hardware adapter');
+			return;
+		}
 		for (const renderer of renderers) {
-			assert.doesNotMatch(renderer, /Microsoft Basic Render|WARP/i, renderer);
+			assert.doesNotMatch(renderer, software, renderer);
 		}
 	});
 }

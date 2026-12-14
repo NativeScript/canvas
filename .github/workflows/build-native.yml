@@ -479,11 +479,16 @@ jobs:
             Cargo.toml .cargo
             crates :!crates/canvas-svg* :!crates/canvas-android :!crates/canvas-ios
             :!crates/audio-context-napi :!crates/canvas-media-napi :!crates/canvas-gamepad-napi
-            tools/scripts/build-napi.sh tools/scripts/download-angle.sh
+            tools/scripts/build-napi.sh tools/scripts/download-angle.sh tools/scripts/build-angle.ps1
       - uses: ./.github/actions/setup-windows-native
         if: steps.cache.outputs.cache-hit != 'true'
         with:
           target: ${{ matrix.target }}
+      # Xbox ships the x64 DLLs.
+      - uses: ./.github/actions/angle
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          arch: ${{ matrix.arch }}
       - uses: ./.github/actions/skia-cache
         if: steps.cache.outputs.cache-hit != 'true' && matrix.platform == 'windows'
         with:
@@ -492,7 +497,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true' && matrix.platform == 'windows'
         with:
           node-version: '22'
-      - name: Build canvasnative.node (and fetch ANGLE)
+      - name: Build canvasnative.node
         if: steps.cache.outputs.cache-hit != 'true'
         run: ./tools/scripts/build-napi.sh ${{ matrix.build }} release-napi
       # arm64 is cross-compiled, so only x64 runs them. The runners have no GPU: D3D12 and ANGLE

@@ -1,0 +1,74 @@
+name: ANGLE
+description: >
+  Puts the ANGLE build for tools/scripts/build-angle.ps1's key in .angle-prebuilt/angle-<arch>:
+  from its release (download-angle.sh), else from the actions cache, else built here (about an
+  hour) and cached. Releases are published from master by .github/workflows/angle.yml.
+
+inputs:
+  arch:
+    description: x64 or arm64
+    required: true
+
+outputs:
+  key:
+    description: The build key
+    value: ${{ steps.key.outputs.key }}
+  released:
+    description: Whether the key's release already has this arch
+    value: ${{ steps.release.outputs.released }}
+
+runs:
+  using: composite
+  steps:
+    - name: ANGLE key
+      id: key
+      shell: bash
+      run: echo "key=$(bash tools/scripts/download-angle.sh --key)" >> "$GITHUB_OUTPUT"
+
+    - name: ANGLE release
+      id: release
+      shell: bash
+      run: |
+        set +e
+        bash tools/scripts/download-angle.sh ${{ inputs.arch }}
+        code=$?
+        set -e
+        case $code in
+          0) echo "released=true" >> "$GITHUB_OUTPUT" ;;
+          2) echo "released=false" >> "$GITHUB_OUTPUT" ;;
+          *) exit $code ;;
+        esac
+
+    - uses: actions/cache/restore@v4
+      if: steps.release.outputs.released != 'true'
+      id: cache
+      with:
+        path: .angle-prebuilt/angle-${{ inputs.arch }}
+        key: angle-${{ inputs.arch }}-${{ steps.key.outputs.key }}
+
+    # The Windows SDK the ANGLE revision in build-angle.ps1 pins (build\vs_toolchain.py), with the
+    # debugging tools its toolchain copies dbghelp from. Change both together.
+    - name: Windows SDK 10.0.28000
+      if: steps.release.outputs.released != 'true' && steps.cache.outputs.cache-hit != 'true'
+      shell: powershell
+      run: |
+        $ErrorActionPreference = 'Stop'
+        if (Test-Path "${env:ProgramFiles(x86)}\Windows Kits\10\Include\10.0.28000.0\um\windows.h") { exit 0 }
+        $setup = "$env:RUNNER_TEMP\winsdksetup.exe"
+        Invoke-WebRequest -UseBasicParsing -OutFile $setup 'https://download.microsoft.com/download/e6cfffdc-0d3e-4c6c-96d7-d491da459a07/KIT_BUNDLE_WINDOWSSDK_MEDIACREATION/winsdksetup.exe'
+        if ((Get-FileHash $setup -Algorithm SHA256).Hash -ne 'E8E264ACA8BC34ABDF592352BF09F986A85CDB96DB0EFBA405CA9E149181FE61') { throw 'winsdksetup.exe checksum mismatch' }
+        $p = Start-Process $setup -Wait -PassThru -ArgumentList '/features', 'OptionId.DesktopCPPx86', 'OptionId.DesktopCPPx64', 'OptionId.DesktopCPParm64', 'OptionId.WindowsDesktopDebuggers', '/quiet', '/norestart', '/ceip', 'off'
+        if ($p.ExitCode -ne 0) { throw "winsdksetup.exe failed ($($p.ExitCode))" }
+
+    - name: Build ANGLE
+      if: steps.release.outputs.released != 'true' && steps.cache.outputs.cache-hit != 'true'
+      shell: powershell
+      run: |
+        git config --system core.longpaths true
+        & .\tools\scripts\build-angle.ps1 -Arch ${{ inputs.arch }} -Out .angle-prebuilt\angle-${{ inputs.arch }} -Work C:\angle
+
+    - uses: actions/cache/save@v4
+      if: steps.release.outputs.released != 'true' && steps.cache.outputs.cache-hit != 'true'
+      with:
+        path: .angle-prebuilt/angle-${{ inputs.arch }}
+        key: angle-${{ inputs.arch }}-${{ steps.key.outputs.key }}

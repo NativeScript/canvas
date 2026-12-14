@@ -1,6 +1,6 @@
 {
 	"name": "@nativescript/canvas-babylon",
-	"version": "3.0.29",
+	"version": "3.0.30",
 	"description": "",
 	"main": "index",
 	"typings": "index.d.ts",

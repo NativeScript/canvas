@@ -379,6 +379,7 @@ impl WebGLState {
         f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState) + Send + 'static,
     ) {
         if !self.threaded {
+            let _display = canvas_core::gpu::gl::lock_display();
             return f(self.inner_mut());
         }
         let state = StatePtr(self);
@@ -427,6 +428,7 @@ impl WebGLState {
             + 'static,
     ) {
         if !self.threaded {
+            let _display = canvas_core::gpu::gl::lock_display();
             return f(asset, self.inner_mut());
         }
         let asset = canvas_core::image_asset::ImageAsset::copy(asset).unwrap_or_default();
@@ -437,6 +439,7 @@ impl WebGLState {
     /// queued call while the caller waits.
     pub fn sync<R>(&self, f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState) -> R) -> R {
         if !self.threaded {
+            let _display = canvas_core::gpu::gl::lock_display();
             return f(self.inner_mut());
         }
         crate::webgl::thread::sync(|| f(self.inner_mut()))
@@ -447,6 +450,7 @@ impl WebGLState {
     /// side holds back, would otherwise queue frames without limit.
     pub fn present(&self) -> bool {
         if !self.threaded {
+            let _display = canvas_core::gpu::gl::lock_display();
             #[cfg(target_os = "windows")]
             return self.inner_mut().present();
             #[cfg(not(target_os = "windows"))]
@@ -561,6 +565,7 @@ pub extern "C" fn canvas_native_webgl_state_destroy(state: *mut WebGLState) {
             let _ = unsafe { Box::from_raw(state.0 as *mut WebGLState) };
         });
     } else {
+        let _display = canvas_core::gpu::gl::lock_display();
         let _ = unsafe { Box::from_raw(state) };
     }
 }
@@ -2772,6 +2777,7 @@ fn create_d3d(
     desynchronized: bool,
     xr_compatible: bool,
 ) -> Option<WebGLState> {
+    let _display = canvas_core::gpu::gl::lock_display();
     let mut attrs = canvas_core::context_attributes::ContextAttributes::new(
         alpha,
         antialias,
@@ -2830,6 +2836,7 @@ pub extern "C" fn canvas_native_webgl_attach_swap_chain_panel(state: *mut WebGLS
         return false;
     }
     if !unsafe { &*state }.is_threaded() {
+        let _display = canvas_core::gpu::gl::lock_display();
         return unsafe { (*state).get_inner_mut().attach_swap_chain_panel(panel) };
     }
     unsafe { attach_swap_chain_panel_threaded(&*state, panel) }
@@ -2868,6 +2875,7 @@ pub extern "C" fn canvas_native_webgl_attach_xaml_surface(state: *mut WebGLState
         return false;
     }
     if !unsafe { &*state }.is_threaded() {
+        let _display = canvas_core::gpu::gl::lock_display();
         return unsafe { (*state).get_inner_mut().attach_xaml_surface(source) };
     }
     unsafe { attach_xaml_surface_threaded(&*state, source) }
@@ -2912,6 +2920,7 @@ pub extern "C" fn canvas_native_webgl_set_swap_chain_transform(
     }
     let state = unsafe { &*state };
     if !state.is_threaded() {
+        let _display = canvas_core::gpu::gl::lock_display();
         return state.get_inner().set_swap_chain_transform(scale_x, scale_y, offset_x, offset_y);
     }
     state.post(move |inner| {
@@ -2930,6 +2939,7 @@ pub extern "C" fn canvas_native_webgl_resize_d3d(state: *mut WebGLState, width: 
     }
     let state = unsafe { &mut *state };
     if !state.is_threaded() {
+        let _display = canvas_core::gpu::gl::lock_display();
         return state.get_inner_mut().resize_texture_surface(width, height);
     }
     state.post(move |inner| {
@@ -3009,6 +3019,7 @@ pub(crate) fn canvas_native_webgl_create_no_window_internal(
     xr_compatible: bool,
     is_canvas: bool,
 ) -> Option<WebGLState> {
+    let _display = canvas_core::gpu::gl::lock_display();
     let mut attrs = canvas_core::context_attributes::ContextAttributes::new(
         alpha,
         antialias,

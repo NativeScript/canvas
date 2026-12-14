@@ -142,10 +142,12 @@ fn run(worker: Arc<Worker>) {
             batches.extend(queue.drain(..));
         }
         for batch in batches.drain(..) {
+            let _display = canvas_core::gpu::gl::lock_display();
             for job in batch {
                 job();
             }
         }
+        let _display = canvas_core::gpu::gl::lock_display();
         run_retries();
     }
 }
@@ -276,7 +278,8 @@ pub(crate) fn sync<R>(f: impl FnOnce() -> R) -> R {
     // borrows it holds outlive it, and AssertSend covers the thread hop.
     let job: Job = unsafe { std::mem::transmute::<Box<dyn FnOnce() + '_>, Job>(job) };
     push_and_flush(&worker, job);
-    match rx.recv() {
+    // The WebGL thread takes the display lock for the job.
+    match canvas_core::gpu::gl::without_display_lock(|| rx.recv()) {
         Ok(value) => value.0,
         // The job was dropped without running: only if it panicked.
         Err(_) => panic!("webgl thread job failed"),

@@ -24,6 +24,92 @@ mod program_cache;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 pub use egl::*;
 
+/// Held while a thread does GL work (`lock_display`), released on drop.
+pub struct DisplayGuard(std::marker::PhantomData<*const ()>);
+
+/// Windows: ANGLE drives every context of a display through one D3D11 device context, which is
+/// not thread safe, so GL work for contexts on different threads must not overlap. Reentrant;
+/// a no-op on other platforms, whose drivers keep each context's state apart.
+#[inline]
+pub fn lock_display() -> DisplayGuard {
+    #[cfg(target_os = "windows")]
+    display_lock::enter();
+    DisplayGuard(std::marker::PhantomData)
+}
+
+/// Runs `f`, which waits for GL work on another thread, without this thread's display lock; then
+/// takes it back and makes this thread's context current again if another one drew meanwhile.
+pub fn without_display_lock<R>(f: impl FnOnce() -> R) -> R {
+    #[cfg(target_os = "windows")]
+    {
+        let depth = display_lock::suspend();
+        let result = f();
+        if depth > 0 {
+            display_lock::resume(depth);
+            egl::rebind_current();
+        }
+        result
+    }
+    #[cfg(not(target_os = "windows"))]
+    f()
+}
+
+#[cfg(target_os = "windows")]
+impl Drop for DisplayGuard {
+    #[inline]
+    fn drop(&mut self) {
+        display_lock::exit();
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod display_lock {
+    use parking_lot::lock_api::RawMutex as _;
+    use std::cell::Cell;
+
+    static LOCK: parking_lot::RawMutex = parking_lot::RawMutex::INIT;
+
+    thread_local! {
+        static DEPTH: Cell<u32> = const { Cell::new(0) };
+    }
+
+    #[inline]
+    pub(super) fn enter() {
+        DEPTH.with(|depth| {
+            if depth.get() == 0 {
+                LOCK.lock();
+            }
+            depth.set(depth.get() + 1);
+        });
+    }
+
+    /// Lets go of the lock however deep this thread holds it; returns the depth for `resume`.
+    pub(super) fn suspend() -> u32 {
+        let depth = DEPTH.with(|depth| depth.replace(0));
+        if depth > 0 {
+            // SAFETY: this thread holds it.
+            unsafe { LOCK.unlock() };
+        }
+        depth
+    }
+
+    pub(super) fn resume(depth: u32) {
+        LOCK.lock();
+        DEPTH.with(|d| d.set(depth));
+    }
+
+    #[inline]
+    pub(super) fn exit() {
+        DEPTH.with(|depth| {
+            depth.set(depth.get() - 1);
+            if depth.get() == 0 {
+                // SAFETY: this thread took it in `enter`.
+                unsafe { LOCK.unlock() };
+            }
+        });
+    }
+}
+
 pub fn get_shader_info_log(shader: u32) -> String {
     let mut length = 0i32;
     unsafe { gl_bindings::GetShaderiv(shader, gl_bindings::INFO_LOG_LENGTH, &mut length) }

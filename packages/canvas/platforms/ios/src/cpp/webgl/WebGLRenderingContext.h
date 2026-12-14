@@ -166,6 +166,8 @@ public:
 
     static v8::CFunction fast_uniform_matrix4fv_;
 
+    static v8::CFunction fast_run_commands_;
+
     static v8::CFunction fast_uniform_1fv_;
 
     static v8::CFunction fast_uniform_2fv_;
@@ -2612,6 +2614,32 @@ public:
         }
     }
 
+
+    /** `__runCommands(words: Uint32Array, length)`: calls recorded by the JS wrapper, run at once. */
+    static void RunCommands(const v8::FunctionCallbackInfo<v8::Value> &args);
+
+    static void RunCommandsImpl(WebGLRenderingContext *ptr, const v8::Local<v8::Value> &words,
+                                uint32_t length) {
+        if (!words->IsUint32Array()) {
+            return;
+        }
+        WithTypedArrayData<uint32_t>(words.As<v8::ArrayBufferView>(),
+                                     [&](const uint32_t *data, size_t size) {
+            if (canvas_native_webgl_run_commands(ptr->GetState(), data,
+                                                 std::min<size_t>(size, length))) {
+                ptr->UpdateInvalidateState();
+            }
+        });
+    }
+
+    static void FastRunCommands(v8::Local<v8::Object> receiver_obj, v8::Local<v8::Value> words,
+                                uint32_t length) {
+        WebGLRenderingContext *ptr = GetPointer(receiver_obj);
+        if (ptr == nullptr) {
+            return;
+        }
+        RunCommandsImpl(ptr, words, length);
+    }
 
     static void UseProgram(const v8::FunctionCallbackInfo<v8::Value> &args);
 

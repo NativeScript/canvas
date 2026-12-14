@@ -9,3 +9,12 @@ impl WebGLUniformLocation {
     Self(id, Default::default())
   }
 }
+
+#[napi]
+impl WebGLUniformLocation {
+  /// The id batched commands refer to it by.
+  #[napi(getter, js_name = "__id")]
+  pub fn batch_id(&self) -> i32 {
+    self.0
+  }
+}

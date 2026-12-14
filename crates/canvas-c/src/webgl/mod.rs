@@ -6,6 +6,8 @@ mod result;
 pub use result::*;
 pub(crate) mod thread;
 pub(crate) mod canvas_source;
+mod commands;
+pub use commands::canvas_native_webgl_run_commands;
 pub use thread::{canvas_native_canvases_behind, canvas_native_canvases_behind_address};
 
 #[allow(non_camel_case_types)]

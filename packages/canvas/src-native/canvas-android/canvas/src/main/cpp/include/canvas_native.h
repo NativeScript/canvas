@@ -5530,6 +5530,17 @@ void canvas_native_webgl_uniform_matrix4fv(int32_t location,
                                            uintptr_t size,
                                            struct WebGLState *state);
 
+/**
+ * Runs `len` words of commands against `state`; true when one of them drew (a clear or a draw).
+ * Stops at the first unknown or cut-short command.
+ *
+ * # Safety
+ * `words` points at `len` readable words.
+ */
+bool canvas_native_webgl_run_commands(struct WebGLState *state,
+                                      const uint32_t *words,
+                                      uintptr_t len);
+
 void canvas_native_webgl_use_program(uint32_t program, struct WebGLState *state);
 
 void canvas_native_webgl_validate_program(uint32_t program, struct WebGLState *state);

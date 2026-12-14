@@ -4,6 +4,7 @@
  */
 
 import { suite, test, ok, equal, notEqual, closeTo, oneOf, arrayEqual, throws, makeCanvas } from './harness';
+import { WebGLRenderingContext, WebGL2RenderingContext } from '@nativescript/canvas';
 
 function makeGL(version: 1 | 2, options?: any) {
 	const canvas = makeCanvas(64, 64);
@@ -1381,9 +1382,268 @@ function registerCommon(version: 1 | 2) {
 	});
 }
 
+/** Calls the context records and runs in batches, against what each must still do in order. */
+function registerCommands(version: 1 | 2) {
+	const label = version === 1 ? 'webgl' : 'webgl2';
+
+	/** A full-canvas strip drawn with `uColor`, and the pixel at (x, y). */
+	function setup(gl: any) {
+		const program = buildProgram(gl);
+		gl.useProgram(program);
+		const buffer = gl.createBuffer();
+		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+		gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+		const pos = gl.getAttribLocation(program, 'aPos');
+		gl.enableVertexAttribArray(pos);
+		gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
+		return { program, buffer, color: gl.getUniformLocation(program, 'uColor') };
+	}
+	function pixel(gl: any, x: number, y: number) {
+		const out = new Uint8Array(4);
+		gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
+		return Array.from(out);
+	}
+
+	suite(`${label}.commands`, () => {
+		test('the context records calls where native runs them in batches', () => {
+			const { gl } = makeGL(version);
+			const native = gl._context;
+			if (typeof native?.__runCommands !== 'function') {
+				ok(gl._commands === null, 'records without __runCommands');
+				return;
+			}
+			ok(gl._commands, 'not recording');
+			gl.clearColor(0, 0, 1, 1);
+			ok(gl._commands.length > 0, 'clearColor was not recorded');
+			gl.getError();
+			equal(gl._commands.length, 0, 'getError ran the recorded calls');
+		});
+
+		test('recordCommands switches one context, and the default for new ones', () => {
+			const { gl } = makeGL(version);
+			if (typeof gl._context?.__runCommands !== 'function') {
+				equal(gl.recordCommands, false, 'records without __runCommands');
+				return;
+			}
+			equal(gl.recordCommands, true, 'on by default');
+			gl.clearColor(0, 0, 1, 1);
+			gl.recordCommands = false;
+			equal(gl.recordCommands, false, 'switched off');
+			equal(gl._commands, null, 'still recording');
+			gl.clearColor(1, 0, 0, 1);
+			arrayEqual(Array.from(gl.getParameter(gl.COLOR_CLEAR_VALUE)), [1, 0, 0, 1], 'calls before and after ran in order');
+			gl.recordCommands = true;
+			equal(gl.recordCommands, true, 'switched back on');
+
+			const other = version === 1 ? WebGL2RenderingContext : WebGLRenderingContext;
+			try {
+				other.recordCommands = false;
+				equal(WebGLRenderingContext.recordCommands, false, 'WebGLRenderingContext.recordCommands');
+				equal(WebGL2RenderingContext.recordCommands, false, 'WebGL2RenderingContext.recordCommands');
+				equal(makeGL(version).gl.recordCommands, false, 'a new context records');
+				equal(gl.recordCommands, true, 'an existing context changed');
+			} finally {
+				other.recordCommands = true;
+			}
+			equal(makeGL(version).gl.recordCommands, true, 'a new context after switching back');
+		});
+
+		test('recorded and unrecorded calls run in the order they were made', () => {
+			const { gl } = makeGL(version);
+			gl.viewport(0, 0, 64, 64);
+			const { buffer, color } = setup(gl);
+			gl.uniform4f(color, 1, 0, 0, 1);
+			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+			// Unrecorded: moves the strip to the right half before the second draw.
+			gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+			gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, -1, 1, -1, 0, 1, 1, 1]), gl.STATIC_DRAW);
+			gl.uniform4f(color, 0, 1, 0, 1);
+			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+			arrayEqual(pixel(gl, 16, 32), [255, 0, 0, 255], 'left half, first draw');
+			arrayEqual(pixel(gl, 48, 32), [0, 255, 0, 255], 'right half, second draw');
+		});
+
+		test('getError reports what a recorded call raised', () => {
+			const { gl } = makeGL(version);
+			gl.getError();
+			gl.enable(0x1234);
+			equal(gl.getError(), gl.INVALID_ENUM, 'enable(bad cap)');
+			gl.blendFunc(gl.ONE, 0x1234);
+			equal(gl.getError(), gl.INVALID_ENUM, 'blendFunc(bad factor)');
+			equal(gl.getError(), gl.NO_ERROR, 'reported once');
+		});
+
+		test('an offset the buffer cannot hold goes to native, as it would unrecorded', () => {
+			const run = (record: boolean) => {
+				const { gl } = makeGL(version);
+				gl.recordCommands = record;
+				setup(gl);
+				const indices = gl.createBuffer();
+				gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
+				gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array([0, 1, 2]), gl.STATIC_DRAW);
+				gl.getError();
+				gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, -2);
+				const draw = gl.getError();
+				gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, -4);
+				return [draw, gl.getError()];
+			};
+			arrayEqual(run(true), run(false), 'drawElements(offset -2), vertexAttribPointer(offset -4)');
+		});
+
+		test('uniforms set in a batch read back', () => {
+			const { gl } = makeGL(version);
+			const { program, color } = setup(gl);
+			gl.uniform4fv(color, [0.25, 0.5, 0.75, 1]);
+			const value = gl.getUniform(program, color);
+			arrayEqual(Array.from(value), [0.25, 0.5, 0.75, 1], 'uniform4fv from an array');
+			gl.uniform4f(color, 1, 0.5, 0, 0.25);
+			arrayEqual(Array.from(gl.getUniform(program, color)), [1, 0.5, 0, 0.25], 'uniform4f');
+		});
+
+		test('more calls than one batch holds all run, in order', () => {
+			const { gl } = makeGL(version);
+			gl.viewport(0, 0, 64, 64);
+			const { color } = setup(gl);
+			for (let i = 0; i < 20000; i++) {
+				gl.uniform4f(color, (i % 256) / 255, 0, 0, 1);
+			}
+			gl.uniform4f(color, 0, 0, 1, 1);
+			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+			arrayEqual(pixel(gl, 32, 32), [0, 0, 255, 255], 'the last uniform drew');
+		});
+
+		test('recorded state calls leave the state unrecorded ones do', () => {
+			const read = (record: boolean) => {
+				const { gl } = makeGL(version);
+				gl.recordCommands = record;
+				gl.enable(gl.BLEND);
+				gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ZERO);
+				gl.blendEquationSeparate(gl.FUNC_ADD, gl.FUNC_SUBTRACT);
+				gl.blendColor(0.25, 0.5, 0.75, 1);
+				gl.depthMask(false);
+				gl.depthFunc(gl.GEQUAL);
+				gl.depthRange(0.25, 0.75);
+				gl.colorMask(true, false, true, false);
+				gl.viewport(1, 2, 30, 40);
+				gl.scissor(3, 4, 10, 20);
+				gl.cullFace(gl.FRONT);
+				gl.frontFace(gl.CW);
+				gl.lineWidth(1);
+				gl.polygonOffset(1.5, 2);
+				gl.sampleCoverage(0.5, true);
+				gl.clearColor(0.1, 0.2, 0.3, 0.4);
+				gl.clearDepth(0.5);
+				gl.clearStencil(7);
+				gl.stencilFuncSeparate(gl.BACK, gl.LEQUAL, 3, 0x0f);
+				gl.stencilMaskSeparate(gl.FRONT, 0x3c);
+				gl.stencilOpSeparate(gl.FRONT, gl.KEEP, gl.INCR, gl.DECR);
+				gl.hint(gl.GENERATE_MIPMAP_HINT, gl.NICEST);
+				gl.activeTexture(gl.TEXTURE3);
+				const names = [
+					'BLEND',
+					'BLEND_SRC_RGB',
+					'BLEND_DST_RGB',
+					'BLEND_SRC_ALPHA',
+					'BLEND_DST_ALPHA',
+					'BLEND_EQUATION_RGB',
+					'BLEND_EQUATION_ALPHA',
+					'BLEND_COLOR',
+					'DEPTH_WRITEMASK',
+					'DEPTH_FUNC',
+					'DEPTH_RANGE',
+					'COLOR_WRITEMASK',
+					'VIEWPORT',
+					'SCISSOR_BOX',
+					'CULL_FACE_MODE',
+					'FRONT_FACE',
+					'LINE_WIDTH',
+					'POLYGON_OFFSET_FACTOR',
+					'POLYGON_OFFSET_UNITS',
+					'SAMPLE_COVERAGE_VALUE',
+					'SAMPLE_COVERAGE_INVERT',
+					'COLOR_CLEAR_VALUE',
+					'DEPTH_CLEAR_VALUE',
+					'STENCIL_CLEAR_VALUE',
+					'STENCIL_BACK_FUNC',
+					'STENCIL_BACK_REF',
+					'STENCIL_BACK_VALUE_MASK',
+					'STENCIL_WRITEMASK',
+					'STENCIL_FAIL',
+					'STENCIL_PASS_DEPTH_FAIL',
+					'STENCIL_PASS_DEPTH_PASS',
+					'GENERATE_MIPMAP_HINT',
+					'ACTIVE_TEXTURE',
+				];
+				const out: Record<string, string> = {};
+				for (const name of names) {
+					const value = gl.getParameter(gl[name]);
+					out[name] = JSON.stringify(ArrayBuffer.isView(value) ? Array.from(value as any) : value);
+				}
+				out.error = String(gl.getError());
+				return out;
+			};
+			const recorded = read(true);
+			const direct = read(false);
+			for (const name of Object.keys(direct)) {
+				equal(recorded[name], direct[name], name);
+			}
+		});
+
+		test('a 2D context drawing this canvas sees recorded draws', () => {
+			const { canvas, gl } = makeGL(version);
+			gl.clearColor(0, 1, 0, 1);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+			const target = makeCanvas(64, 64);
+			const ctx = target.getContext('2d') as any;
+			ctx.drawImage(canvas, 0, 0);
+			const data = ctx.getImageData(32, 32, 1, 1).data;
+			arrayEqual(Array.from(data), [0, 255, 0, 255]);
+		});
+
+		test('recorded calls run by the end of the task', async () => {
+			const { gl } = makeGL(version);
+			if (!gl._commands) {
+				return;
+			}
+			gl.clearColor(1, 0, 0, 1);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+			ok(gl._commands.length > 0, 'clear was not recorded');
+			await Promise.resolve();
+			equal(gl._commands.length, 0, 'still recorded after the task');
+		});
+
+		if (version === 2) {
+			test('WebGL 2 calls record too: vertex arrays, instancing, integer uniforms, clearBuffer', () => {
+				const { gl } = makeGL(version);
+				gl.viewport(0, 0, 64, 64);
+				const { buffer, color } = setup(gl);
+				const vao = gl.createVertexArray();
+				gl.bindVertexArray(vao);
+				gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+				gl.enableVertexAttribArray(0);
+				gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+				gl.vertexAttribDivisor(1, 0);
+				gl.bindVertexArray(null);
+				gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 1]);
+				gl.uniform4f(color, 1, 1, 0, 1);
+				gl.bindVertexArray(vao);
+				gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 1);
+				gl.bindVertexArray(null);
+				equal(gl.getError(), gl.NO_ERROR, 'no error');
+				arrayEqual(pixel(gl, 32, 32), [255, 255, 0, 255], 'instanced draw from the vertex array');
+				equal(gl.getParameter(gl.VERTEX_ARRAY_BINDING), null, 'VERTEX_ARRAY_BINDING');
+				gl.clearBufferfv(gl.COLOR, 0, new Float32Array([0, 0, 1, 1]));
+				arrayEqual(pixel(gl, 32, 32), [0, 0, 255, 255], 'clearBufferfv');
+			});
+		}
+	});
+}
+
 export function registerWebGLSpec() {
 	registerCommon(1);
 	registerCommon(2);
+	registerCommands(1);
+	registerCommands(2);
 	registerExtensions(1);
 	registerExtensions(2);
 

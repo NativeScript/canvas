@@ -1,5 +1,6 @@
 import { WebGLVertexArrayObject, WebGLQuery } from '../../WebGL2';
 import { WebGLRenderingContext } from '../../WebGL/WebGLRenderingContext';
+import { flushWebGLCommands } from '../commands';
 
 export class EXT_blend_minmax {
 	private nativeInstance;
@@ -26,14 +27,17 @@ export class ANGLE_instanced_arrays {
 	}
 
 	public drawArraysInstancedANGLE(mode: number, first: number, count: number, primcount: number) {
+		flushWebGLCommands();
 		this.nativeInstance.drawArraysInstancedANGLE(mode, first, count, primcount);
 	}
 
 	public drawElementsInstancedANGLE(mode: number, count: number, type: number, offset: number, primcount: number) {
+		flushWebGLCommands();
 		this.nativeInstance.drawElementsInstancedANGLE(mode, count, type, offset, primcount);
 	}
 
 	public vertexAttribDivisorANGLE(index: number, divisor: number) {
+		flushWebGLCommands();
 		this.nativeInstance.vertexAttribDivisorANGLE(index, divisor);
 	}
 }
@@ -169,10 +173,12 @@ export class OES_vertex_array_object {
 	}
 
 	createVertexArrayOES(): WebGLVertexArrayObject {
+		flushWebGLCommands();
 		return new WebGLVertexArrayObject(this.nativeInstance.createVertexArrayOES());
 	}
 
 	deleteVertexArrayOES(arrayObject: WebGLVertexArrayObject) {
+		flushWebGLCommands();
 		const value = arrayObject ? arrayObject.native : 0;
 		this.nativeInstance.deleteVertexArrayOES(value);
 		if (this.context && this.context._vertexArray === arrayObject) {
@@ -181,11 +187,13 @@ export class OES_vertex_array_object {
 	}
 
 	isVertexArrayOES(arrayObject: WebGLVertexArrayObject) {
+		flushWebGLCommands();
 		const value = arrayObject ? arrayObject.native : 0;
 		return this.nativeInstance.isVertexArrayOES(value);
 	}
 
 	bindVertexArrayOES(arrayObject: WebGLVertexArrayObject) {
+		flushWebGLCommands();
 		const value = arrayObject ? arrayObject.native : 0;
 		this.nativeInstance.bindVertexArrayOES(value);
 		if (this.context) {
@@ -287,10 +295,12 @@ export class WEBGL_lose_context {
 	}
 
 	public loseContext() {
+		flushWebGLCommands();
 		this.nativeInstance.loseContext();
 	}
 
 	public restoreContext() {
+		flushWebGLCommands();
 		this.nativeInstance.restoreContext();
 	}
 }
@@ -317,34 +327,41 @@ export class EXT_disjoint_timer_query {
 	}
 
 	public createQueryEXT(): WebGLQuery {
+		flushWebGLCommands();
 		return new WebGLQuery(this.nativeInstance.createQueryExt());
 	}
 
 	public deleteQueryEXT(query: WebGLQuery) {
+		flushWebGLCommands();
 		const value = query ? query.native : 0;
 		this.nativeInstance.deleteQueryExt(value);
 	}
 
 	public isQueryEXT(query: WebGLQuery): boolean {
+		flushWebGLCommands();
 		const value = query ? query.native : 0;
 		return this.nativeInstance.isQueryExt(value);
 	}
 
 	public beginQueryEXT(target: number, query: WebGLQuery) {
+		flushWebGLCommands();
 		const value = query ? query.native : 0;
 		this.nativeInstance.beginQueryExt(target, value);
 	}
 
 	public endQueryEXT(target: number) {
+		flushWebGLCommands();
 		this.nativeInstance.endQueryExt(target);
 	}
 
 	public queryCounterEXT(query: WebGLQuery, target: number) {
+		flushWebGLCommands();
 		const value = query ? query.native : 0;
 		this.nativeInstance.queryCounterExt(value, target);
 	}
 
 	public getQueryEXT(target: number, pname: number) {
+		flushWebGLCommands();
 		// The native bindings name it getQueryExt.
 		const value = this.nativeInstance.getQueryExt(target, pname);
 		switch (pname) {
@@ -356,6 +373,7 @@ export class EXT_disjoint_timer_query {
 	}
 
 	public getQueryObjectEXT(query: WebGLQuery, pname: number) {
+		flushWebGLCommands();
 		const id = query ? query.native : 0;
 		const value = this.nativeInstance.getQueryObjectExt(id, pname);
 		return value;
@@ -482,6 +500,7 @@ export class WEBGL_draw_buffers {
 	}
 
 	public drawBuffersWEBGL(buffers: number[]) {
+		flushWebGLCommands();
 		this.nativeInstance.drawBuffersWEBGL(buffers);
 	}
 }
@@ -502,6 +521,7 @@ export class EXT_disjoint_timer_query_webgl2 {
 	}
 
 	public queryCounterEXT(query: WebGLQuery, target: number) {
+		flushWebGLCommands();
 		this.nativeInstance.queryCounterEXT(query?.native ?? null, target);
 	}
 }
@@ -572,18 +592,22 @@ export class WEBGL_multi_draw {
 	}
 
 	public multiDrawArraysWEBGL(mode: number, firstsList: DrawList, firstsOffset: number, countsList: DrawList, countsOffset: number, drawcount: number) {
+		flushWebGLCommands();
 		this.nativeInstance.multiDrawArraysWEBGL(mode, firstsList, firstsOffset, countsList, countsOffset, drawcount);
 	}
 
 	public multiDrawElementsWEBGL(mode: number, countsList: DrawList, countsOffset: number, type: number, offsetsList: DrawList, offsetsOffset: number, drawcount: number) {
+		flushWebGLCommands();
 		this.nativeInstance.multiDrawElementsWEBGL(mode, countsList, countsOffset, type, offsetsList, offsetsOffset, drawcount);
 	}
 
 	public multiDrawArraysInstancedWEBGL(mode: number, firstsList: DrawList, firstsOffset: number, countsList: DrawList, countsOffset: number, instanceCountsList: DrawList, instanceCountsOffset: number, drawcount: number) {
+		flushWebGLCommands();
 		this.nativeInstance.multiDrawArraysInstancedWEBGL(mode, firstsList, firstsOffset, countsList, countsOffset, instanceCountsList, instanceCountsOffset, drawcount);
 	}
 
 	public multiDrawElementsInstancedWEBGL(mode: number, countsList: DrawList, countsOffset: number, type: number, offsetsList: DrawList, offsetsOffset: number, instanceCountsList: DrawList, instanceCountsOffset: number, drawcount: number) {
+		flushWebGLCommands();
 		this.nativeInstance.multiDrawElementsInstancedWEBGL(mode, countsList, countsOffset, type, offsetsList, offsetsOffset, instanceCountsList, instanceCountsOffset, drawcount);
 	}
 }

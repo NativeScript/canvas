@@ -394,6 +394,13 @@ impl WebGLState {
         }
     }
 
+    /// Runs `f` against an unthreaded context now, so it may borrow from the caller.
+    pub(crate) fn run_now(&self, f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState)) {
+        debug_assert!(!self.threaded);
+        let _display = canvas_core::gpu::gl::lock_display();
+        f(self.inner_mut())
+    }
+
     /// Runs `f` against the context. A threaded context queues it behind earlier calls and
     /// returns at once, so it must own what it uses: copy anything borrowed from the caller.
     pub fn post(&self, f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState) + Send + 'static) {

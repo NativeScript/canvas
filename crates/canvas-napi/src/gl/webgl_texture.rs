@@ -3,4 +3,10 @@ use napi::*;
 use napi_derive::napi;
 
 #[napi(js_name = "WebGLTexture")]
-pub struct WebGLTexture(pub(crate) u32);
+pub struct WebGLTexture(pub(crate) u32, pub(crate) crate::fast::Checked);
+
+impl WebGLTexture {
+  pub(crate) fn new(id: u32) -> Self {
+    Self(id, Default::default())
+  }
+}

@@ -45,6 +45,7 @@ pub struct CanvasRenderingContext2D {
   /// Dirty tracking: drawing marks the context, the host renders it at frame end.
   pub(crate) frame: Rc<FrameSlot>,
   continuous_render: Cell<bool>,
+  pub(crate) checked: crate::fast::Checked,
 }
 
 impl ObjectFinalize for CanvasRenderingContext2D {
@@ -70,6 +71,7 @@ impl CanvasRenderingContext2D {
       context,
       frame: FrameSlot::new(context as *mut c_void, render_2d),
       continuous_render: Cell::new(false),
+      checked: Default::default(),
     }
   }
 

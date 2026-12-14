@@ -26,6 +26,8 @@ public:
 
         auto tmpl = ctorTmpl->InstanceTemplate();
         tmpl->SetInternalFieldCount(2);
+        // The id batched commands refer to it by.
+        tmpl->SetNativeDataProperty(ConvertToV8String(isolate, "__id"), GetId);
 
         cache->WebGLVertexArrayObjectTmpl =
                 std::make_unique<v8::Persistent<v8::FunctionTemplate>>(isolate, ctorTmpl);
@@ -54,6 +56,13 @@ public:
 
     uint32_t GetVertexArrayObject() {
         return this->vertexArrayObject_;
+    }
+
+    static void GetId(v8::Local<v8::Name> property, const v8::PropertyCallbackInfo<v8::Value> &info) {
+        auto ptr = GetPointer(info.Holder());
+        if (ptr != nullptr) {
+            info.GetReturnValue().Set(ptr->GetVertexArrayObject());
+        }
     }
 
 private:

@@ -100,6 +100,9 @@ v8::CFunction WebGLRenderingContext::fast_uniform_matrix3fv_(
 v8::CFunction WebGLRenderingContext::fast_uniform_matrix4fv_(
         v8::CFunction::Make(WebGLRenderingContext::FastUniformMatrix4fv));
 
+v8::CFunction WebGLRenderingContext::fast_run_commands_(
+        v8::CFunction::Make(WebGLRenderingContext::FastRunCommands));
+
 v8::CFunction WebGLRenderingContext::fast_uniform_1iv_(
         v8::CFunction::Make(WebGLRenderingContext::FastUniform1iv));
 
@@ -5560,6 +5563,16 @@ WebGLRenderingContext::UniformMatrix4fv(const v8::FunctionCallbackInfo<v8::Value
 }
 
 void
+WebGLRenderingContext::RunCommands(const v8::FunctionCallbackInfo<v8::Value> &args) {
+    WebGLRenderingContext *ptr = GetPointer(args.This());
+    if (ptr == nullptr) {
+        return;
+    }
+    auto length = args[1]->Uint32Value(args.GetIsolate()->GetCurrentContext()).FromMaybe(0);
+    RunCommandsImpl(ptr, args[0], length);
+}
+
+void
 WebGLRenderingContext::UseProgram(const v8::FunctionCallbackInfo<v8::Value> &args) {
     WebGLRenderingContext *ptr = GetPointer(args.This());
     if (ptr == nullptr) {
@@ -6694,6 +6707,9 @@ WebGLRenderingContext::SetMethods(v8::Isolate *isolate, const v8::Local<v8::Obje
 
     SetFastMethod(isolate, tmpl, "uniformMatrix4fv", UniformMatrix4fv,
                   &fast_uniform_matrix4fv_, v8::Local<v8::Value>());
+
+    SetFastMethod(isolate, tmpl, "__runCommands", RunCommands, &fast_run_commands_,
+                  v8::Local<v8::Value>());
 
     SetFastMethod(isolate, tmpl, "useProgram", UseProgram, &fast_use_program_,
                   v8::Local<v8::Value>());

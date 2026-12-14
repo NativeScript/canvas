@@ -23,6 +23,7 @@ import { NAPI_HOST, POINTER_CONTEXT_HOST } from '../../platform';
 import { imageAssetFor } from '../../platform/index';
 import { isCanvasView, isOffscreenCanvas } from '../../Canvas/utils';
 import { installSourceOffsets } from './source-offsets';
+import { Op, isList, isWord } from '../../WebGL/commands';
 
 export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 	static {
@@ -35,6 +36,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		super(null);
 		if (existing) {
 			this._context = existing;
+			this.recordCommands = WebGL2RenderingContext.recordCommands;
 			return;
 		}
 		let nativeContext = '0';
@@ -59,6 +61,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 
 		this._context = native;
 		this._contextPtr = nativeContext;
+		this.recordCommands = WebGL2RenderingContext.recordCommands;
 	}
 
 	/* Transform feedback */
@@ -73,18 +76,33 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 	}
 
 	bindBufferBase(target: number, index: number, buffer: WebGLBuffer): void {
-		const value = buffer ? buffer.native : null;
-		this.native.bindBufferBase(target, index, value);
+		const commands = this._commands;
+		const id = buffer ? buffer._bufferId : 0;
+		if (commands && id !== undefined) {
+			commands.u3(Op.BIND_BUFFER_BASE, target, index, id);
+		} else {
+			this.native.bindBufferBase(target, index, buffer ? buffer.native : null);
+		}
 	}
 
 	bindBufferRange(target: number, index: number, buffer: WebGLBuffer, offset: number, size: number): void {
-		const value = buffer ? buffer.native : null;
-		this.native.bindBufferRange(target, index, value, offset, size);
+		const commands = this._commands;
+		const id = buffer ? buffer._bufferId : 0;
+		if (commands && id !== undefined && isWord(offset) && isWord(size)) {
+			commands.u5(Op.BIND_BUFFER_RANGE, target, index, id, offset, size);
+		} else {
+			this.native.bindBufferRange(target, index, buffer ? buffer.native : null, offset, size);
+		}
 	}
 
 	bindSampler(unit: number, sampler: WebGLSampler): void {
-		const value = sampler ? sampler.native : null;
-		this.native.bindSampler(unit, value);
+		const commands = this._commands;
+		const id = sampler ? sampler._samplerId : 0;
+		if (commands && id !== undefined) {
+			commands.u2(Op.BIND_SAMPLER, unit, id);
+		} else {
+			this.native.bindSampler(unit, sampler ? sampler.native : null);
+		}
 	}
 
 	bindTransformFeedback(target: number, transformFeedback: WebGLTransformFeedback): void {
@@ -93,8 +111,13 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 	}
 
 	bindVertexArray(vertexArray: WebGLVertexArrayObject): void {
-		const value = vertexArray ? vertexArray.native : null;
-		this.native.bindVertexArray(value);
+		const commands = this._commands;
+		const id = vertexArray ? vertexArray._vertexArrayId : 0;
+		if (commands && id !== undefined) {
+			commands.u1(Op.BIND_VERTEX_ARRAY, id);
+		} else {
+			this.native.bindVertexArray(vertexArray ? vertexArray.native : null);
+		}
 		this._vertexArray = vertexArray ?? null;
 	}
 
@@ -103,19 +126,39 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 	}
 
 	clearBufferfi(buffer: number, drawbuffer: number, depth: number, stencil: number): void {
-		this.native.clearBufferfi(buffer, drawbuffer, depth, stencil);
+		const commands = this._commands;
+		if (commands) {
+			commands.clearBufferfi(buffer, drawbuffer, depth, stencil);
+		} else {
+			this.native.clearBufferfi(buffer, drawbuffer, depth, stencil);
+		}
 	}
 
 	clearBufferfv(buffer: number, drawbuffer: number, values: number[] | Float32Array): void {
-		this.native.clearBufferfv(buffer, drawbuffer, values);
+		const commands = this._commands;
+		if (commands && isList(values)) {
+			commands.floats2(Op.CLEAR_BUFFERFV, buffer, drawbuffer, values);
+		} else {
+			this.native.clearBufferfv(buffer, drawbuffer, values);
+		}
 	}
 
 	clearBufferiv(buffer: number, drawbuffer: number, values: number[] | Int32Array): void {
-		this.native.clearBufferiv(buffer, drawbuffer, values);
+		const commands = this._commands;
+		if (commands && isList(values)) {
+			commands.words2(Op.CLEAR_BUFFERIV, buffer, drawbuffer, values);
+		} else {
+			this.native.clearBufferiv(buffer, drawbuffer, values);
+		}
 	}
 
 	clearBufferuiv(buffer: number, drawbuffer: number, values: number[] | Uint32Array): void {
-		this.native.clearBufferuiv(buffer, drawbuffer, values);
+		const commands = this._commands;
+		if (commands && isList(values)) {
+			commands.words2(Op.CLEAR_BUFFERUIV, buffer, drawbuffer, values);
+		} else {
+			this.native.clearBufferuiv(buffer, drawbuffer, values);
+		}
 	}
 
 	clientWaitSync(sync: WebGLSync, flags: number, timeout: number): number {
@@ -201,19 +244,39 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 	}
 
 	drawArraysInstanced(mode: number, first: number, count: number, instanceCount: number): void {
-		this.native.drawArraysInstanced(mode, first, count, instanceCount);
+		const commands = this._commands;
+		if (commands) {
+			commands.u4(Op.DRAW_ARRAYS_INSTANCED, mode, first, count, instanceCount);
+		} else {
+			this.native.drawArraysInstanced(mode, first, count, instanceCount);
+		}
 	}
 
 	drawBuffers(buffers: number[]): void {
-		this.native.drawBuffers(buffers);
+		const commands = this._commands;
+		if (commands && isList(buffers)) {
+			commands.words0(Op.DRAW_BUFFERS, buffers);
+		} else {
+			this.native.drawBuffers(buffers);
+		}
 	}
 
 	drawElementsInstanced(mode: number, count: number, type: number, offset: number, instanceCount: number): void {
-		this.native.drawElementsInstanced(mode, count, type, offset, instanceCount);
+		const commands = this._commands;
+		if (commands && isWord(offset)) {
+			commands.u5(Op.DRAW_ELEMENTS_INSTANCED, mode, count, type, offset, instanceCount);
+		} else {
+			this.native.drawElementsInstanced(mode, count, type, offset, instanceCount);
+		}
 	}
 
 	drawRangeElements(mode: number, start: number, end: number, count: number, type: number, offset: number): void {
-		this.native.drawRangeElements(mode, start, end, count, type, offset);
+		const commands = this._commands;
+		if (commands && isWord(offset)) {
+			commands.u6(Op.DRAW_RANGE_ELEMENTS, mode, start, end, count, type, offset);
+		} else {
+			this.native.drawRangeElements(mode, start, end, count, type, offset);
+		}
 	}
 
 	endQuery(target: number): void {
@@ -399,7 +462,12 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 	}
 
 	readBuffer(src: number): void {
-		this.native.readBuffer(src);
+		const commands = this._commands;
+		if (commands) {
+			commands.u1(Op.READ_BUFFER, src);
+		} else {
+			this.native.readBuffer(src);
+		}
 	}
 
 	renderbufferStorageMultisample(target: number, samples: number, internalFormat: number, width: number, height: number): void {
@@ -538,32 +606,52 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		if (!location) {
 			return;
 		}
-		const value = location.native;
-		this.native.uniform1ui(value, v0);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined) {
+			commands.u2(Op.UNIFORM1UI, id, v0);
+		} else {
+			this.native.uniform1ui(location.native, v0);
+		}
 	}
 
 	uniform1uiv(location: WebGLUniformLocation, data: Uint32Array): void {
 		if (!location) {
 			return;
 		}
-		const value = location.native;
-		this.native.uniform1uiv(value, data);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(data)) {
+			commands.words1(Op.UNIFORM1UIV, id, data);
+		} else {
+			this.native.uniform1uiv(location.native, data);
+		}
 	}
 
 	uniform2ui(location: WebGLUniformLocation, v0: number, v1: number): void {
 		if (!location) {
 			return;
 		}
-		const value = location.native;
-		this.native.uniform2ui(value, v0, v1);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined) {
+			commands.u3(Op.UNIFORM2UI, id, v0, v1);
+		} else {
+			this.native.uniform2ui(location.native, v0, v1);
+		}
 	}
 
 	uniform2uiv(location: WebGLUniformLocation, data: Uint32Array): void {
 		if (!location) {
 			return;
 		}
-		const value = location.native;
-		this.native.uniform2uiv(value, data);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(data)) {
+			commands.words1(Op.UNIFORM2UIV, id, data);
+		} else {
+			this.native.uniform2uiv(location.native, data);
+		}
 	}
 
 	/* Sync objects */
@@ -574,32 +662,52 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		if (!location) {
 			return;
 		}
-		const value = location.native;
-		this.native.uniform3ui(value, v0, v1, v2);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined) {
+			commands.u4(Op.UNIFORM3UI, id, v0, v1, v2);
+		} else {
+			this.native.uniform3ui(location.native, v0, v1, v2);
+		}
 	}
 
 	uniform3uiv(location: WebGLUniformLocation, data: Uint32Array): void {
 		if (!location) {
 			return;
 		}
-		const value = location.native;
-		this.native.uniform3uiv(value, data);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(data)) {
+			commands.words1(Op.UNIFORM3UIV, id, data);
+		} else {
+			this.native.uniform3uiv(location.native, data);
+		}
 	}
 
 	uniform4ui(location: WebGLUniformLocation, v0: number, v1: number, v2: number, v3: number): void {
 		if (!location) {
 			return;
 		}
-		const value = location.native;
-		this.native.uniform4ui(value, v0, v1, v2, v3);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined) {
+			commands.u5(Op.UNIFORM4UI, id, v0, v1, v2, v3);
+		} else {
+			this.native.uniform4ui(location.native, v0, v1, v2, v3);
+		}
 	}
 
 	uniform4uiv(location: WebGLUniformLocation, data: Uint32Array): void {
 		if (!location) {
 			return;
 		}
-		const value = location.native;
-		this.native.uniform4uiv(value, data);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(data)) {
+			commands.words1(Op.UNIFORM4UIV, id, data);
+		} else {
+			this.native.uniform4uiv(location.native, data);
+		}
 	}
 
 	uniformBlockBinding(program: WebGLProgram, uniformBlockIndex: number, uniformBlockBinding: number): void {
@@ -611,72 +719,132 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		if (!location) {
 			return;
 		}
-		const value = location.native;
-		this.native.uniformMatrix2x3fv(value, transpose, data);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(data)) {
+			commands.floats2(Op.UNIFORM_MATRIX2X3FV, id, transpose ? 1 : 0, data);
+		} else {
+			this.native.uniformMatrix2x3fv(location.native, transpose, data);
+		}
 	}
 
 	uniformMatrix2x4fv(location: WebGLUniformLocation, transpose: boolean, data: Float32Array): void {
 		if (!location) {
 			return;
 		}
-		const value = location.native;
-		this.native.uniformMatrix2x4fv(value, transpose, data);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(data)) {
+			commands.floats2(Op.UNIFORM_MATRIX2X4FV, id, transpose ? 1 : 0, data);
+		} else {
+			this.native.uniformMatrix2x4fv(location.native, transpose, data);
+		}
 	}
 
 	uniformMatrix3x2fv(location: WebGLUniformLocation, transpose: boolean, data: Float32Array): void {
 		if (!location) {
 			return;
 		}
-		const value = location.native;
-		this.native.uniformMatrix3x2fv(value, transpose, data);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(data)) {
+			commands.floats2(Op.UNIFORM_MATRIX3X2FV, id, transpose ? 1 : 0, data);
+		} else {
+			this.native.uniformMatrix3x2fv(location.native, transpose, data);
+		}
 	}
 
 	uniformMatrix3x4fv(location: WebGLUniformLocation, transpose: boolean, data: Float32Array): void {
 		if (!location) {
 			return;
 		}
-		const value = location.native;
-		this.native.uniformMatrix3x4fv(value, transpose, data);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(data)) {
+			commands.floats2(Op.UNIFORM_MATRIX3X4FV, id, transpose ? 1 : 0, data);
+		} else {
+			this.native.uniformMatrix3x4fv(location.native, transpose, data);
+		}
 	}
 
 	uniformMatrix4x2fv(location: WebGLUniformLocation, transpose: boolean, data: Float32Array): void {
 		if (!location) {
 			return;
 		}
-		const value = location.native;
-		this.native.uniformMatrix4x2fv(value, transpose, data);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(data)) {
+			commands.floats2(Op.UNIFORM_MATRIX4X2FV, id, transpose ? 1 : 0, data);
+		} else {
+			this.native.uniformMatrix4x2fv(location.native, transpose, data);
+		}
 	}
 
 	uniformMatrix4x3fv(location: WebGLUniformLocation, transpose: boolean, data: Float32Array): void {
 		if (!location) {
 			return;
 		}
-		const value = location.native;
-		this.native.uniformMatrix4x3fv(value, transpose, data);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(data)) {
+			commands.floats2(Op.UNIFORM_MATRIX4X3FV, id, transpose ? 1 : 0, data);
+		} else {
+			this.native.uniformMatrix4x3fv(location.native, transpose, data);
+		}
 	}
 
 	vertexAttribIPointer(index: number, size: number, type: number, stride: number, offset: number): void {
-		this.native.vertexAttribIPointer(index, size, type, stride, offset);
+		const commands = this._commands;
+		if (commands && isWord(offset)) {
+			commands.u5(Op.VERTEX_ATTRIB_I_POINTER, index, size, type, stride, offset);
+		} else {
+			this.native.vertexAttribIPointer(index, size, type, stride, offset);
+		}
 	}
 
 	vertexAttribDivisor(index: number, divisor: number): void {
-		this.native.vertexAttribDivisor(index, divisor);
+		const commands = this._commands;
+		if (commands) {
+			commands.u2(Op.VERTEX_ATTRIB_DIVISOR, index, divisor);
+		} else {
+			this.native.vertexAttribDivisor(index, divisor);
+		}
 	}
 
 	vertexAttribI4i(index: number, v0: number, v1: number, v2: number, v3: number): void {
-		this.native.vertexAttribI4i(index, v0, v1, v2, v3);
+		const commands = this._commands;
+		if (commands) {
+			commands.u5(Op.VERTEX_ATTRIB_I4I, index, v0, v1, v2, v3);
+		} else {
+			this.native.vertexAttribI4i(index, v0, v1, v2, v3);
+		}
 	}
 
 	vertexAttribI4iv(index: number, value: number[] | Int32Array): void {
-		this.native.vertexAttribI4iv(index, value);
+		const commands = this._commands;
+		if (commands && isList(value) && value.length >= 4) {
+			commands.u5(Op.VERTEX_ATTRIB_I4I, index, value[0], value[1], value[2], value[3]);
+		} else {
+			this.native.vertexAttribI4iv(index, value);
+		}
 	}
 
 	vertexAttribI4ui(index: number, v0: number, v1: number, v2: number, v3: number): void {
-		this.native.vertexAttribI4ui(index, v0, v1, v2, v3);
+		const commands = this._commands;
+		if (commands) {
+			commands.u5(Op.VERTEX_ATTRIB_I4UI, index, v0, v1, v2, v3);
+		} else {
+			this.native.vertexAttribI4ui(index, v0, v1, v2, v3);
+		}
 	}
 
 	vertexAttribI4uiv(index: number, value: number[] | Uint32Array): void {
-		this.native.vertexAttribI4uiv(index, value);
+		const commands = this._commands;
+		if (commands && isList(value) && value.length >= 4) {
+			commands.u5(Op.VERTEX_ATTRIB_I4UI, index, value[0], value[1], value[2], value[3]);
+		} else {
+			this.native.vertexAttribI4uiv(index, value);
+		}
 	}
 
 	/* Miscellaneous constants */

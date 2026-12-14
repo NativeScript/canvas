@@ -2,3 +2,4 @@
 node_modules/
 bench/results/*.json
 !bench/results/.gitkeep
+bench/commands.cjs

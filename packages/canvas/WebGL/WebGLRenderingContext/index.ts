@@ -54,6 +54,9 @@ import { NAPI_HOST, POINTER_CONTEXT_HOST } from '../../platform';
 import { imageAssetFor } from '../../platform/index';
 import { isCanvasView, isOffscreenCanvas } from '../../Canvas/utils';
 import { ElementImage, elementAsset, resolveElementSource } from '../../Canvas/drawable/common';
+import { Op, WebGLCommands, flushWebGLCommands, isList, isWord, pending } from '../commands';
+
+let recordByDefault = true;
 
 /** Node-API bindings take a WebGPU canvas as a canvas source, other contexts as they are. */
 function canvasTextureSource(canvas: any) {
@@ -166,9 +169,41 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		} else {
 			this._context = context;
 		}
+		this.recordCommands = recordByDefault;
 	}
 
+	/** Whether contexts created from now on record their small calls and run them in batches (where native can). Shared by WebGL 1 and 2. */
+	static get recordCommands(): boolean {
+		return recordByDefault;
+	}
+
+	static set recordCommands(value: boolean) {
+		recordByDefault = !!value;
+	}
+
+	/** Where calls are recorded; null when each goes to native at once. */
+	_commands: WebGLCommands | null = null;
+
+	/** Whether this context records its small calls. Turning it off runs what it has recorded first; false where native cannot. */
+	get recordCommands(): boolean {
+		return this._commands !== null;
+	}
+
+	set recordCommands(value: boolean) {
+		const context = this._context;
+		const record = !!value && !!context && typeof context.__runCommands === 'function';
+		if (record === (this._commands !== null)) {
+			return;
+		}
+		flushWebGLCommands();
+		this._commands = record ? new WebGLCommands(context) : null;
+	}
+
+	/** The native context, once every recorded call has run: anything that reaches it comes after them. */
 	get native() {
+		if (pending.length !== 0) {
+			flushWebGLCommands();
+		}
 		return this._context;
 	}
 
@@ -192,7 +227,12 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	activeTexture(texture: number): void {
-		this.native.activeTexture(texture);
+		const commands = this._commands;
+		if (commands) {
+			commands.u1(Op.ACTIVE_TEXTURE, texture);
+		} else {
+			this.native.activeTexture(texture);
+		}
 		this._activeTexture = texture - this.TEXTURE0;
 	}
 
@@ -211,8 +251,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	bindBuffer(target: number, buffer: WebGLBuffer): void {
-		const value = buffer ? buffer.native : 0;
-		this.native.bindBuffer(target, value);
+		const commands = this._commands;
+		const id = buffer ? buffer._bufferId : 0;
+		if (commands && id !== undefined) {
+			commands.u2(Op.BIND_BUFFER, target, id);
+		} else {
+			this.native.bindBuffer(target, buffer ? buffer.native : 0);
+		}
 		if (target === PIXEL_PACK_BUFFER) {
 			this._pixelPackBuffer = buffer ?? null;
 		} else if (target === ARRAY_BUFFER) {
@@ -224,8 +269,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	bindFramebuffer(target: number, framebuffer: WebGLFramebuffer): void {
-		const value = framebuffer ? framebuffer.native : 0;
-		this.native.bindFramebuffer(target, value);
+		const commands = this._commands;
+		const id = framebuffer ? framebuffer._framebufferId : 0;
+		if (commands && id !== undefined) {
+			commands.u2(Op.BIND_FRAMEBUFFER, target, id);
+		} else {
+			this.native.bindFramebuffer(target, framebuffer ? framebuffer.native : 0);
+		}
 		if (target === FRAMEBUFFER || target === DRAW_FRAMEBUFFER) {
 			this._drawFramebuffer = framebuffer ?? null;
 		}
@@ -236,41 +286,76 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	bindRenderbuffer(target: number, renderbuffer: WebGLRenderbuffer): void {
-		const value = renderbuffer ? renderbuffer.native : 0;
-		this.native.bindRenderbuffer(target, value);
+		const commands = this._commands;
+		const id = renderbuffer ? renderbuffer._renderbufferId : 0;
+		if (commands && id !== undefined) {
+			commands.u2(Op.BIND_RENDERBUFFER, target, id);
+		} else {
+			this.native.bindRenderbuffer(target, renderbuffer ? renderbuffer.native : 0);
+		}
 		this._renderbuffer = renderbuffer ?? null;
 	}
 
 	@profile
 	bindTexture(target: number, texture: WebGLTexture): void {
-		const value = texture ? texture.native : 0;
-		this.native.bindTexture(target, value);
+		const commands = this._commands;
+		const id = texture ? texture._textureId : 0;
+		if (commands && id !== undefined) {
+			commands.u2(Op.BIND_TEXTURE, target, id);
+		} else {
+			this.native.bindTexture(target, texture ? texture.native : 0);
+		}
 		(this._textures[this._activeTexture] ??= {})[target] = texture ?? null;
 	}
 
 	@profile
 	blendColor(red: number, green: number, blue: number, alpha: number): void {
-		this.native.blendColor(red, green, blue, alpha);
+		const commands = this._commands;
+		if (commands) {
+			commands.f4(Op.BLEND_COLOR, red, green, blue, alpha);
+		} else {
+			this.native.blendColor(red, green, blue, alpha);
+		}
 	}
 
 	@profile
 	blendEquationSeparate(modeRGB: number, modeAlpha: number): void {
-		this.native.blendEquationSeparate(modeRGB, modeAlpha);
+		const commands = this._commands;
+		if (commands) {
+			commands.u2(Op.BLEND_EQUATION_SEPARATE, modeRGB, modeAlpha);
+		} else {
+			this.native.blendEquationSeparate(modeRGB, modeAlpha);
+		}
 	}
 
 	@profile
 	blendEquation(mode: number): void {
-		this.native.blendEquation(mode);
+		const commands = this._commands;
+		if (commands) {
+			commands.u1(Op.BLEND_EQUATION, mode);
+		} else {
+			this.native.blendEquation(mode);
+		}
 	}
 
 	@profile
 	blendFuncSeparate(srcRGB: number = this.ONE, dstRGB: number = this.ZERO, srcAlpha: number = this.ONE, dstAlpha: number = this.ZERO): void {
-		this.native.blendFuncSeparate(srcRGB, dstRGB, srcAlpha, dstAlpha);
+		const commands = this._commands;
+		if (commands) {
+			commands.u4(Op.BLEND_FUNC_SEPARATE, srcRGB, dstRGB, srcAlpha, dstAlpha);
+		} else {
+			this.native.blendFuncSeparate(srcRGB, dstRGB, srcAlpha, dstAlpha);
+		}
 	}
 
 	@profile
 	blendFunc(sfactor: number = this.ONE, dfactor: number = this.ZERO): void {
-		this.native.blendFunc(sfactor, dfactor);
+		const commands = this._commands;
+		if (commands) {
+			commands.u2(Op.BLEND_FUNC, sfactor, dfactor);
+		} else {
+			this.native.blendFunc(sfactor, dfactor);
+		}
 	}
 
 	bufferData(target: number, size: number, usage: number): void;
@@ -294,27 +379,52 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	clearColor(red: number, green: number, blue: number, alpha: number): void {
-		this.native.clearColor(red, green, blue, alpha);
+		const commands = this._commands;
+		if (commands) {
+			commands.f4(Op.CLEAR_COLOR, red, green, blue, alpha);
+		} else {
+			this.native.clearColor(red, green, blue, alpha);
+		}
 	}
 
 	@profile
 	clearDepth(depth: number): void {
-		this.native.clearDepth(depth);
+		const commands = this._commands;
+		if (commands) {
+			commands.f1(Op.CLEAR_DEPTH, depth);
+		} else {
+			this.native.clearDepth(depth);
+		}
 	}
 
 	@profile
 	clearStencil(stencil: number): void {
-		this.native.clearStencil(stencil);
+		const commands = this._commands;
+		if (commands) {
+			commands.u1(Op.CLEAR_STENCIL, stencil);
+		} else {
+			this.native.clearStencil(stencil);
+		}
 	}
 
 	@profile
 	clear(mask: number): void {
-		this.native.clear(mask);
+		const commands = this._commands;
+		if (commands) {
+			commands.u1(Op.CLEAR, mask);
+		} else {
+			this.native.clear(mask);
+		}
 	}
 
 	@profile
 	colorMask(red: boolean, green: boolean, blue: boolean, alpha: boolean): void {
-		this.native.colorMask(red, green, blue, alpha);
+		const commands = this._commands;
+		if (commands) {
+			commands.u4(Op.COLOR_MASK, red ? 1 : 0, green ? 1 : 0, blue ? 1 : 0, alpha ? 1 : 0);
+		} else {
+			this.native.colorMask(red, green, blue, alpha);
+		}
 	}
 
 	@profile
@@ -382,7 +492,12 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	cullFace(mode: number): void {
-		this.native.cullFace(mode);
+		const commands = this._commands;
+		if (commands) {
+			commands.u1(Op.CULL_FACE, mode);
+		} else {
+			this.native.cullFace(mode);
+		}
 	}
 
 	@profile
@@ -468,17 +583,32 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	depthFunc(func: number): void {
-		this.native.depthFunc(func);
+		const commands = this._commands;
+		if (commands) {
+			commands.u1(Op.DEPTH_FUNC, func);
+		} else {
+			this.native.depthFunc(func);
+		}
 	}
 
 	@profile
 	depthMask(flag: boolean): void {
-		this.native.depthMask(flag);
+		const commands = this._commands;
+		if (commands) {
+			commands.u1(Op.DEPTH_MASK, flag ? 1 : 0);
+		} else {
+			this.native.depthMask(flag);
+		}
 	}
 
 	@profile
 	depthRange(zNear: number, zFar: number): void {
-		this.native.depthRange(zNear, zFar);
+		const commands = this._commands;
+		if (commands) {
+			commands.f2(Op.DEPTH_RANGE, zNear, zFar);
+		} else {
+			this.native.depthRange(zNear, zFar);
+		}
 	}
 
 	@profile
@@ -490,32 +620,62 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	disableVertexAttribArray(index: number): void {
-		this.native.disableVertexAttribArray(index);
+		const commands = this._commands;
+		if (commands) {
+			commands.u1(Op.DISABLE_VERTEX_ATTRIB_ARRAY, index);
+		} else {
+			this.native.disableVertexAttribArray(index);
+		}
 	}
 
 	@profile
 	disable(cap: number): void {
-		this.native.disable(cap);
+		const commands = this._commands;
+		if (commands) {
+			commands.u1(Op.DISABLE, cap);
+		} else {
+			this.native.disable(cap);
+		}
 	}
 
 	@profile
 	drawArrays(mode: number, first: number, count: number): void {
-		this.native.drawArrays(mode, first, count);
+		const commands = this._commands;
+		if (commands) {
+			commands.u3(Op.DRAW_ARRAYS, mode, first, count);
+		} else {
+			this.native.drawArrays(mode, first, count);
+		}
 	}
 
 	@profile
 	drawElements(mode: number, count: number, type: number, offset: number): void {
-		this.native.drawElements(mode, count, type, offset);
+		const commands = this._commands;
+		if (commands && isWord(offset)) {
+			commands.u4(Op.DRAW_ELEMENTS, mode, count, type, offset);
+		} else {
+			this.native.drawElements(mode, count, type, offset);
+		}
 	}
 
 	@profile
 	enableVertexAttribArray(index: number): void {
-		this.native.enableVertexAttribArray(index);
+		const commands = this._commands;
+		if (commands) {
+			commands.u1(Op.ENABLE_VERTEX_ATTRIB_ARRAY, index);
+		} else {
+			this.native.enableVertexAttribArray(index);
+		}
 	}
 
 	@profile
 	enable(cap: number): void {
-		this.native.enable(cap);
+		const commands = this._commands;
+		if (commands) {
+			commands.u1(Op.ENABLE, cap);
+		} else {
+			this.native.enable(cap);
+		}
 	}
 
 	@profile
@@ -544,7 +704,12 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	frontFace(mode: number): void {
-		this.native.frontFace(mode);
+		const commands = this._commands;
+		if (commands) {
+			commands.u1(Op.FRONT_FACE, mode);
+		} else {
+			this.native.frontFace(mode);
+		}
 	}
 
 	@profile
@@ -813,7 +978,12 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	hint(target: number, mode: number): void {
-		this.native.hint(target, mode);
+		const commands = this._commands;
+		if (commands) {
+			commands.u2(Op.HINT, target, mode);
+		} else {
+			this.native.hint(target, mode);
+		}
 	}
 
 	@profile
@@ -879,7 +1049,12 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	lineWidth(width: number): void {
-		this.native.lineWidth(width);
+		const commands = this._commands;
+		if (commands) {
+			commands.f1(Op.LINE_WIDTH, width);
+		} else {
+			this.native.lineWidth(width);
+		}
 	}
 
 	@profile
@@ -910,7 +1085,12 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	polygonOffset(factor: number, units: number): void {
-		this.native.polygonOffset(factor, units);
+		const commands = this._commands;
+		if (commands) {
+			commands.f2(Op.POLYGON_OFFSET, factor, units);
+		} else {
+			this.native.polygonOffset(factor, units);
+		}
 	}
 
 	@profile
@@ -930,12 +1110,22 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	sampleCoverage(value: number, invert: boolean): void {
-		this.native.sampleCoverage(value, invert);
+		const commands = this._commands;
+		if (commands) {
+			commands.sampleCoverage(value, invert);
+		} else {
+			this.native.sampleCoverage(value, invert);
+		}
 	}
 
 	@profile
 	scissor(x: number, y: number, width: number, height: number): void {
-		this.native.scissor(x, y, width, height);
+		const commands = this._commands;
+		if (commands) {
+			commands.u4(Op.SCISSOR, x, y, width, height);
+		} else {
+			this.native.scissor(x, y, width, height);
+		}
 	}
 
 	@profile
@@ -946,32 +1136,62 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	stencilFuncSeparate(face: number, func: number, ref: number, mask: number): void {
-		this.native.stencilFuncSeparate(face, func, ref, mask);
+		const commands = this._commands;
+		if (commands) {
+			commands.u4(Op.STENCIL_FUNC_SEPARATE, face, func, ref, mask);
+		} else {
+			this.native.stencilFuncSeparate(face, func, ref, mask);
+		}
 	}
 
 	@profile
 	stencilFunc(func: number, ref: number, mask: number): void {
-		this.native.stencilFunc(func, ref, mask);
+		const commands = this._commands;
+		if (commands) {
+			commands.u3(Op.STENCIL_FUNC, func, ref, mask);
+		} else {
+			this.native.stencilFunc(func, ref, mask);
+		}
 	}
 
 	@profile
 	stencilMaskSeparate(face: number, mask: number): void {
-		this.native.stencilMaskSeparate(face, mask);
+		const commands = this._commands;
+		if (commands) {
+			commands.u2(Op.STENCIL_MASK_SEPARATE, face, mask);
+		} else {
+			this.native.stencilMaskSeparate(face, mask);
+		}
 	}
 
 	@profile
 	stencilMask(mask: number): void {
-		this.native.stencilMask(mask);
+		const commands = this._commands;
+		if (commands) {
+			commands.u1(Op.STENCIL_MASK, mask);
+		} else {
+			this.native.stencilMask(mask);
+		}
 	}
 
 	@profile
 	stencilOpSeparate(face: number, fail: number, zfail: number, zpass: number): void {
-		this.native.stencilOpSeparate(face, fail, zfail, zpass);
+		const commands = this._commands;
+		if (commands) {
+			commands.u4(Op.STENCIL_OP_SEPARATE, face, fail, zfail, zpass);
+		} else {
+			this.native.stencilOpSeparate(face, fail, zfail, zpass);
+		}
 	}
 
 	@profile
 	stencilOp(fail: number, zfail: number, zpass: number): void {
-		this.native.stencilOp(fail, zfail, zpass);
+		const commands = this._commands;
+		if (commands) {
+			commands.u3(Op.STENCIL_OP, fail, zfail, zpass);
+		} else {
+			this.native.stencilOp(fail, zfail, zpass);
+		}
 	}
 
 	texImage2D(target: number, level: number, internalformat: number, format: number, type: number, pixels: any): void;
@@ -1188,8 +1408,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform1f(loc, v0);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined) {
+			commands.if1(Op.UNIFORM1F, id, v0);
+		} else {
+			this.native.uniform1f(location.native, v0);
+		}
 	}
 
 	@profile
@@ -1197,8 +1422,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform1iv(loc, value);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(value)) {
+			commands.words1(Op.UNIFORM1IV, id, value);
+		} else {
+			this.native.uniform1iv(location.native, value);
+		}
 	}
 
 	@profile
@@ -1206,8 +1436,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform1fv(loc, value);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(value)) {
+			commands.floats1(Op.UNIFORM1FV, id, value);
+		} else {
+			this.native.uniform1fv(location.native, value);
+		}
 	}
 
 	@profile
@@ -1215,8 +1450,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform1i(loc, Number(v0));
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined) {
+			commands.u2(Op.UNIFORM1I, id, Number(v0));
+		} else {
+			this.native.uniform1i(location.native, Number(v0));
+		}
 	}
 
 	@profile
@@ -1224,8 +1464,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform2f(loc, v0, v1);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined) {
+			commands.if2(Op.UNIFORM2F, id, v0, v1);
+		} else {
+			this.native.uniform2f(location.native, v0, v1);
+		}
 	}
 
 	@profile
@@ -1233,8 +1478,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform2iv(loc, value);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(value)) {
+			commands.words1(Op.UNIFORM2IV, id, value);
+		} else {
+			this.native.uniform2iv(location.native, value);
+		}
 	}
 
 	@profile
@@ -1242,8 +1492,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform2fv(loc, value);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(value)) {
+			commands.floats1(Op.UNIFORM2FV, id, value);
+		} else {
+			this.native.uniform2fv(location.native, value);
+		}
 	}
 
 	@profile
@@ -1251,8 +1506,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform2i(loc, v0, v1);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined) {
+			commands.u3(Op.UNIFORM2I, id, v0, v1);
+		} else {
+			this.native.uniform2i(location.native, v0, v1);
+		}
 	}
 
 	@profile
@@ -1260,8 +1520,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform3f(loc, v0, v1, v2);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined) {
+			commands.if3(Op.UNIFORM3F, id, v0, v1, v2);
+		} else {
+			this.native.uniform3f(location.native, v0, v1, v2);
+		}
 	}
 
 	@profile
@@ -1269,8 +1534,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform3iv(loc, value);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(value)) {
+			commands.words1(Op.UNIFORM3IV, id, value);
+		} else {
+			this.native.uniform3iv(location.native, value);
+		}
 	}
 
 	@profile
@@ -1278,8 +1548,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform3fv(loc, value);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(value)) {
+			commands.floats1(Op.UNIFORM3FV, id, value);
+		} else {
+			this.native.uniform3fv(location.native, value);
+		}
 	}
 
 	@profile
@@ -1287,8 +1562,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform3i(loc, v0, v1, v2);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined) {
+			commands.u4(Op.UNIFORM3I, id, v0, v1, v2);
+		} else {
+			this.native.uniform3i(location.native, v0, v1, v2);
+		}
 	}
 
 	@profile
@@ -1296,8 +1576,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform4f(loc, v0, v1, v2, v3);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined) {
+			commands.if4(Op.UNIFORM4F, id, v0, v1, v2, v3);
+		} else {
+			this.native.uniform4f(location.native, v0, v1, v2, v3);
+		}
 	}
 
 	@profile
@@ -1305,8 +1590,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform4iv(loc, value);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(value)) {
+			commands.words1(Op.UNIFORM4IV, id, value);
+		} else {
+			this.native.uniform4iv(location.native, value);
+		}
 	}
 
 	@profile
@@ -1314,8 +1604,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform4fv(loc, value);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(value)) {
+			commands.floats1(Op.UNIFORM4FV, id, value);
+		} else {
+			this.native.uniform4fv(location.native, value);
+		}
 	}
 
 	@profile
@@ -1323,8 +1618,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniform4i(loc, v0, v1, v2, v3);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined) {
+			commands.u5(Op.UNIFORM4I, id, v0, v1, v2, v3);
+		} else {
+			this.native.uniform4i(location.native, v0, v1, v2, v3);
+		}
 	}
 
 	@profile
@@ -1332,8 +1632,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniformMatrix2fv(loc, transpose, value);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(value)) {
+			commands.floats2(Op.UNIFORM_MATRIX2FV, id, transpose ? 1 : 0, value);
+		} else {
+			this.native.uniformMatrix2fv(location.native, transpose, value);
+		}
 	}
 
 	@profile
@@ -1341,8 +1646,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniformMatrix3fv(loc, transpose, value);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(value)) {
+			commands.floats2(Op.UNIFORM_MATRIX3FV, id, transpose ? 1 : 0, value);
+		} else {
+			this.native.uniformMatrix3fv(location.native, transpose, value);
+		}
 	}
 
 	@profile
@@ -1350,14 +1660,24 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!location) {
 			return;
 		}
-		const loc = location.native;
-		this.native.uniformMatrix4fv(loc, transpose, value);
+		const commands = this._commands;
+		const id = location._locationId;
+		if (commands && id !== undefined && isList(value)) {
+			commands.floats2(Op.UNIFORM_MATRIX4FV, id, transpose ? 1 : 0, value);
+		} else {
+			this.native.uniformMatrix4fv(location.native, transpose, value);
+		}
 	}
 
 	@profile
 	useProgram(program: WebGLProgram): void {
-		const value = program ? program.native : 0;
-		this.native.useProgram(value);
+		const commands = this._commands;
+		const id = program ? program._programId : 0;
+		if (commands && id !== undefined) {
+			commands.u1(Op.USE_PROGRAM, id);
+		} else {
+			this.native.useProgram(program ? program.native : 0);
+		}
 		this._program = program ?? null;
 	}
 
@@ -1369,52 +1689,102 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	vertexAttrib1f(index: number, v0: number): void {
-		this.native.vertexAttrib1f(index, v0);
+		const commands = this._commands;
+		if (commands) {
+			commands.if1(Op.VERTEX_ATTRIB1F, index, v0);
+		} else {
+			this.native.vertexAttrib1f(index, v0);
+		}
 	}
 
 	@profile
 	vertexAttrib1fv(index: number, value: number[] | Float32Array): void {
-		this.native.vertexAttrib1fv(index, value);
+		const commands = this._commands;
+		if (commands && isList(value) && value.length >= 1) {
+			commands.if1(Op.VERTEX_ATTRIB1F, index, value[0]);
+		} else {
+			this.native.vertexAttrib1fv(index, value);
+		}
 	}
 
 	@profile
 	vertexAttrib2f(index: number, v0: number, v1: number): void {
-		this.native.vertexAttrib2f(index, v0, v1);
+		const commands = this._commands;
+		if (commands) {
+			commands.if2(Op.VERTEX_ATTRIB2F, index, v0, v1);
+		} else {
+			this.native.vertexAttrib2f(index, v0, v1);
+		}
 	}
 
 	@profile
 	vertexAttrib2fv(index: number, value: number[] | Float32Array): void {
-		this.native.vertexAttrib2fv(index, value);
+		const commands = this._commands;
+		if (commands && isList(value) && value.length >= 2) {
+			commands.if2(Op.VERTEX_ATTRIB2F, index, value[0], value[1]);
+		} else {
+			this.native.vertexAttrib2fv(index, value);
+		}
 	}
 
 	@profile
 	vertexAttrib3f(index: number, v0: number, v1: number, v2: number): void {
-		this.native.vertexAttrib3f(index, v0, v1, v2);
+		const commands = this._commands;
+		if (commands) {
+			commands.if3(Op.VERTEX_ATTRIB3F, index, v0, v1, v2);
+		} else {
+			this.native.vertexAttrib3f(index, v0, v1, v2);
+		}
 	}
 
 	@profile
 	vertexAttrib3fv(index: number, value: number[] | Float32Array): void {
-		this.native.vertexAttrib3fv(index, value);
+		const commands = this._commands;
+		if (commands && isList(value) && value.length >= 3) {
+			commands.if3(Op.VERTEX_ATTRIB3F, index, value[0], value[1], value[2]);
+		} else {
+			this.native.vertexAttrib3fv(index, value);
+		}
 	}
 
 	@profile
 	vertexAttrib4f(index: number, v0: number, v1: number, v2: number, v3: number): void {
-		this.native.vertexAttrib4f(index, v0, v1, v2, v3);
+		const commands = this._commands;
+		if (commands) {
+			commands.if4(Op.VERTEX_ATTRIB4F, index, v0, v1, v2, v3);
+		} else {
+			this.native.vertexAttrib4f(index, v0, v1, v2, v3);
+		}
 	}
 
 	@profile
 	vertexAttrib4fv(index: number, value: number[] | Float32Array): void {
-		this.native.vertexAttrib4fv(index, value);
+		const commands = this._commands;
+		if (commands && isList(value) && value.length >= 4) {
+			commands.if4(Op.VERTEX_ATTRIB4F, index, value[0], value[1], value[2], value[3]);
+		} else {
+			this.native.vertexAttrib4fv(index, value);
+		}
 	}
 
 	@profile
 	vertexAttribPointer(index: number, size: number, type: number, normalized: boolean, stride: number, offset: number): void {
-		this.native.vertexAttribPointer(index, size, type, !!normalized, stride, offset);
+		const commands = this._commands;
+		if (commands && isWord(offset)) {
+			commands.u6(Op.VERTEX_ATTRIB_POINTER, index, size, type, normalized ? 1 : 0, stride, offset);
+		} else {
+			this.native.vertexAttribPointer(index, size, type, !!normalized, stride, offset);
+		}
 	}
 
 	@profile
 	viewport(x: number, y: number, width: number, height: number): void {
-		this.native.viewport(x, y, width, height);
+		const commands = this._commands;
+		if (commands) {
+			commands.u4(Op.VIEWPORT, x, y, width, height);
+		} else {
+			this.native.viewport(x, y, width, height);
+		}
 	}
 
 	protected _glCheckError(message: string) {

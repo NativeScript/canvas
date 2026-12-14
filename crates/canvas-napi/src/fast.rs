@@ -670,6 +670,21 @@ webgl2!(bind_vertex_array, 1, |env, gl, a| {
   ptr::null_mut()
 });
 
+// `__runCommands(words: Uint32Array, length)`: a batch of calls recorded by JS
+// (`canvas_native_webgl_run_commands`), run in one native call.
+webgl!(run_commands, 2, |env, gl, a| {
+  let (mut kind, mut length, mut data) = (0, 0usize, ptr::null_mut());
+  if sys::napi_get_typedarray_info(env, a[0], &mut kind, &mut length, &mut data, ptr::null_mut(), ptr::null_mut()) == OK
+    && kind == sys::TypedarrayType::uint32_array
+  {
+    let count = (uint(env, a[1]) as usize).min(length);
+    if canvas_c::canvas_native_webgl_run_commands(gl.state, data as *const u32, count) {
+      gl.drew();
+    }
+  }
+  ptr::null_mut()
+});
+
 type Callback = unsafe extern "C" fn(sys::napi_env, sys::napi_callback_info) -> sys::napi_value;
 
 enum Member {
@@ -729,6 +744,9 @@ const WEBGL: &[Member] = &[
 
 const WEBGL2_ONLY: &[Member] = &[Member::Method(c"bindVertexArray", bind_vertex_array)];
 
+/// Not a replacement for a napi-rs member, so installed whether or not the others are.
+const BATCH: &[Member] = &[Member::Method(c"__runCommands", run_commands)];
+
 unsafe fn prototype_of(env: sys::napi_env, exports: sys::napi_value, class: &CStr) -> napi::Result<sys::napi_value> {
   let (mut constructor, mut prototype) = (ptr::null_mut(), ptr::null_mut());
   unsafe {
@@ -773,6 +791,10 @@ unsafe fn install_on(env: sys::napi_env, exports: sys::napi_value, class: &CStr,
 /// Replaces the napi-rs members above on the classes in `exports`. Opt out with
 /// `CANVAS_NAPI_FAST=0` (to compare, or rule these out).
 pub fn install(env: sys::napi_env, exports: sys::napi_value) -> napi::Result<()> {
+  unsafe {
+    install_on(env, exports, c"WebGLRenderingContext", BATCH)?;
+    install_on(env, exports, c"WebGL2RenderingContext", BATCH)?;
+  }
   if std::env::var("CANVAS_NAPI_FAST").is_ok_and(|v| v == "0") {
     return Ok(());
   }

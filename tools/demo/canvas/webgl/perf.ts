@@ -20,6 +20,10 @@
  *
  * Read `state` first: if a no-op state call is already expensive, everything
  * else inherits it.
+ *
+ * Where the context can record calls and run them in batches, the whole suite
+ * runs twice: `direct` sends each call to native, `batched` records them. Each
+ * timed run ends with a getError, so recorded calls are paid for inside it.
  */
 
 const MAGLEV = 1 << 5;
@@ -57,7 +61,10 @@ interface BenchOptions {
 	callsPerIter?: number;
 }
 
-const results: Array<{ group: string; name: string; nsPerOp: number }> = [];
+const results: Array<{ mode: string; group: string; name: string; nsPerOp: number }> = [];
+
+let mode = 'direct';
+let sync: () => void = () => {};
 
 function bench(group: string, name: string, fn: (n: number) => void, opts: BenchOptions = {}) {
 	const iters = opts.iters ?? 50_000;
@@ -68,11 +75,13 @@ function bench(group: string, name: string, fn: (n: number) => void, opts: Bench
 	// optimized code, so timing before this measures the interpreter.
 	fn(Math.min(iters, 20_000));
 	fn(Math.min(iters, 20_000));
+	sync();
 
 	let best = Infinity;
 	for (let r = 0; r < reps; r++) {
 		const start = performance.now();
 		fn(iters);
+		sync();
 		const elapsed = performance.now() - start;
 		if (elapsed < best) {
 			best = elapsed;
@@ -80,8 +89,8 @@ function bench(group: string, name: string, fn: (n: number) => void, opts: Bench
 	}
 
 	const nsPerOp = (best * 1e6) / (iters * callsPerIter);
-	results.push({ group, name, nsPerOp });
-	console.log(`PERF|${group}|${name}|${iters * callsPerIter}|${best.toFixed(3)}|${nsPerOp.toFixed(1)}|${tier(fn)}`);
+	results.push({ mode, group, name, nsPerOp });
+	console.log(`PERF|${mode}/${group}|${name}|${iters * callsPerIter}|${best.toFixed(3)}|${nsPerOp.toFixed(1)}|${tier(fn)}`);
 }
 
 const VERTEX_SRC = `
@@ -161,6 +170,43 @@ export function runWebGLPerf(canvas: any, version: 'webgl' | 'webgl2' = 'webgl')
 	const matrix = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 	const color = new Float32Array([1, 0, 0, 1]);
 	const sub = new Float32Array([0.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
+
+	// A mesh as three.js draws one: its vertex array (or buffer and attribute), its matrices, a
+	// material uniform, then the draw.
+	let vao: any = null;
+	if (version === 'webgl2') {
+		vao = gl.createVertexArray();
+		gl.bindVertexArray(vao);
+		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+		gl.enableVertexAttribArray(aPosition);
+		gl.vertexAttribPointer(aPosition, 2, gl.FLOAT, false, 0, 0);
+		gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+		gl.bindVertexArray(null);
+	}
+
+	sync = () => gl.getError();
+	const record = 'recordCommands' in gl && typeof gl._context?.__runCommands === 'function';
+	console.log(`PERF|meta|batching|${record ? 'available' : 'unavailable'}`);
+	for (const m of record ? ['direct', 'batched'] : ['direct']) {
+		mode = m;
+		if (record) {
+			gl.recordCommands = m === 'batched';
+		}
+		gl.useProgram(program);
+		gl.bindTexture(gl.TEXTURE_2D, texture);
+		gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+		gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
+		suite(gl, { program, buffer, indexBuffer, texture, vao, aPosition, uOffset, uColor, uMatrix, matrix, color, sub });
+	}
+	if (record) {
+		gl.recordCommands = true;
+	}
+	gl.finish();
+	summary();
+}
+
+function suite(gl: any, o: any) {
+	const { program, buffer, indexBuffer, texture, vao, aPosition, uOffset, uColor, uMatrix, matrix, color, sub } = o;
 
 	// ------------------------------------------------------------------ state
 	bench(
@@ -394,14 +440,42 @@ export function runWebGLPerf(canvas: any, version: 'webgl' | 'webgl2' = 'webgl')
 		{ iters: 10_000 },
 	);
 
-	gl.finish();
-	summary();
+	// A whole mesh, the calls a frame repeats per object.
+	bench(
+		'frame',
+		'mesh',
+		(n) => {
+			for (let i = 0; i < n; i++) {
+				gl.useProgram(program);
+				if (vao) {
+					gl.bindVertexArray(vao);
+				} else {
+					gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+					gl.vertexAttribPointer(aPosition, 2, gl.FLOAT, false, 0, 0);
+				}
+				gl.uniformMatrix4fv(uMatrix, false, matrix);
+				gl.uniform2f(uOffset, 0, 0);
+				gl.uniform4fv(uColor, color);
+				gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, 0);
+			}
+			if (vao) {
+				gl.bindVertexArray(null);
+			}
+		},
+		{ iters: 20_000 },
+	);
 }
 
 function summary() {
 	console.log('PERF|--- webgl ns/op ---');
 	const width = results.reduce((m, r) => Math.max(m, r.name.length), 0);
+	const batched = new Map(results.filter((r) => r.mode === 'batched').map((r) => [`${r.group}|${r.name}`, r.nsPerOp]));
 	for (const r of results) {
-		console.log(`PERF|summary|${r.group.padEnd(6)} ${r.name.padEnd(width)}  ${r.nsPerOp.toFixed(0).padStart(7)} ns`);
+		if (r.mode !== 'direct') {
+			continue;
+		}
+		const b = batched.get(`${r.group}|${r.name}`);
+		const after = b === undefined ? '' : `  ${b.toFixed(0).padStart(7)} ns  x${(r.nsPerOp / b).toFixed(2)}`;
+		console.log(`PERF|summary|${r.group.padEnd(6)} ${r.name.padEnd(width)}  ${r.nsPerOp.toFixed(0).padStart(7)} ns${after}`);
 	}
 }

@@ -10,3 +10,12 @@ impl WebGLBuffer {
     Self(id, Default::default())
   }
 }
+
+#[napi]
+impl WebGLBuffer {
+  /// The id batched commands refer to it by.
+  #[napi(getter, js_name = "__id")]
+  pub fn batch_id(&self) -> u32 {
+    self.0
+  }
+}

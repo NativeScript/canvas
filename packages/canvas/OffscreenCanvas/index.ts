@@ -92,6 +92,7 @@ const STENCIL_WRITEMASK = 0x0b98;
 const CLEAR_ALL = 0x4000 | 0x0100 | 0x0400;
 
 /** Clears the drawing buffer as a present would, leaving the app's GL state as it was. */
+/** Clears the drawing buffer, leaving the app's state as it was. Every call goes to `native`, after anything recorded. */
 function clearWebGL(gl: any) {
 	const native = gl.native;
 	const framebuffer = gl.getParameter(FRAMEBUFFER_BINDING);
@@ -104,7 +105,7 @@ function clearWebGL(gl: any) {
 	const stencilMask = native.getParameter(STENCIL_WRITEMASK);
 
 	if (framebuffer) {
-		gl.bindFramebuffer(FRAMEBUFFER, null);
+		native.bindFramebuffer(FRAMEBUFFER, 0);
 	}
 	if (scissor) {
 		native.disable(SCISSOR_TEST);
@@ -127,7 +128,7 @@ function clearWebGL(gl: any) {
 		native.enable(SCISSOR_TEST);
 	}
 	if (framebuffer) {
-		gl.bindFramebuffer(FRAMEBUFFER, framebuffer);
+		native.bindFramebuffer(FRAMEBUFFER, framebuffer.native);
 	}
 }
 

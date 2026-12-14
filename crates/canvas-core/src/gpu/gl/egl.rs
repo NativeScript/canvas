@@ -632,14 +632,26 @@ fn invalidate_surface_bindings() {
     SURFACE_EPOCH.fetch_add(1, Ordering::Relaxed);
 }
 
+/// Windows: the context the display last ran GL for, on any thread (`lock_display` orders them).
+#[cfg(target_os = "windows")]
+static DISPLAY_CONTEXT: AtomicUsize = AtomicUsize::new(0);
+
 fn bind(context: egl::Context, surface: egl::Surface) -> bool {
     let target = binding(context, surface);
-    // Linux: GTK binds its own contexts on this thread, so only EGL knows what is current.
-    #[cfg(not(target_os = "linux"))]
-    if CURRENT_EGL_BINDING.with(|c| c.get()) == target {
+    #[cfg(target_os = "windows")]
+    let moved = DISPLAY_CONTEXT.load(Ordering::Relaxed) != context.as_ptr() as usize;
+    // Not on Linux: GTK binds its own contexts on this thread, so only EGL knows what is current.
+    #[cfg(target_os = "windows")]
+    if !moved && CURRENT_EGL_BINDING.with(|c| c.get()) == target {
         return true;
     }
     let Some(egl) = shared() else { return false };
+    // ANGLE resets its D3D11 state cache only when a context is made current. Another context
+    // drew, or one was made or destroyed, since this one last ran: release it if still current.
+    #[cfg(target_os = "windows")]
+    if moved && egl.instance.get_current_context() == Some(context) {
+        let _ = egl.instance.make_current(egl.display, None, None, None);
+    }
     #[cfg(target_os = "linux")]
     {
         if egl.instance.get_current_context() == Some(context)
@@ -656,7 +668,28 @@ fn bind(context: egl::Context, surface: egl::Surface) -> bool {
         .make_current(egl.display, Some(surface), Some(surface), Some(context))
         .is_ok();
     CURRENT_EGL_BINDING.with(|c| c.set(if bound { target } else { UNBOUND }));
+    #[cfg(target_os = "windows")]
+    if bound {
+        DISPLAY_CONTEXT.store(context.as_ptr() as usize, Ordering::Relaxed);
+    }
     bound
+}
+
+/// Windows: binds this thread's context again if another context drew since it was bound.
+#[cfg(target_os = "windows")]
+pub(super) fn rebind_current() {
+    let (context, surface, _) = CURRENT_EGL_BINDING.with(|c| c.get());
+    if context == 0 || DISPLAY_CONTEXT.load(Ordering::Relaxed) == context {
+        return;
+    }
+    // SAFETY: the handles this thread bound for the call it is in the middle of, which keeps them.
+    let (context, surface) = unsafe {
+        (
+            egl::Context::from_ptr(context as egl::EGLContext),
+            egl::Surface::from_ptr(surface as egl::EGLSurface),
+        )
+    };
+    bind(context, surface);
 }
 
 fn unbind_if_current(context: egl::Context) -> bool {
@@ -812,6 +845,7 @@ impl Debug for GLContext {
 impl Drop for GLContext {
     fn drop(&mut self) {
         let Some(egl) = EGL.get().and_then(Option::as_ref) else { return };
+        let _display = super::lock_display();
         if let Some(context) = self.0.context {
             unbind_if_current(context);
         }
@@ -822,6 +856,10 @@ impl Drop for GLContext {
         if let Some(context) = self.0.context.take() {
             let _ = egl.instance.destroy_context(egl.display, context);
         }
+        // ANGLE makes a context current to tear it down, which resets its D3D11 state cache for
+        // whichever context draws next. A later context can also get the same handle.
+        #[cfg(target_os = "windows")]
+        DISPLAY_CONTEXT.store(0, Ordering::Relaxed);
     }
 }
 
@@ -897,7 +935,11 @@ fn create_context(egl: &Egl, config: egl::Config, attrs: &ContextAttributes) -> 
         }
     }
     context_attribs.push(egl::NONE);
-    match egl.instance.create_context(egl.display, config, None, &context_attribs) {
+    let created = egl.instance.create_context(egl.display, config, None, &context_attribs);
+    // As in `GLContext::drop`: creating may touch the shared D3D11 state.
+    #[cfg(target_os = "windows")]
+    DISPLAY_CONTEXT.store(0, Ordering::Relaxed);
+    match created {
         Ok(context) => Some(context),
         Err(error) => {
             log::error!("canvas: eglCreateContext failed: {error}");

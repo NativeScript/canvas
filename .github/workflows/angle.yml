@@ -1,0 +1,86 @@
+# Publishes the ANGLE build for tools/scripts/build-angle.ps1's key as the angle-<key> release,
+# which download-angle.sh (and so every Windows build) fetches. Runs when the build inputs change
+# on master; a key that already has its release is left alone.
+name: ANGLE
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - tools/scripts/build-angle.ps1
+      - tools/scripts/download-angle.sh
+      - .github/actions/angle/**
+      - .github/workflows/angle.yml
+  workflow_dispatch:
+
+concurrency:
+  group: angle
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ANGLE (${{ matrix.arch }})
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/angle
+        id: angle
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Package
+        if: steps.angle.outputs.released != 'true'
+        run: |
+          ZIP="$PWD/angle-${{ matrix.arch }}.zip"
+          (cd .angle-prebuilt/angle-${{ matrix.arch }} && "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -a -cf "$(cygpath -w "$ZIP")" *)
+          sha256sum "angle-${{ matrix.arch }}.zip" > "angle-${{ matrix.arch }}.zip.sha256"
+          cat "angle-${{ matrix.arch }}.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        if: steps.angle.outputs.released != 'true'
+        with:
+          name: angle-${{ matrix.arch }}
+          path: angle-${{ matrix.arch }}.zip*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: angle-*
+          merge-multiple: true
+          path: dist
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(dist/angle-*.zip dist/angle-*.zip.sha256)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "already released"
+            exit 0
+          fi
+          KEY=$(bash tools/scripts/download-angle.sh --key)
+          TAG="angle-$KEY"
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+              --title "ANGLE $KEY" \
+              --notes "libEGL/libGLESv2 (Direct3D 11) built by tools/scripts/build-angle.ps1 at $GITHUB_SHA. ANGLE commit and gn args are in commit.txt and args.gn inside each zip."
+          fi
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}"

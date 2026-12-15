@@ -572,6 +572,34 @@ pub(crate) const WEBGL2: &Constants = &[
   ("MAX_CLIENT_WAIT_TIMEOUT_WEBGL", 0x9247),
 ];
 
+/// The property descriptors for `constants`, whose values and names stay alive as long as `env`'s
+/// handle scope.
+unsafe fn descriptors<N: AsRef<str>>(
+  env: sys::napi_env,
+  constants: impl IntoIterator<Item = (N, i64)>,
+) -> napi::Result<Vec<sys::napi_property_descriptor>> {
+  let mut descriptors = Vec::new();
+  for (name, value) in constants {
+    let name = name.as_ref();
+    let (mut key, mut number) = (ptr::null_mut(), ptr::null_mut());
+    unsafe {
+      napi::check_status!(sys::napi_create_string_utf8(env, name.as_ptr().cast(), name.len() as isize, &mut key))?;
+      napi::check_status!(sys::napi_create_int64(env, value, &mut number))?;
+    }
+    descriptors.push(sys::napi_property_descriptor {
+      utf8name: ptr::null(),
+      name: key,
+      method: None,
+      getter: None,
+      setter: None,
+      value: number,
+      attributes: sys::PropertyAttributes::enumerable,
+      data: ptr::null_mut(),
+    });
+  }
+  Ok(descriptors)
+}
+
 /// Defines `constants` on `exports[class]` and on its prototype.
 pub(crate) unsafe fn define<N: AsRef<str>>(
   env: sys::napi_env,
@@ -580,28 +608,23 @@ pub(crate) unsafe fn define<N: AsRef<str>>(
   constants: impl IntoIterator<Item = (N, i64)>,
 ) -> napi::Result<()> {
   let (mut constructor, mut prototype) = (ptr::null_mut(), ptr::null_mut());
-  let mut descriptors = Vec::new();
   unsafe {
+    let descriptors = descriptors(env, constants)?;
     napi::check_status!(sys::napi_get_named_property(env, exports, class.as_ptr(), &mut constructor))?;
     napi::check_status!(sys::napi_get_named_property(env, constructor, c"prototype".as_ptr(), &mut prototype))?;
-    for (name, value) in constants {
-      let name = name.as_ref();
-      let (mut key, mut number) = (ptr::null_mut(), ptr::null_mut());
-      napi::check_status!(sys::napi_create_string_utf8(env, name.as_ptr().cast(), name.len() as isize, &mut key))?;
-      napi::check_status!(sys::napi_create_int64(env, value, &mut number))?;
-      descriptors.push(sys::napi_property_descriptor {
-        utf8name: ptr::null(),
-        name: key,
-        method: None,
-        getter: None,
-        setter: None,
-        value: number,
-        attributes: sys::PropertyAttributes::enumerable,
-        data: ptr::null_mut(),
-      });
-    }
     napi::check_status!(sys::napi_define_properties(env, constructor, descriptors.len(), descriptors.as_ptr()))?;
     napi::check_status!(sys::napi_define_properties(env, prototype, descriptors.len(), descriptors.as_ptr()))
+  }
+}
+
+/// `exports[name]`: a namespace object holding `constants` (`GPUBufferUsage`).
+pub(crate) unsafe fn namespace(env: sys::napi_env, exports: sys::napi_value, name: &CStr, constants: &Constants) -> napi::Result<()> {
+  let mut object = ptr::null_mut();
+  unsafe {
+    let descriptors = descriptors(env, constants.iter().copied())?;
+    napi::check_status!(sys::napi_create_object(env, &mut object))?;
+    napi::check_status!(sys::napi_define_properties(env, object, descriptors.len(), descriptors.as_ptr()))?;
+    napi::check_status!(sys::napi_set_named_property(env, exports, name.as_ptr(), object))
   }
 }
 

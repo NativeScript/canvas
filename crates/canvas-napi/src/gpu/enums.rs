@@ -9,19 +9,12 @@ use canvas_c::webgpu::structs::{
   CanvasBlendFactor, CanvasBlendOperation, CanvasLoadOp, CanvasStoreOp,
 };
 use napi_derive::napi;
+use std::ffi::CStr;
 
-use canvas_c::webgpu::gpu_buffer::GPUMapMode as CGPUMapMode;
+use crate::gl::constants::{namespace, Constants};
+
 use canvas_c::webgpu::gpu_device::CanvasGPUErrorFilter;
 use canvas_c::webgpu::wgt::TextureAspect;
-
-#[allow(clippy::enum_variant_names)]
-#[napi(js_name = "GPUShaderStage")]
-#[derive(Clone, Copy)]
-pub enum GPUShaderStage {
-  VERTEX = 0x1,
-  FRAGMENT = 0x2,
-  COMPUTE = 0x4,
-}
 
 #[allow(clippy::enum_variant_names)]
 #[napi(js_name = "GPUQueryType", string_enum)]
@@ -91,33 +84,6 @@ impl Into<CanvasAddressMode> for GPUAddressMode {
       GPUAddressMode::mirrorRepeat => CanvasAddressMode::MirrorRepeat,
     }
   }
-}
-
-#[allow(clippy::enum_variant_names)]
-#[napi(js_name = "GPUBufferUsage")]
-#[derive(Clone, Copy)]
-pub enum GPUBufferUsage {
-  MAP_READ = 0x0001,
-  MAP_WRITE = 0x0002,
-  COPY_SRC = 0x0004,
-  COPY_DST = 0x0008,
-  INDEX = 0x0010,
-  VERTEX = 0x0020,
-  UNIFORM = 0x0040,
-  STORAGE = 0x0080,
-  INDIRECT = 0x0100,
-  QUERY_RESOLVE = 0x0200,
-}
-
-#[allow(clippy::enum_variant_names)]
-#[napi(js_name = "GPUTextureUsage")]
-#[derive(Clone, Copy)]
-pub enum GPUTextureUsage {
-  COPY_SRC = 0x01,
-  COPY_DST = 0x02,
-  RENDER_ATTACHMENT = 0x10,
-  STORAGE_BINDING = 0x08,
-  TEXTURE_BINDING = 0x04,
 }
 
 #[allow(clippy::enum_variant_names)]
@@ -305,23 +271,6 @@ impl Into<CanvasTextureAspect> for GPUTextureAspect {
       GPUTextureAspect::all => CanvasTextureAspect::All,
       GPUTextureAspect::stencilOnly => CanvasTextureAspect::StencilOnly,
       GPUTextureAspect::depthOnly => CanvasTextureAspect::DepthOnly,
-    }
-  }
-}
-
-#[allow(clippy::enum_variant_names)]
-#[napi(js_name = "GPUMapMode")]
-#[derive(Clone, Copy)]
-pub enum GPUMapMode {
-  READ = 0x0001,
-  WRITE = 0x0002,
-}
-
-impl From<GPUMapMode> for CGPUMapMode {
-  fn from(value: GPUMapMode) -> Self {
-    match value {
-      GPUMapMode::READ => Self::Read,
-      GPUMapMode::WRITE => Self::Write,
     }
   }
 }
@@ -1461,4 +1410,37 @@ impl From<CanvasGPUTextureFormat> for GPUTextureFormat {
       },
     }
   }
+}
+
+/// The WebGPU flag namespaces, as WebIDL defines them: plain objects of enumerable constants.
+const NAMESPACES: &[(&CStr, &Constants)] = &[
+  (c"GPUBufferUsage", &[
+    ("MAP_READ", 0x0001),
+    ("MAP_WRITE", 0x0002),
+    ("COPY_SRC", 0x0004),
+    ("COPY_DST", 0x0008),
+    ("INDEX", 0x0010),
+    ("VERTEX", 0x0020),
+    ("UNIFORM", 0x0040),
+    ("STORAGE", 0x0080),
+    ("INDIRECT", 0x0100),
+    ("QUERY_RESOLVE", 0x0200),
+  ]),
+  (c"GPUTextureUsage", &[
+    ("COPY_SRC", 0x01),
+    ("COPY_DST", 0x02),
+    ("TEXTURE_BINDING", 0x04),
+    ("STORAGE_BINDING", 0x08),
+    ("RENDER_ATTACHMENT", 0x10),
+  ]),
+  (c"GPUShaderStage", &[("VERTEX", 0x1), ("FRAGMENT", 0x2), ("COMPUTE", 0x4)]),
+  (c"GPUMapMode", &[("READ", 0x0001), ("WRITE", 0x0002)]),
+  (c"GPUColorWrite", &[("RED", 0x1), ("GREEN", 0x2), ("BLUE", 0x4), ("ALPHA", 0x8), ("ALL", 0xF)]),
+];
+
+pub(crate) fn install_namespaces(env: napi::sys::napi_env, exports: napi::sys::napi_value) -> napi::Result<()> {
+  for &(name, constants) in NAMESPACES {
+    unsafe { namespace(env, exports, name, constants) }?;
+  }
+  Ok(())
 }

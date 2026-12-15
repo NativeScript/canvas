@@ -84,7 +84,7 @@ macro_rules! impl_webgl_context {
         let name = name.as_str()?;
         let state = unsafe { &mut *self.state };
         unsafe {
-          state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_bind_attrib_location(
+          state.call_sync(|state| canvas_webgl::webgl::canvas_native_webgl_bind_attrib_location(
             program.0,
             index,
             name,
@@ -277,45 +277,39 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn create_buffer(&self) -> WebGLBuffer {
-        WebGLBuffer::new(
-            canvas_c::canvas_native_webgl_create_buffer(self.state)
-        )
+    pub fn create_buffer(&self) -> Option<WebGLBuffer> {
+        let id = canvas_c::canvas_native_webgl_create_buffer(self.state);
+        (id != 0).then(|| WebGLBuffer::new(id))
     }
 
     #[napi]
-    pub fn create_framebuffer(&self) -> web_g_l_framebuffer {
-        web_g_l_framebuffer{
-            buffer: canvas_c::canvas_native_webgl_create_framebuffer(self.state)
-        }
+    pub fn create_framebuffer(&self) -> Option<web_g_l_framebuffer> {
+        let buffer = canvas_c::canvas_native_webgl_create_framebuffer(self.state);
+        (buffer != 0).then_some(web_g_l_framebuffer { buffer })
     }
 
     #[napi]
-    pub fn create_program(&self) -> WebGLProgram {
-        WebGLProgram::new(
-            canvas_c::canvas_native_webgl_create_program(self.state)
-        )
+    pub fn create_program(&self) -> Option<WebGLProgram> {
+        let id = canvas_c::canvas_native_webgl_create_program(self.state);
+        (id != 0).then(|| WebGLProgram::new(id))
     }
     #[napi]
 
-    pub fn create_renderbuffer(&self) -> WebGLRenderbuffer {
-        WebGLRenderbuffer(
-            canvas_c::canvas_native_webgl_create_renderbuffer(self.state)
-        )
+    pub fn create_renderbuffer(&self) -> Option<WebGLRenderbuffer> {
+        let id = canvas_c::canvas_native_webgl_create_renderbuffer(self.state);
+        (id != 0).then(|| WebGLRenderbuffer(id))
     }
 
     #[napi(ts_args_type = "type: number")]
-    pub fn create_shader(&self, Idl(type_): Idl<u32>) -> WebGLShader {
-        WebGLShader(
-            canvas_c::canvas_native_webgl_create_shader(type_, self.state),
-        )
+    pub fn create_shader(&self, Idl(type_): Idl<u32>) -> Option<WebGLShader> {
+        let id = canvas_c::canvas_native_webgl_create_shader(type_, self.state);
+        (id != 0).then_some(WebGLShader(id))
     }
 
     #[napi]
-    pub fn create_texture(&self) -> WebGLTexture {
-        WebGLTexture::new(
-            canvas_c::canvas_native_webgl_create_texture(self.state)
-        )
+    pub fn create_texture(&self) -> Option<WebGLTexture> {
+        let id = canvas_c::canvas_native_webgl_create_texture(self.state);
+        (id != 0).then(|| WebGLTexture::new(id))
     }
 
     #[napi]
@@ -440,31 +434,22 @@ macro_rules! impl_webgl_context {
 
 
     #[napi]
-    pub fn get_active_attrib(&self, program: ClassInstance<WebGLProgram>, Idl(index): Idl<u32>) -> web_g_l_active_info {
-        web_g_l_active_info(
-            canvas_c::canvas_native_webgl_get_active_attrib(
-                program.0, index, self.state,
-            )
-        )
+    pub fn get_active_attrib(&self, program: ClassInstance<WebGLProgram>, Idl(index): Idl<u32>) -> Option<web_g_l_active_info> {
+        let info = canvas_c::canvas_native_webgl_get_active_attrib(program.0, index, self.state);
+        (!info.is_null()).then_some(web_g_l_active_info(info))
     }
 
     #[napi]
-    pub fn get_active_uniform(&self, program: ClassInstance<WebGLProgram>, Idl(index): Idl<u32>) -> web_g_l_active_info {
-        web_g_l_active_info(
-            canvas_c::canvas_native_webgl_get_active_uniform(
-                program.0, index, self.state,
-            )
-        )
+    pub fn get_active_uniform(&self, program: ClassInstance<WebGLProgram>, Idl(index): Idl<u32>) -> Option<web_g_l_active_info> {
+        let info = canvas_c::canvas_native_webgl_get_active_uniform(program.0, index, self.state);
+        (!info.is_null()).then_some(web_g_l_active_info(info))
     }
 
     #[napi]
-    pub fn get_attached_shaders(&self, program: ClassInstance<WebGLProgram>) -> Vec<WebGLShader> {
+    pub fn get_attached_shaders(&self, program: ClassInstance<WebGLProgram>) -> Option<Vec<WebGLShader>> {
         let state = unsafe { &mut *self.state };
-        let shaders = state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_attached_shaders(program.0, state));
-        shaders.into_iter()
-            .map(|shader| {
-                WebGLShader(shader)
-            }).collect::<Vec<_>>()
+        let shaders = state.call_sync(|state| Some(canvas_webgl::webgl::canvas_native_webgl_get_attached_shaders(program.0, state)))?;
+        Some(shaders.into_iter().map(WebGLShader).collect())
     }
 
     #[napi]
@@ -476,16 +461,22 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn get_buffer_parameter(&self, Idl(target): Idl<u32>, Idl(pname): Idl<u32>) -> i32 {
-        canvas_c::canvas_native_webgl_get_buffer_parameter(target, pname, self.state)
+    pub fn get_buffer_parameter(&self, Idl(target): Idl<u32>, Idl(pname): Idl<u32>) -> Option<i32> {
+        if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+            return None;
+        }
+        Some(canvas_c::canvas_native_webgl_get_buffer_parameter(target, pname, self.state))
     }
 
     #[napi]
-    pub fn get_context_attributes(&self) -> context_attributes::ContextAttributes {
+    pub fn get_context_attributes(&self) -> Option<context_attributes::ContextAttributes> {
         let attributes = canvas_c::canvas_native_webgl_get_context_attributes(self.state);
+        if attributes.is_null() {
+            return None;
+        }
         let ret = context_attributes::ContextAttributes::from_c(attributes);
         canvas_c::canvas_native_context_attributes_destroy(attributes);
-        ret
+        Some(ret)
     }
 
     #[napi]
@@ -500,7 +491,7 @@ macro_rules! impl_webgl_context {
 
         let state = unsafe { &mut *self.state };
 
-        let ext = state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_extension(
+        let ext = state.call_sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_extension(
             name.as_ref(),
             state,
         ));
@@ -691,13 +682,18 @@ macro_rules! impl_webgl_context {
 
     #[napi]
     pub fn get_framebuffer_attachment_parameter<'env>(&self, env: &'env Env, Idl(target): Idl<u32>, Idl(attachment): Idl<u32>, Idl(pname): Idl<u32>) -> Result<Unknown<'env>> {
-        let mut state = unsafe { &mut *self.state };
-        let ret = state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_framebuffer_attachment_parameter(
+        if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+            return Null.to_js(env);
+        }
+        let state = unsafe { &mut *self.state };
+        let Some(ret) = state.call_sync(|state| Some(canvas_webgl::webgl::canvas_native_webgl_get_framebuffer_attachment_parameter(
             target,
             attachment,
             pname,
             state,
-        ));
+        ))) else {
+            return Null.to_js(env);
+        };
 
 
         if ret.get_is_renderbuffer() {
@@ -713,13 +709,16 @@ macro_rules! impl_webgl_context {
 
 
     #[napi]
-    pub fn get_program_info_log(&self, program: ClassInstance<WebGLProgram>) -> String {
+    pub fn get_program_info_log(&self, program: ClassInstance<WebGLProgram>) -> Option<String> {
         let state = unsafe { &mut *self.state };
-        state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_program_info_log(program.0, state))
+        state.call_sync(|state| Some(canvas_webgl::webgl::canvas_native_webgl_get_program_info_log(program.0, state)))
     }
 
     #[napi]
     pub fn get_program_parameter<'env>(&self, env: &'env Env, program: ClassInstance<WebGLProgram>, Idl(pname): Idl<u32>) -> Result<Unknown<'env>> {
+        if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+            return Null.to_js(env);
+        }
         let result = canvas_c::canvas_native_webgl_get_program_parameter(program.0, pname, self.state);
         if canvas_c::canvas_native_webgl_result_get_is_none(result) {
             // todo
@@ -747,19 +746,29 @@ macro_rules! impl_webgl_context {
 
 
     #[napi]
-    pub fn get_renderbuffer_parameter(&self, Idl(target): Idl<u32>, Idl(pname): Idl<u32>) -> i32 {
-        canvas_c::canvas_native_webgl_get_renderbuffer_parameter(target, pname, self.state)
+    pub fn get_renderbuffer_parameter(&self, Idl(target): Idl<u32>, Idl(pname): Idl<u32>) -> Option<i32> {
+        if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+            return None;
+        }
+        Some(canvas_c::canvas_native_webgl_get_renderbuffer_parameter(target, pname, self.state))
     }
 
     #[napi]
-    pub fn get_shader_info_log(&self, shader: ClassInstance<WebGLShader>) -> String {
+    pub fn get_shader_info_log(&self, shader: ClassInstance<WebGLShader>) -> Option<String> {
         let state = unsafe { &mut *self.state };
-        state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_shader_info_log(shader.0, state))
+        state.call_sync(|state| Some(canvas_webgl::webgl::canvas_native_webgl_get_shader_info_log(shader.0, state)))
     }
 
     #[napi]
     pub fn get_shader_parameter<'env>(&self, env: &'env Env, shader: ClassInstance<WebGLShader>, Idl(pname): Idl<u32>) -> Result<Unknown<'env>> {
+        if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+            return Null.to_js(env);
+        }
         let result = canvas_c::canvas_native_webgl_get_shader_parameter(shader.0, pname, self.state);
+        if canvas_c::canvas_native_webgl_result_get_is_none(result) {
+            canvas_c::canvas_native_webgl_WebGLResult_destroy(result);
+            return Null.to_js(env);
+        }
         match pname {
             gl_bindings::DELETE_STATUS | gl_bindings::COMPILE_STATUS | canvas_webgl::webgl::COMPLETION_STATUS_KHR => {
                 let ret = canvas_c::canvas_native_webgl_result_get_bool(result);
@@ -775,26 +784,29 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn get_shader_precision_format(&self, Idl(shader_type): Idl<u32>, Idl(precision_type): Idl<u32>) -> web_g_l_shader_precision_format {
+    pub fn get_shader_precision_format(&self, Idl(shader_type): Idl<u32>, Idl(precision_type): Idl<u32>) -> Option<web_g_l_shader_precision_format> {
         let precision = canvas_c::canvas_native_webgl_get_shader_precision_format(shader_type, precision_type, self.state);
-        web_g_l_shader_precision_format(precision)
+        (!precision.is_null()).then_some(web_g_l_shader_precision_format(precision))
     }
 
     #[napi]
-    pub fn get_shader_source(&self, shader: ClassInstance<WebGLShader>) -> String {
+    pub fn get_shader_source(&self, shader: ClassInstance<WebGLShader>) -> Option<String> {
         let state = unsafe { &mut *self.state };
-        state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_shader_source(shader.0, state))
+        state.call_sync(|state| Some(canvas_webgl::webgl::canvas_native_webgl_get_shader_source(shader.0, state)))
     }
 
     #[napi]
-    pub fn get_supported_extensions(&self) -> Vec<String> {
+    pub fn get_supported_extensions(&self) -> Option<Vec<String>> {
         let state = unsafe { &mut *self.state };
-        state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_supported_extensions(state))
+        state.call_sync(|state| Some(canvas_webgl::webgl::canvas_native_webgl_get_supported_extensions(state)))
     }
 
     #[napi]
-    pub fn get_tex_parameter(&self, Idl(target): Idl<u32>, Idl(pname): Idl<u32>) -> i32 {
-        canvas_c::canvas_native_webgl_get_tex_parameter(target, pname, self.state)
+    pub fn get_tex_parameter(&self, Idl(target): Idl<u32>, Idl(pname): Idl<u32>) -> Option<i32> {
+        if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+            return None;
+        }
+        Some(canvas_c::canvas_native_webgl_get_tex_parameter(target, pname, self.state))
     }
 
     #[napi]
@@ -812,6 +824,9 @@ macro_rules! impl_webgl_context {
 
     #[napi]
     pub fn get_uniform<'env>(&self, env: &'env Env, program: ClassInstance<WebGLProgram>, location: ClassInstance<WebGLUniformLocation>) -> Result<Unknown<'env>> {
+        if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+            return Null.to_js(env);
+        }
         let result = canvas_c::canvas_native_webgl_get_uniform(program.0, location.0, self.state);
         let type_ = canvas_c::canvas_native_webgl_result_get_type(result);
         // The into_* accessors take the result over (and free it).
@@ -912,6 +927,9 @@ macro_rules! impl_webgl_context {
 
     #[napi]
     pub fn get_vertex_attrib<'env>(&self, env: &'env Env, Idl(index): Idl<u32>, Idl(pname): Idl<u32>) -> Result<Unknown<'env>> {
+        if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+            return Null.to_js(env);
+        }
         let result = canvas_c::canvas_native_webgl_get_vertex_attrib(index, pname, self.state);
 
         match pname {
@@ -1076,7 +1094,7 @@ macro_rules! impl_webgl_context {
             }
         }
 
-        state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_shader_source(shader.0, source.as_str(), state));
+        state.call_sync(|state| canvas_webgl::webgl::canvas_native_webgl_shader_source(shader.0, source.as_str(), state));
     }
 
     #[napi(ts_args_type = "face:number, func: number, ref: number, mask: number")]

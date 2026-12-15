@@ -15,8 +15,8 @@ void WEBGL_lose_contextImpl::LoseContext(
         return;
     }
 
-    canvas_native_webgl_lose_context_lose_context(
-            ptr->GetContext());
+    args.GetReturnValue().Set(canvas_native_webgl_lose_context_lose_context(
+            ptr->GetContext()));
 }
 
 
@@ -27,6 +27,6 @@ void WEBGL_lose_contextImpl::RestoreContext(
         return;
     }
 
-    canvas_native_webgl_lose_context_restore_context(
-            ptr->GetContext());
+    args.GetReturnValue().Set(canvas_native_webgl_lose_context_restore_context(
+            ptr->GetContext()));
 }

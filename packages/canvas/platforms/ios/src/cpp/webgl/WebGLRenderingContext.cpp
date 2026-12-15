@@ -2054,6 +2054,10 @@ void WebGLRenderingContext::GetActiveAttrib(const v8::FunctionCallbackInfo<v8::V
                     index,
                     ptr->GetState()
             );
+            if (info == nullptr) {
+                args.GetReturnValue().SetNull();
+                return;
+            }
             auto ret = WebGLActiveInfoImpl::NewInstance(isolate, new WebGLActiveInfoImpl(
                     info));
             args.GetReturnValue().Set(ret);
@@ -2086,6 +2090,10 @@ void WebGLRenderingContext::GetActiveUniform(const v8::FunctionCallbackInfo<v8::
                     index,
                     ptr->GetState()
             );
+            if (info == nullptr) {
+                args.GetReturnValue().SetNull();
+                return;
+            }
             auto ret = WebGLActiveInfoImpl::NewInstance(isolate, new WebGLActiveInfoImpl(
                     info));
             args.GetReturnValue().Set(ret);
@@ -2115,6 +2123,10 @@ void WebGLRenderingContext::GetAttachedShaders(const v8::FunctionCallbackInfo<v8
                     program->GetProgram(),
                     ptr->GetState()
             );
+            if (info == nullptr) {
+                args.GetReturnValue().SetNull();
+                return;
+            }
 
             auto len = canvas_native_u32_buffer_get_length(info);
             auto buf = canvas_native_u32_buffer_get_bytes(info);
@@ -2171,6 +2183,10 @@ void WebGLRenderingContext::GetBufferParameter(const v8::FunctionCallbackInfo<v8
     if (ptr == nullptr) {
         return;
     }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
 
     auto isolate = args.GetIsolate();
     auto context = isolate->GetCurrentContext();
@@ -2202,6 +2218,10 @@ void WebGLRenderingContext::GetContextAttributes(const v8::FunctionCallbackInfo<
 
     auto attr = canvas_native_webgl_get_context_attributes(
             ptr->GetState());
+    if (attr == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
 
     auto ret = v8::Object::New(isolate);
 
@@ -2327,6 +2347,10 @@ void WebGLRenderingContext::GetExtension(const v8::FunctionCallbackInfo<v8::Valu
     auto ext = canvas_native_webgl_get_extension(
             name.c_str(),
             ptr->GetState());
+    if (ext == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
 
     if (canvas_native_webgl_context_extension_is_none(
             ext)) {
@@ -2604,6 +2628,10 @@ void WebGLRenderingContext::GetFramebufferAttachmentParameter(
             pname,
             ptr->GetState()
     );
+    if (ret == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
 
 
     if (canvas_native_webgl_framebuffer_attachment_parameter_get_is_texture(
@@ -2650,6 +2678,10 @@ void WebGLRenderingContext::GetParameter(const v8::FunctionCallbackInfo<v8::Valu
         args.GetReturnValue().Set(0);
         return;
     }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
 
     auto isolate = args.GetIsolate();
     auto context = isolate->GetCurrentContext();
@@ -2685,6 +2717,10 @@ void WebGLRenderingContext::GetProgramInfoLog(const v8::FunctionCallbackInfo<v8:
                     program->GetProgram(),
                     ptr->GetState()
             );
+            if (log == nullptr) {
+                args.GetReturnValue().SetNull();
+                return;
+            }
 
 
             if (strlen(log) == 0) {
@@ -2703,6 +2739,10 @@ void WebGLRenderingContext::GetProgramInfoLog(const v8::FunctionCallbackInfo<v8:
 void WebGLRenderingContext::GetProgramParameter(const v8::FunctionCallbackInfo<v8::Value> &args) {
     WebGLRenderingContext *ptr = GetPointer(args.This());
     if (ptr == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
         args.GetReturnValue().SetNull();
         return;
     }
@@ -2761,6 +2801,10 @@ WebGLRenderingContext::GetRenderbufferParameter(const v8::FunctionCallbackInfo<v
         args.GetReturnValue().SetNull();
         return;
     }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
 
     auto isolate = args.GetIsolate();
     auto context = isolate->GetCurrentContext();
@@ -2795,6 +2839,10 @@ void WebGLRenderingContext::GetShaderInfoLog(const v8::FunctionCallbackInfo<v8::
                     shader->GetShader(),
                     ptr->GetState()
             );
+            if (log == nullptr) {
+                args.GetReturnValue().SetNull();
+                return;
+            }
 
             if (strlen(log) == 0) {
                 args.GetReturnValue().SetEmptyString();
@@ -2813,6 +2861,10 @@ void WebGLRenderingContext::GetShaderInfoLog(const v8::FunctionCallbackInfo<v8::
 void WebGLRenderingContext::GetShaderParameter(const v8::FunctionCallbackInfo<v8::Value> &args) {
     WebGLRenderingContext *ptr = GetPointer(args.This());
     if (ptr == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
         args.GetReturnValue().SetNull();
         return;
     }
@@ -2886,6 +2938,10 @@ WebGLRenderingContext::GetShaderPrecisionFormat(const v8::FunctionCallbackInfo<v
             precisionType,
             ptr->GetState()
     );
+    if (ret == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
     auto shader = WebGLShaderPrecisionFormatImpl::NewInstance(isolate,
                                                               new WebGLShaderPrecisionFormatImpl(
                                                                       ret));
@@ -2911,6 +2967,10 @@ void WebGLRenderingContext::GetShaderSource(const v8::FunctionCallbackInfo<v8::V
                     shader->GetShader(),
                     ptr->GetState()
             );
+            if (source == nullptr) {
+                args.GetReturnValue().SetNull();
+                return;
+            }
 
             if (strlen(source) == 0) {
                 args.GetReturnValue().SetEmptyString();
@@ -2939,6 +2999,10 @@ WebGLRenderingContext::GetSupportedExtensions(const v8::FunctionCallbackInfo<v8:
 
     auto exts = canvas_native_webgl_get_supported_extensions(
             ptr->GetState());
+    if (exts == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
 
     auto len = canvas_native_string_buffer_get_length(exts);
 
@@ -2985,6 +3049,10 @@ void
 WebGLRenderingContext::GetTexParameter(const v8::FunctionCallbackInfo<v8::Value> &args) {
     WebGLRenderingContext *ptr = GetPointer(args.This());
     if (ptr == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
         args.GetReturnValue().SetNull();
         return;
     }
@@ -3049,6 +3117,10 @@ void
 WebGLRenderingContext::GetUniform(const v8::FunctionCallbackInfo<v8::Value> &args) {
     WebGLRenderingContext *ptr = GetPointer(args.This());
     if (ptr == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
         args.GetReturnValue().SetNull();
         return;
     }
@@ -3268,6 +3340,10 @@ void
 WebGLRenderingContext::GetVertexAttrib(const v8::FunctionCallbackInfo<v8::Value> &args) {
     WebGLRenderingContext *ptr = GetPointer(args.This());
     if (ptr == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
         args.GetReturnValue().SetNull();
         return;
     }

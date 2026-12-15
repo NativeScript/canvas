@@ -33,6 +33,10 @@ void OES_vertex_array_objectImpl::CreateVertexArrayOES(
 
     auto ret = canvas_native_webgl_oes_vertex_array_object_create_vertex_array_oes(
             ptr->GetVertexArrayObject());
+    if (ret == 0) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
     auto vertex = WebGLVertexArrayObject::NewInstance(isolate, new WebGLVertexArrayObject(
             ret));
 

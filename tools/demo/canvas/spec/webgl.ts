@@ -1639,6 +1639,131 @@ function registerCommands(version: 1 | 2) {
 	});
 }
 
+function registerLoseContext(version: 1 | 2) {
+	const label = version === 1 ? 'webgl' : 'webgl2';
+	const CONTEXT_LOST_WEBGL = 0x9242;
+	const next = (canvas: any, type: string) => new Promise<any>((resolve) => canvas.addEventListener(type, resolve));
+	const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 50));
+	const pixel = (gl: any) => {
+		const out = new Uint8Array(4);
+		gl.readPixels(8, 8, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, out);
+		return Array.from(out);
+	};
+	const DEFAULTS = ['BLEND', 'SCISSOR_TEST', 'DEPTH_TEST', 'DITHER', 'COLOR_CLEAR_VALUE', 'COLOR_WRITEMASK', 'BLEND_SRC_RGB', 'DEPTH_FUNC', 'CULL_FACE_MODE', 'UNPACK_ALIGNMENT', 'ACTIVE_TEXTURE', 'CURRENT_PROGRAM', 'ARRAY_BUFFER_BINDING', 'TEXTURE_BINDING_2D', 'UNPACK_FLIP_Y_WEBGL'];
+	const snapshot = (gl: any) =>
+		JSON.stringify(
+			DEFAULTS.map((name) => {
+				const value = gl.getParameter(gl[name]);
+				return ArrayBuffer.isView(value) ? Array.from(value as any) : value;
+			}),
+		);
+
+	suite(`${label}.losecontext`, () => {
+		test('a lost context answers with the values WebGL gives', () => {
+			const { gl } = makeGL(version);
+			const program = buildProgram(gl);
+			const ext = gl.getExtension('WEBGL_lose_context');
+			ok(ext, 'no WEBGL_lose_context');
+			equal(gl.getExtension('WEBGL_lose_context'), ext, 'the same object each time');
+			ext.loseContext();
+			equal(gl.isContextLost(), true);
+			equal(gl.getError(), CONTEXT_LOST_WEBGL);
+			equal(gl.getError(), gl.NO_ERROR, 'reported once');
+			equal(gl.createBuffer(), null);
+			equal(gl.createTexture(), null);
+			equal(gl.createProgram(), null);
+			equal(gl.getAttribLocation(program, 'aPos'), -1);
+			equal(gl.getUniformLocation(program, 'uColor'), null);
+			equal(gl.getProgramParameter(program, gl.LINK_STATUS), null);
+			equal(gl.getParameter(gl.VIEWPORT), null);
+			equal(gl.getParameter(gl.CURRENT_PROGRAM), null);
+			equal(gl.getSupportedExtensions(), null);
+			equal(gl.getExtension('OES_texture_float'), null);
+			equal(gl.getContextAttributes(), null);
+			equal(gl.checkFramebufferStatus(gl.FRAMEBUFFER), gl.FRAMEBUFFER_UNSUPPORTED);
+			equal(gl.drawingBufferWidth, 0);
+			gl.clearColor(1, 0, 0, 1);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+			gl.drawArrays(gl.TRIANGLES, 0, 3);
+			equal(gl.getError(), gl.NO_ERROR);
+			if (version === 2) {
+				equal(gl.createVertexArray(), null);
+				equal(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), null);
+				equal(gl.getUniformBlockIndex(program, 'block'), gl.INVALID_INDEX);
+			}
+		});
+
+		test('webglcontextlost fires later; without preventDefault the context stays lost', async () => {
+			const { canvas, gl } = makeGL(version);
+			const ext = gl.getExtension('WEBGL_lose_context');
+			const lost = next(canvas, 'webglcontextlost');
+			let restored = 0;
+			canvas.addEventListener('webglcontextrestored', () => restored++);
+			ext.loseContext();
+			const event = await lost;
+			equal(event.type, 'webglcontextlost');
+			equal(event.cancelable, true);
+			ext.restoreContext();
+			await tick();
+			equal(restored, 0);
+			equal(gl.isContextLost(), true);
+		});
+
+		test('a restored context is a new one', async () => {
+			const { canvas, gl } = makeGL(version);
+			const fresh = snapshot(gl);
+			const ext = gl.getExtension('WEBGL_lose_context');
+			const program = buildProgram(gl);
+			const buffer = gl.createBuffer();
+			gl.useProgram(program);
+			gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+			gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+			gl.enable(gl.BLEND);
+			gl.enable(gl.SCISSOR_TEST);
+			gl.disable(gl.DITHER);
+			gl.clearColor(0.5, 0.5, 0.5, 1);
+			gl.colorMask(true, false, true, false);
+			gl.blendFunc(gl.ONE, gl.ONE);
+			gl.depthFunc(gl.GREATER);
+			gl.cullFace(gl.FRONT);
+			gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+			gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+			gl.activeTexture(gl.TEXTURE3);
+			notEqual(snapshot(gl), fresh);
+
+			const lost = next(canvas, 'webglcontextlost');
+			canvas.addEventListener('webglcontextlost', (event: any) => event.preventDefault());
+			ext.loseContext();
+			await lost;
+			const restored = next(canvas, 'webglcontextrestored');
+			ext.restoreContext();
+			equal(gl.isContextLost(), true, 'restored in a later task');
+			await restored;
+			equal(gl.isContextLost(), false);
+			equal(gl.getError(), gl.NO_ERROR);
+			equal(snapshot(gl), fresh);
+			ok(gl.drawingBufferWidth > 0);
+
+			gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+			equal(gl.getError(), gl.INVALID_OPERATION, 'a buffer from before the loss');
+			gl.useProgram(program);
+			equal(gl.getError(), gl.INVALID_OPERATION, 'a program from before the loss');
+
+			ok(gl.getProgramParameter(buildProgram(gl), gl.LINK_STATUS));
+			gl.clearColor(0, 1, 0, 1);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+			arrayEqual(pixel(gl), [0, 255, 0, 255]);
+		});
+
+		test('restoreContext on a live context is INVALID_OPERATION', () => {
+			const { gl } = makeGL(version);
+			gl.getExtension('WEBGL_lose_context').restoreContext();
+			equal(gl.getError(), gl.INVALID_OPERATION);
+			equal(gl.isContextLost(), false);
+		});
+	});
+}
+
 export function registerWebGLSpec() {
 	registerCommon(1);
 	registerCommon(2);
@@ -1646,6 +1771,8 @@ export function registerWebGLSpec() {
 	registerCommands(2);
 	registerExtensions(1);
 	registerExtensions(2);
+	registerLoseContext(1);
+	registerLoseContext(2);
 
 	suite('webgl1.only', () => {
 		const RGBA8 = 0x8058;

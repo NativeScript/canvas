@@ -91,6 +91,10 @@ void EXT_disjoint_timer_queryImpl::CreateQueryExt(
 
     auto ret = canvas_native_webgl_ext_disjoint_timer_query_create_query_ext(
             ptr->GetQuery());
+    if (ret == 0) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
 
     auto object = new WebGLQuery(
             ret);

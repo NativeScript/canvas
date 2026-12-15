@@ -378,6 +378,7 @@ impl WebGLState {
         flush: bool,
         f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState) + Send + 'static,
     ) {
+        crate::webgl::run_recorded();
         if !self.threaded {
             let _display = canvas_core::gpu::gl::lock_display();
             return f(self.inner_mut());
@@ -397,6 +398,7 @@ impl WebGLState {
     /// Runs `f` against an unthreaded context now, so it may borrow from the caller.
     pub(crate) fn run_now(&self, f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState)) {
         debug_assert!(!self.threaded);
+        crate::webgl::run_recorded();
         let _display = canvas_core::gpu::gl::lock_display();
         f(self.inner_mut())
     }
@@ -434,6 +436,7 @@ impl WebGLState {
             + Send
             + 'static,
     ) {
+        crate::webgl::run_recorded();
         if !self.threaded {
             let _display = canvas_core::gpu::gl::lock_display();
             return f(asset, self.inner_mut());
@@ -445,6 +448,7 @@ impl WebGLState {
     /// Runs `f` against the context and returns its result; a threaded context runs it after every
     /// queued call while the caller waits.
     pub fn sync<R>(&self, f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState) -> R) -> R {
+        crate::webgl::run_recorded();
         if !self.threaded {
             let _display = canvas_core::gpu::gl::lock_display();
             return f(self.inner_mut());
@@ -456,6 +460,7 @@ impl WebGLState {
     /// `MAX_QUEUED_FRAMES` queued: something drawing outside requestAnimationFrame, which the JS
     /// side holds back, would otherwise queue frames without limit.
     pub fn present(&self) -> bool {
+        crate::webgl::run_recorded();
         if !self.threaded {
             let _display = canvas_core::gpu::gl::lock_display();
             #[cfg(target_os = "windows")]
@@ -562,6 +567,7 @@ pub extern "C" fn canvas_native_webgl_state_destroy(state: *mut WebGLState) {
     if unsafe { &*state }.refs.fetch_sub(1, Ordering::AcqRel) != 1 {
         return;
     }
+    crate::webgl::canvas_native_webgl_detach_commands(state);
     if threaded {
         // Queued after every job that uses it. Not waited on: a view lets go of its window first
         // (the no-surface update, which does wait), so nothing depends on this having run.
@@ -914,10 +920,12 @@ impl WebGLState {
     /// The context itself, for a caller already on the thread that owns it (any thread for an
     /// unthreaded one). Everything else goes through `post` or `sync`.
     pub fn get_inner(&self) -> &canvas_webgl::prelude::WebGLState {
+        crate::webgl::run_recorded();
         self.inner_mut()
     }
 
     pub fn get_inner_mut(&mut self) -> &mut canvas_webgl::prelude::WebGLState {
+        crate::webgl::run_recorded();
         self.inner_mut()
     }
 }

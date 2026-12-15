@@ -11,6 +11,9 @@ use canvas_webgl::webgl::*;
 use canvas_webgl::webgl2::*;
 
 use super::WebGLState;
+use std::cell::{Cell, RefCell};
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 const UNIFORM1F: u32 = 1;
 const UNIFORM2F: u32 = 2;
@@ -430,6 +433,10 @@ pub unsafe extern "C" fn canvas_native_webgl_run_commands(
     words: *const u32,
     len: usize,
 ) -> bool {
+    unsafe { run_words(state, words, len) }
+}
+
+unsafe fn run_words(state: *const WebGLState, words: *const u32, len: usize) -> bool {
     if state.is_null() || words.is_null() || len == 0 {
         return false;
     }
@@ -446,6 +453,117 @@ pub unsafe extern "C" fn canvas_native_webgl_run_commands(
         state.run_now(|state| run(state, &words[..valid]));
     }
     drew
+}
+
+/// A buffer JS records calls into; word 0 is the recorded length.
+struct Recorder {
+    state: *const WebGLState,
+    words: *mut u32,
+    capacity: usize,
+    drew: unsafe extern "C" fn(*mut c_void),
+    data: *mut c_void,
+}
+
+/// Zero keeps [`run_recorded`] to one load.
+static RECORDERS: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    static ATTACHED: RefCell<Vec<Recorder>> = const { RefCell::new(Vec::new()) };
+    static RUNNING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs this thread's recorded calls first, so they keep their order with every other call.
+#[inline]
+pub(crate) fn run_recorded() {
+    if RECORDERS.load(Ordering::Relaxed) != 0 {
+        run_recorded_now();
+    }
+}
+
+#[inline(never)]
+fn run_recorded_now() {
+    struct Running;
+    impl Drop for Running {
+        fn drop(&mut self) {
+            RUNNING.set(false);
+        }
+    }
+    // Running a batch calls into its context, which lands here again.
+    if RUNNING.replace(true) {
+        return;
+    }
+    let _running = Running;
+    let mut i = 0;
+    loop {
+        let Some((state, words, capacity, drew, data)) = ATTACHED.with(|attached| {
+            attached
+                .borrow()
+                .get(i)
+                .map(|r| (r.state, r.words, r.capacity, r.drew, r.data))
+        }) else {
+            break;
+        };
+        i += 1;
+        let len = unsafe { *words } as usize;
+        if len == 0 {
+            continue;
+        }
+        unsafe { *words = 0 };
+        let len = len.min(capacity - 1);
+        if unsafe { run_words(state, words.add(1), len) } {
+            unsafe { drew(data) };
+        }
+    }
+}
+
+/// Registers `state`'s recording buffer on this thread.
+///
+/// # Safety
+/// `words` stays valid until [`canvas_native_webgl_detach_commands`].
+#[no_mangle]
+pub unsafe extern "C" fn canvas_native_webgl_attach_commands(
+    state: *mut WebGLState,
+    words: *mut u32,
+    capacity: usize,
+    drew: unsafe extern "C" fn(*mut c_void),
+    data: *mut c_void,
+) {
+    if state.is_null() || words.is_null() || capacity < 2 {
+        return;
+    }
+    canvas_native_webgl_detach_commands(state);
+    unsafe { *words = 0 };
+    ATTACHED.with(|attached| {
+        attached.borrow_mut().push(Recorder {
+            state,
+            words,
+            capacity,
+            drew,
+            data,
+        })
+    });
+    RECORDERS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Drops anything still recorded.
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_detach_commands(state: *mut WebGLState) {
+    let removed = ATTACHED
+        .try_with(|attached| {
+            let mut attached = attached.borrow_mut();
+            let before = attached.len();
+            attached.retain(|r| r.state != state as *const WebGLState);
+            before - attached.len()
+        })
+        .unwrap_or(0);
+    if removed != 0 {
+        RECORDERS.fetch_sub(removed, Ordering::Relaxed);
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_run_recorded() {
+    run_recorded();
 }
 
 #[cfg(test)]

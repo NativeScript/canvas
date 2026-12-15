@@ -501,6 +501,9 @@ pub fn canvas_native_webgl2_draw_elements_instanced(
     instance_count: i32,
     state: &mut WebGLState,
 ) {
+    if !crate::webgl::valid_element_offset(type_, offset, state) {
+        return;
+    }
     state.make_current();
     unsafe {
         gl_bindings::DrawElementsInstanced(
@@ -522,6 +525,9 @@ pub fn canvas_native_webgl2_draw_range_elements(
     offset: isize,
     state: &mut WebGLState,
 ) {
+    if !crate::webgl::valid_element_offset(type_, offset, state) {
+        return;
+    }
     state.make_current();
     unsafe {
         gl_bindings::DrawRangeElements(mode, start, end, count, type_, offset as *const c_void);

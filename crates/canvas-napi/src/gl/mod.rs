@@ -52,10 +52,12 @@ pub struct web_g_l_rendering_context {
   pub(crate) frame: Rc<FrameSlot>,
   pub(crate) continuous_render: Cell<bool>,
   pub(crate) checked: crate::fast::Checked,
+  pub(crate) recorder: crate::recorder::Recorder,
 }
 
 impl ObjectFinalize for web_g_l_rendering_context {
-  fn finalize(self, _: Env) -> Result<()> {
+  fn finalize(self, env: Env) -> Result<()> {
+    self.recorder.release(env.raw(), self.state);
     canvas_c::canvas_native_webgl_state_destroy(self.state);
     Ok(())
   }
@@ -132,6 +134,7 @@ impl web_g_l_rendering_context {
       frame: FrameSlot::new(state as *mut std::ffi::c_void, present_webgl),
       continuous_render: Cell::new(false),
       checked: Default::default(),
+      recorder: Default::default(),
     }
   }
 }

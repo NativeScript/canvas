@@ -427,28 +427,30 @@ unsafe extern "C" fn forget_style_accessors(_: *mut c_void) {
   LAST_COLOR.with(|last| *last.borrow_mut() = [None, None]);
 }
 
-/// The WebGL or WebGL 2 context behind `this`: its state, invalidation flags and frame slot.
-struct Gl {
-  state: *mut canvas_c::WebGLState,
+/// The WebGL or WebGL 2 context behind `this`.
+#[derive(Clone, Copy)]
+pub(crate) struct Gl {
+  pub(crate) state: *mut canvas_c::WebGLState,
   invalidate: *mut u32,
   frame: *const std::rc::Rc<crate::frame::FrameSlot>,
+  pub(crate) recorder: *const crate::recorder::Recorder,
 }
 
 impl Gl {
   /// What the napi-rs `update_invalidate_state` does: pending, presented at frame end.
-  unsafe fn drew(&self) {
+  pub(crate) unsafe fn drew(&self) {
     unsafe { *self.invalidate |= canvas_c::InvalidateState::Pending as u32 };
     crate::frame::mark_dirty(unsafe { &*self.frame });
   }
 
   fn of1(context: *mut web_g_l_rendering_context) -> Self {
     let context = unsafe { &mut *context };
-    Self { state: context.state, invalidate: &mut context.invalidate_state, frame: &context.frame }
+    Self { state: context.state, invalidate: &mut context.invalidate_state, frame: &context.frame, recorder: &context.recorder }
   }
 
   fn of2(context: *mut web_g_l_2_rendering_context) -> Self {
     let context = unsafe { &mut *context };
-    Self { state: context.state, invalidate: &mut context.invalidate_state, frame: &context.frame }
+    Self { state: context.state, invalidate: &mut context.invalidate_state, frame: &context.frame, recorder: &context.recorder }
   }
 }
 
@@ -744,8 +746,13 @@ const WEBGL: &[Member] = &[
 
 const WEBGL2_ONLY: &[Member] = &[Member::Method(c"bindVertexArray", bind_vertex_array)];
 
-/// Not a replacement for a napi-rs member, so installed whether or not the others are.
-const BATCH: &[Member] = &[Member::Method(c"__runCommands", run_commands)];
+webgl!(attach_commands, 0, |env, gl, a| {
+  let _ = a;
+  crate::recorder::attach(env, gl)
+});
+
+/// Not replacements for napi-rs members, so installed whether or not the others are.
+const BATCH: &[Member] = &[Member::Method(c"__runCommands", run_commands), Member::Method(c"__attachCommands", attach_commands)];
 
 unsafe fn prototype_of(env: sys::napi_env, exports: sys::napi_value, class: &CStr) -> napi::Result<sys::napi_value> {
   let (mut constructor, mut prototype) = (ptr::null_mut(), ptr::null_mut());

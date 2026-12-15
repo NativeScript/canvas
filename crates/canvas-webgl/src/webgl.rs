@@ -927,8 +927,29 @@ pub fn canvas_native_webgl_draw_elements(
     offset: isize,
     state: &mut WebGLState,
 ) {
+    if !valid_element_offset(element_type, offset, state) {
+        return;
+    }
     state.make_current();
     unsafe { gl_bindings::DrawElements(mode, count, element_type, offset as *const c_void) }
+}
+
+/// GL would read a bad offset as a client pointer.
+pub(crate) fn valid_element_offset(element_type: u32, offset: isize, state: &WebGLState) -> bool {
+    let size = match element_type {
+        gl_bindings::UNSIGNED_SHORT => 2,
+        gl_bindings::UNSIGNED_INT => 4,
+        _ => 1,
+    };
+    let error = if offset < 0 {
+        gl_bindings::INVALID_VALUE
+    } else if offset % size != 0 {
+        gl_bindings::INVALID_OPERATION
+    } else {
+        return true;
+    };
+    state.set_webgl_error(error);
+    false
 }
 
 pub fn canvas_native_webgl_enable(cap: u32, state: &mut WebGLState) {

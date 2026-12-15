@@ -4690,9 +4690,15 @@ void canvas_native_webgl_angle_instanced_arrays_vertex_attrib_divisor_angle(uint
                                                                             uint32_t divisor,
                                                                             const struct ANGLE_instanced_arrays *arrays);
 
-void canvas_native_webgl_lose_context_lose_context(const struct WEBGL_lose_context *context);
+/**
+ * True when this call lost the context, so the caller fires `webglcontextlost`.
+ */
+bool canvas_native_webgl_lose_context_lose_context(const struct WEBGL_lose_context *context);
 
-void canvas_native_webgl_lose_context_restore_context(const struct WEBGL_lose_context *context);
+/**
+ * True when the context came back, so the caller fires `webglcontextrestored`.
+ */
+bool canvas_native_webgl_lose_context_restore_context(const struct WEBGL_lose_context *context);
 
 void canvas_native_webgl_draw_buffers_draw_buffers_webgl(const uint32_t *buffers,
                                                          uintptr_t size,

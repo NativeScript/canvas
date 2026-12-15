@@ -1,4 +1,5 @@
-// `gl.canvas` for contexts made without a view: createWebGLContext(options, width, height).
+// `gl.canvas` for contexts made without a view: createWebGLContext(options, width, height), and the
+// context events WEBGL_lose_context fires at it.
 (function (exports) {
 	'use strict';
 
@@ -78,6 +79,11 @@
 	wrap('createWebGLContext');
 	wrap('createWebGL2Context');
 
+	const LoseContext = exports.WEBGL_lose_context;
+	const loseExtensions = new WeakMap();
+	const owners = new WeakMap();
+	const restorable = new WeakSet();
+
 	for (const type of [WebGLRenderingContext, WebGL2RenderingContext]) {
 		/** Null for a host view's context: its host owns the canvas. */
 		Object.defineProperty(type.prototype, 'canvas', {
@@ -87,5 +93,100 @@
 			enumerable: true,
 			configurable: true,
 		});
+
+		const getExtension = type.prototype.getExtension;
+		if (LoseContext && typeof getExtension === 'function') {
+			/** One WEBGL_lose_context per context, so restoreContext still reaches it after a loss. */
+			type.prototype.getExtension = function getExtension_(name) {
+				const ext = getExtension.apply(this, arguments);
+				if (ext instanceof LoseContext) {
+					const known = loseExtensions.get(this);
+					if (known) {
+						return known;
+					}
+					loseExtensions.set(this, ext);
+					owners.set(ext, this);
+				}
+				return ext;
+			};
+			Object.defineProperty(type.prototype.getExtension, 'name', { value: 'getExtension' });
+		}
+	}
+
+	const EventBase = typeof Event === 'function' ? Event : null;
+
+	/** The event a lost or restored context fires at its canvas. */
+	class WebGLContextEvent extends (EventBase ?? Object) {
+		#statusMessage;
+
+		constructor(type, init = {}) {
+			super(type, init);
+			this.#statusMessage = init.statusMessage === undefined ? '' : String(init.statusMessage);
+		}
+
+		get statusMessage() {
+			return this.#statusMessage;
+		}
+	}
+
+	if (EventBase) {
+		exports.WebGLContextEvent = WebGLContextEvent;
+	}
+
+	/** The canvas that hears this extension's context events; null leaves events to the host. */
+	function eventTarget(ext) {
+		const gl = owners.get(ext);
+		const canvas = gl && canvases.get(gl);
+		return EventBase && canvas && typeof canvas.dispatchEvent === 'function' ? canvas : null;
+	}
+
+	if (LoseContext) {
+		const { loseContext, restoreContext } = LoseContext.prototype;
+		// The bare calls, for a host that fires the events itself.
+		Object.defineProperty(LoseContext.prototype, '__loseContext', { value: loseContext, configurable: true });
+		Object.defineProperty(LoseContext.prototype, '__restoreContext', { value: restoreContext, configurable: true });
+
+		LoseContext.prototype.loseContext = function loseContext_() {
+			const lost = loseContext.call(this);
+			const canvas = eventTarget(this);
+			if (!canvas) {
+				return lost;
+			}
+			if (lost) {
+				const gl = owners.get(this);
+				setTimeout(() => {
+					const event = new WebGLContextEvent('webglcontextlost', { cancelable: true });
+					canvas.dispatchEvent(event);
+					// Only a page that cancelled the loss can have its context back.
+					if (event.defaultPrevented) {
+						restorable.add(gl);
+					}
+				});
+			}
+		};
+
+		LoseContext.prototype.restoreContext = function restoreContext_() {
+			const canvas = eventTarget(this);
+			if (!canvas) {
+				return restoreContext.call(this);
+			}
+			const gl = owners.get(this);
+			if (!gl.isContextLost()) {
+				// INVALID_OPERATION.
+				restoreContext.call(this);
+				return;
+			}
+			if (!restorable.delete(gl)) {
+				return;
+			}
+			setTimeout(() => {
+				if (restoreContext.call(this)) {
+					canvas.dispatchEvent(new WebGLContextEvent('webglcontextrestored'));
+				}
+			});
+		};
+
+		Object.defineProperty(LoseContext.prototype.loseContext, 'name', { value: 'loseContext' });
+		Object.defineProperty(LoseContext.prototype.restoreContext, 'name', { value: 'restoreContext' });
 	}
 });

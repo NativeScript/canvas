@@ -172,9 +172,10 @@ export class OES_vertex_array_object {
 		this.VERTEX_ARRAY_BINDING_OES = nativeInstance.VERTEX_ARRAY_BINDING_OES;
 	}
 
-	createVertexArrayOES(): WebGLVertexArrayObject {
+	createVertexArrayOES(): WebGLVertexArrayObject | null {
 		flushWebGLCommands();
-		return new WebGLVertexArrayObject(this.nativeInstance.createVertexArrayOES());
+		const id = this.nativeInstance.createVertexArrayOES();
+		return id ? new WebGLVertexArrayObject(id) : null;
 	}
 
 	deleteVertexArrayOES(arrayObject: WebGLVertexArrayObject) {
@@ -287,21 +288,88 @@ export class WEBGL_depth_texture {
 	}
 }
 
+/** Fires a context event at `canvas`; true when a listener cancelled it. */
+function fireContextEvent(canvas: any, type: string, cancelable: boolean): boolean {
+	let defaultPrevented = false;
+	const event = {
+		type,
+		eventName: type,
+		object: canvas,
+		target: canvas,
+		currentTarget: canvas,
+		cancelable,
+		statusMessage: '',
+		get defaultPrevented() {
+			return defaultPrevented;
+		},
+		preventDefault() {
+			if (cancelable) {
+				defaultPrevented = true;
+			}
+		},
+		stopPropagation() {},
+	};
+	if (typeof canvas?.notify === 'function') {
+		canvas.notify(event);
+	} else if (typeof canvas?.dispatchEvent === 'function') {
+		canvas.dispatchEvent(event);
+	}
+	return defaultPrevented;
+}
+
 export class WEBGL_lose_context {
 	private nativeInstance: any;
+	private context: any;
+	/** Set once a webglcontextlost listener called preventDefault(). */
+	private restorable = false;
 
-	constructor(nativeInstance) {
+	constructor(nativeInstance, context?) {
 		this.nativeInstance = nativeInstance;
+		this.context = context;
+	}
+
+	// Node-API's loseContext fires its own events; use the bare call.
+	private _lose(): boolean {
+		const native = this.nativeInstance;
+		return !!(native.__loseContext ?? native.loseContext).call(native);
+	}
+
+	private _restore(): boolean {
+		const native = this.nativeInstance;
+		return !!(native.__restoreContext ?? native.restoreContext).call(native);
 	}
 
 	public loseContext() {
 		flushWebGLCommands();
-		this.nativeInstance.loseContext();
+		if (!this._lose()) {
+			return;
+		}
+		const context = this.context;
+		context?._contextLost?.();
+		this.restorable = false;
+		setTimeout(() => {
+			this.restorable = fireContextEvent(context?.canvas, 'webglcontextlost', true);
+		});
 	}
 
 	public restoreContext() {
 		flushWebGLCommands();
-		this.nativeInstance.restoreContext();
+		const context = this.context;
+		if (!context?._lost) {
+			// INVALID_OPERATION.
+			this._restore();
+			return;
+		}
+		if (!this.restorable) {
+			return;
+		}
+		this.restorable = false;
+		setTimeout(() => {
+			if (this._restore()) {
+				context._contextRestored?.();
+				fireContextEvent(context.canvas, 'webglcontextrestored', false);
+			}
+		});
 	}
 }
 
@@ -326,9 +394,10 @@ export class EXT_disjoint_timer_query {
 		this.GPU_DISJOINT_EXT = nativeInstance.GPU_DISJOINT_EXT;
 	}
 
-	public createQueryEXT(): WebGLQuery {
+	public createQueryEXT(): WebGLQuery | null {
 		flushWebGLCommands();
-		return new WebGLQuery(this.nativeInstance.createQueryExt());
+		const id = this.nativeInstance.createQueryExt();
+		return id ? new WebGLQuery(id) : null;
 	}
 
 	public deleteQueryEXT(query: WebGLQuery) {

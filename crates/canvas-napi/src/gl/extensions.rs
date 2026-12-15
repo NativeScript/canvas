@@ -335,8 +335,9 @@ impl EXT_disjoint_timer_query {
   }
 
   #[napi]
-  pub fn create_query_ext(&self) -> u32 {
-    canvas_c::canvas_native_webgl_ext_disjoint_timer_query_create_query_ext(self.0)
+  pub fn create_query_ext(&self) -> Option<u32> {
+    let id = canvas_c::canvas_native_webgl_ext_disjoint_timer_query_create_query_ext(self.0);
+    (id != 0).then_some(id)
   }
 
   #[napi]
@@ -581,8 +582,9 @@ impl OES_vertex_array_object {
   }
 
   #[napi(js_name = "createVertexArrayOES")]
-  pub fn create_vertex_array_oes(&self) -> u32 {
-    canvas_c::canvas_native_webgl_oes_vertex_array_object_create_vertex_array_oes(self.0)
+  pub fn create_vertex_array_oes(&self) -> Option<u32> {
+    let id = canvas_c::canvas_native_webgl_oes_vertex_array_object_create_vertex_array_oes(self.0);
+    (id != 0).then_some(id)
   }
 
   #[napi(js_name = "deleteVertexArrayOES")]
@@ -631,13 +633,15 @@ impl w_e_b_g_l_lose_context {
     "WEBGL_lose_context"
   }
 
+  /// True when this call lost the context.
   #[napi]
-  pub fn lose_context(&self) {
+  pub fn lose_context(&self) -> bool {
     canvas_c::canvas_native_webgl_lose_context_lose_context(self.0)
   }
 
+  /// True when the context came back.
   #[napi]
-  pub fn restore_context(&self) {
+  pub fn restore_context(&self) -> bool {
     canvas_c::canvas_native_webgl_lose_context_restore_context(self.0)
   }
 }

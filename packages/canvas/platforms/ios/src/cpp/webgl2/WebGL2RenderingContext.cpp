@@ -808,6 +808,10 @@ void WebGL2RenderingContext::CreateQuery(const v8::FunctionCallbackInfo<v8::Valu
 
     auto ret = canvas_native_webgl2_create_query(
                                                  ptr->GetState());
+    if (ret == 0) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
     auto query = WebGLQuery::NewInstance(isolate, new WebGLQuery(ret));
 
     args.GetReturnValue().Set(query);
@@ -824,6 +828,10 @@ void WebGL2RenderingContext::CreateSampler(const v8::FunctionCallbackInfo<v8::Va
 
     auto ret = canvas_native_webgl2_create_sampler(
                                                    ptr->GetState());
+    if (ret == 0) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
     auto sampler = WebGLSampler::NewInstance(isolate, new WebGLSampler(ret));
 
     args.GetReturnValue().Set(sampler);
@@ -841,6 +849,10 @@ WebGL2RenderingContext::CreateTransformFeedback(const v8::FunctionCallbackInfo<v
 
     auto ret = canvas_native_webgl2_create_transform_feedback(
                                                               ptr->GetState());
+    if (ret == 0) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
 
     auto feedback = WebGLTransformFeedback::NewInstance(isolate, new WebGLTransformFeedback(
                                                                                             ret));
@@ -859,6 +871,10 @@ void WebGL2RenderingContext::CreateVertexArray(const v8::FunctionCallbackInfo<v8
 
     auto ret = canvas_native_webgl2_create_vertex_array(
                                                         ptr->GetState());
+    if (ret == 0) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
 
     auto vertexArrayObject = WebGLVertexArrayObject::NewInstance(isolate,
                                                                  new WebGLVertexArrayObject(ret));
@@ -1133,6 +1149,10 @@ void WebGL2RenderingContext::FenceSync(const v8::FunctionCallbackInfo<v8::Value>
                                                 flags,
                                                 ptr->GetState()
                                                 );
+    if (sync == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
     auto ret = WebGLSyncImpl::NewInstance(isolate, new WebGLSyncImpl(sync));
 
     args.GetReturnValue().Set(ret);
@@ -1203,6 +1223,10 @@ WebGL2RenderingContext::GetActiveUniformBlockName(const v8::FunctionCallbackInfo
                                                                            uniformBlockIndex,
                                                                            ptr->GetState()
                                                                            );
+            if (name == nullptr) {
+                args.GetReturnValue().SetNull();
+                return;
+            }
             args.GetReturnValue().Set(ConvertToV8OneByteString(isolate, (char *) name));
             return;
         }
@@ -1216,6 +1240,10 @@ void WebGL2RenderingContext::GetActiveUniformBlockParameter(
                                                             const v8::FunctionCallbackInfo<v8::Value> &args) {
     WebGL2RenderingContext *ptr = GetPointer(args.This());
     if (ptr == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
         args.GetReturnValue().SetNull();
         return;
     }
@@ -1291,6 +1319,10 @@ void WebGL2RenderingContext::GetActiveUniformBlockParameter(
 void WebGL2RenderingContext::GetActiveUniforms(const v8::FunctionCallbackInfo<v8::Value> &args) {
     WebGL2RenderingContext *ptr = GetPointer(args.This());
     if (ptr == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
         args.GetReturnValue().SetNull();
         return;
     }
@@ -1508,6 +1540,10 @@ void WebGL2RenderingContext::GetIndexedParameter(const v8::FunctionCallbackInfo<
                                                           index,
                                                           ptr->GetState()
                                                           );
+    if (ret == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
 
     switch (target) {
         case GL_UNIFORM_BUFFER_BINDING:
@@ -1539,6 +1575,10 @@ void WebGL2RenderingContext::GetInternalformatParameter(
                                                         const v8::FunctionCallbackInfo<v8::Value> &args) {
     WebGL2RenderingContext *ptr = GetPointer(args.This());
     if (ptr == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
         args.GetReturnValue().SetNull();
         return;
     }
@@ -1648,6 +1688,10 @@ void WebGL2RenderingContext::GetParameter(const v8::FunctionCallbackInfo<v8::Val
         args.GetReturnValue().SetNull();
         return;
     }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
 
     auto isolate = args.GetIsolate();
     auto context = isolate->GetCurrentContext();
@@ -1740,6 +1784,10 @@ void WebGL2RenderingContext::GetQueryParameter(const v8::FunctionCallbackInfo<v8
         args.GetReturnValue().SetNull();
         return;
     }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
 
     auto isolate = args.GetIsolate();
     auto context = isolate->GetCurrentContext();
@@ -1783,6 +1831,10 @@ void WebGL2RenderingContext::GetQuery(const v8::FunctionCallbackInfo<v8::Value> 
         args.GetReturnValue().SetNull();
         return;
     }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
 
     auto isolate = args.GetIsolate();
     auto context = isolate->GetCurrentContext();
@@ -1807,6 +1859,10 @@ void WebGL2RenderingContext::GetQuery(const v8::FunctionCallbackInfo<v8::Value> 
 void WebGL2RenderingContext::GetSamplerParameter(const v8::FunctionCallbackInfo<v8::Value> &args) {
     WebGL2RenderingContext *ptr = GetPointer(args.This());
     if (ptr == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
         args.GetReturnValue().SetNull();
         return;
     }
@@ -1858,6 +1914,10 @@ void WebGL2RenderingContext::GetSamplerParameter(const v8::FunctionCallbackInfo<
 void WebGL2RenderingContext::GetSyncParameter(const v8::FunctionCallbackInfo<v8::Value> &args) {
     WebGL2RenderingContext *ptr = GetPointer(args.This());
     if (ptr == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
+    if (canvas_native_webgl_get_is_context_lost(ptr->GetState())) {
         args.GetReturnValue().SetNull();
         return;
     }
@@ -1915,6 +1975,10 @@ void WebGL2RenderingContext::GetTransformFeedbackVarying(
                                                                            index,
                                                                            ptr->GetState()
                                                                            );
+            if (ret == nullptr) {
+                args.GetReturnValue().SetNull();
+                return;
+            }
 
             if (canvas_native_webgl_active_info_get_is_empty(
                                                              ret)) {
@@ -1952,7 +2016,7 @@ void WebGL2RenderingContext::GetUniformBlockIndex(const v8::FunctionCallbackInfo
                                                                     program->GetProgram(),
                                                                     index.c_str(),
                                                                     ptr->GetState());
-            args.GetReturnValue().Set((int) ret);
+            args.GetReturnValue().Set((uint32_t) ret);
             return;
         }
     }
@@ -2002,6 +2066,10 @@ void WebGL2RenderingContext::GetUniformIndices(const v8::FunctionCallbackInfo<v8
                                                                 cStrings,
                                                                 store.size(),
                                                                 ptr->GetState());
+            if (ret == nullptr) {
+                args.GetReturnValue().SetNull();
+                return;
+            }
 
 
             auto retSize = canvas_native_u32_buffer_get_length(ret);

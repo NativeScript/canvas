@@ -405,27 +405,27 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn create_query(&self) -> WebGLQuery {
-    WebGLQuery(canvas_c::canvas_native_webgl2_create_query(self.state))
+  pub fn create_query(&self) -> Option<WebGLQuery> {
+    let id = canvas_c::canvas_native_webgl2_create_query(self.state);
+    (id != 0).then_some(WebGLQuery(id))
   }
 
   #[napi]
-  pub fn create_sampler(&self) -> WebGLSampler {
-    WebGLSampler(canvas_c::canvas_native_webgl2_create_sampler(self.state))
+  pub fn create_sampler(&self) -> Option<WebGLSampler> {
+    let id = canvas_c::canvas_native_webgl2_create_sampler(self.state);
+    (id != 0).then_some(WebGLSampler(id))
   }
 
   #[napi]
-  pub fn create_transform_feedback(&self) -> WebGLTransformFeedback {
-    WebGLTransformFeedback(canvas_c::canvas_native_webgl2_create_transform_feedback(
-      self.state,
-    ))
+  pub fn create_transform_feedback(&self) -> Option<WebGLTransformFeedback> {
+    let id = canvas_c::canvas_native_webgl2_create_transform_feedback(self.state);
+    (id != 0).then_some(WebGLTransformFeedback(id))
   }
 
   #[napi]
-  pub fn create_vertex_array(&self) -> WebGLVertexArrayObject {
-    WebGLVertexArrayObject::new(canvas_c::canvas_native_webgl2_create_vertex_array(
-      self.state,
-    ))
+  pub fn create_vertex_array(&self) -> Option<WebGLVertexArrayObject> {
+    let id = canvas_c::canvas_native_webgl2_create_vertex_array(self.state);
+    (id != 0).then(|| WebGLVertexArrayObject::new(id))
   }
 
   #[napi]
@@ -536,14 +536,9 @@ impl web_g_l_2_rendering_context {
   }
 
   #[napi]
-  pub fn fence_sync(
-    &self,
-    Idl(condition): Idl<u32>,
-    Idl(flags): Idl<u32>,
-  ) -> WebGLSync {
-    WebGLSync(canvas_c::canvas_native_webgl2_fence_sync(
-      condition, flags, self.state,
-    ))
+  pub fn fence_sync(&self, Idl(condition): Idl<u32>, Idl(flags): Idl<u32>) -> Option<WebGLSync> {
+    let sync = canvas_c::canvas_native_webgl2_fence_sync(condition, flags, self.state);
+    (!sync.is_null()).then_some(WebGLSync(sync))
   }
 
   #[napi]
@@ -569,14 +564,18 @@ impl web_g_l_2_rendering_context {
     &self,
     program: ClassInstance<WebGLProgram>,
     Idl(uniform_block_index): Idl<u32>,
-  ) -> String {
+  ) -> Option<String> {
     let state = unsafe { &mut *self.state };
 
-    state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_get_active_uniform_block_name(
-      program.0,
-      uniform_block_index,
-      state,
-    ))
+    state.call_sync(|state| {
+      Some(
+        canvas_webgl::webgl2::canvas_native_webgl2_get_active_uniform_block_name(
+          program.0,
+          uniform_block_index,
+          state,
+        ),
+      )
+    })
   }
 
   #[napi]
@@ -587,6 +586,9 @@ impl web_g_l_2_rendering_context {
     Idl(uniform_block_index): Idl<u32>,
     Idl(pname): Idl<u32>,
   ) -> Result<Unknown<'env>> {
+    if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+      return Null.to_js(env);
+    }
     let result = canvas_c::canvas_native_webgl2_get_active_uniform_block_parameter(
       program.0,
       uniform_block_index,
@@ -635,6 +637,9 @@ impl web_g_l_2_rendering_context {
     uniform_indices: Vec<u32>,
     Idl(pname): Idl<u32>,
   ) -> Result<Unknown<'env>> {
+    if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+      return Null.to_js(env);
+    }
     let result = canvas_c::canvas_native_webgl2_get_active_uniforms(
       program.0,
       uniform_indices.as_ptr(),
@@ -717,17 +722,23 @@ impl web_g_l_2_rendering_context {
   ) -> i32 {
     // -1 for a name that is not an output, as WebGL 2 specifies.
     let state = unsafe { &mut *self.state };
-    state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_get_frag_data_location(program.0, name.as_str(), state))
+    state.call_sync_or(-1, |state| {
+      canvas_webgl::webgl2::canvas_native_webgl2_get_frag_data_location(
+        program.0,
+        name.as_str(),
+        state,
+      )
+    })
   }
 
   #[napi]
   pub fn get_indexed_parameter<'env>(&self, env: &'env Env, Idl(target): Idl<u32>, Idl(index): Idl<u32>) -> Result<Unknown<'env>> {
     let state = unsafe { &mut *self.state };
-    let ret = state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_get_indexed_parameter(
-      target,
-      index,
-      state,
-    ));
+    let Some(ret) = state.call_sync(|state| {
+      Some(canvas_webgl::webgl2::canvas_native_webgl2_get_indexed_parameter(target, index, state))
+    }) else {
+      return Null.to_js(env);
+    };
 
     if ret.get_is_buffer() {
       WebGLBuffer::new(ret.get_buffer_value() as u32)
@@ -745,6 +756,9 @@ impl web_g_l_2_rendering_context {
     Idl(internalformat): Idl<u32>,
     Idl(pname): Idl<u32>,
   ) -> Result<Unknown<'env>> {
+    if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+      return Null.to_js(env);
+    }
     match internalformat {
       gl_bindings::RGB
       | gl_bindings::RGBA
@@ -826,6 +840,9 @@ impl web_g_l_2_rendering_context {
     query: ClassInstance<WebGLQuery>,
     Idl(pname): Idl<u32>,
   ) -> Result<Unknown<'env>> {
+    if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+      return Null.to_js(env);
+    }
     let result = canvas_c::canvas_native_webgl2_get_query_parameter(query.0, pname, self.state);
 
     match pname {
@@ -849,6 +866,9 @@ impl web_g_l_2_rendering_context {
 
   #[napi]
   pub fn get_parameter<'env>(&self, env: &'env Env, Idl(pname): Idl<u32>) -> Result<Unknown<'env>> {
+    if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+      return Null.to_js(env);
+    }
     let result = canvas_c::canvas_native_webgl2_get_parameter(pname, self.state);
     match pname {
       gl_bindings::COPY_READ_BUFFER_BINDING | gl_bindings::COPY_WRITE_BUFFER_BINDING => {
@@ -930,6 +950,9 @@ impl web_g_l_2_rendering_context {
 
   #[napi]
   pub fn get_query<'env>(&self, env: &'env Env, Idl(target): Idl<u32>, Idl(pname): Idl<u32>) -> Result<Unknown<'env>> {
+    if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+      return Null.to_js(env);
+    }
     let result = canvas_c::canvas_native_webgl2_get_query(target, pname, self.state);
     if pname == gl_bindings::CURRENT_QUERY {
       let ret = canvas_c::canvas_native_webgl_result_get_i32(result);
@@ -955,6 +978,9 @@ impl web_g_l_2_rendering_context {
     sampler: &WebGLSampler,
     Idl(pname): Idl<u32>,
   ) -> Result<Unknown<'env>> {
+    if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+      return Null.to_js(env);
+    }
     let result = canvas_c::canvas_native_webgl2_get_sampler_parameter(sampler.0, pname, self.state);
     match pname {
       gl_bindings::TEXTURE_MAX_LOD | gl_bindings::TEXTURE_MIN_LOD => {
@@ -979,6 +1005,9 @@ impl web_g_l_2_rendering_context {
 
   #[napi]
   pub fn get_sync_parameter<'env>(&self, env: &'env Env, sync: &WebGLSync, Idl(pname): Idl<u32>) -> Result<Unknown<'env>> {
+    if canvas_c::canvas_native_webgl_get_is_context_lost(self.state) {
+      return Null.to_js(env);
+    }
     let result = canvas_c::canvas_native_webgl2_get_sync_parameter(sync.0, pname, self.state);
     match pname {
       gl_bindings::OBJECT_TYPE
@@ -1018,11 +1047,13 @@ impl web_g_l_2_rendering_context {
     uniform_block_name: String,
   ) -> u32 {
     let state = unsafe { &mut *self.state };
-    state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_get_uniform_block_index(
-      program.0,
-      uniform_block_name.as_str(),
-      state,
-    ))
+    state.call_sync_or(gl_bindings::INVALID_INDEX, |state| {
+      canvas_webgl::webgl2::canvas_native_webgl2_get_uniform_block_index(
+        program.0,
+        uniform_block_name.as_str(),
+        state,
+      )
+    })
   }
 
   #[napi]
@@ -1030,25 +1061,29 @@ impl web_g_l_2_rendering_context {
     &self,
     program: &WebGLProgram,
     uniform_names: Vec<String>,
-  ) -> Result<Vec<u32>> {
+  ) -> Option<Vec<u32>> {
     let state = unsafe { &mut *self.state };
-    Ok(
-      state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_get_uniform_indices(
-        program.0,
-        uniform_names.deref(),
-        state,
-      )),
-    )
+    state.call_sync(|state| {
+      Some(
+        canvas_webgl::webgl2::canvas_native_webgl2_get_uniform_indices(
+          program.0,
+          uniform_names.deref(),
+          state,
+        ),
+      )
+    })
   }
 
   #[napi]
   pub fn invalidate_framebuffer(&self, Idl(target): Idl<u32>, attachments: Vec<u32>) {
     let state = unsafe { &mut *self.state };
-    state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_invalidate_framebuffer(
-      target,
-      attachments.as_slice(),
-      state,
-    ))
+    state.call_sync(|state| {
+      canvas_webgl::webgl2::canvas_native_webgl2_invalidate_framebuffer(
+        target,
+        attachments.as_slice(),
+        state,
+      )
+    })
   }
 
   #[napi]
@@ -1062,15 +1097,17 @@ impl web_g_l_2_rendering_context {
     Idl(height): Idl<i32>,
   ) {
     let state = unsafe { &mut *self.state };
-    state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_invalidate_sub_framebuffer(
-      target,
-      attachments.as_slice(),
-      x,
-      y,
-      width,
-      height,
-      state,
-    ))
+    state.call_sync(|state| {
+      canvas_webgl::webgl2::canvas_native_webgl2_invalidate_sub_framebuffer(
+        target,
+        attachments.as_slice(),
+        x,
+        y,
+        width,
+        height,
+        state,
+      )
+    })
   }
 
   #[napi]
@@ -1425,12 +1462,14 @@ impl web_g_l_2_rendering_context {
     Idl(buffer_mode): Idl<u32>,
   ) {
     let state = unsafe { &mut *self.state };
-    state.sync(|state| canvas_webgl::webgl2::canvas_native_webgl2_transform_feedback_varyings(
-      program.0,
-      varyings.deref(),
-      buffer_mode,
-      state,
-    ))
+    state.call_sync(|state| {
+      canvas_webgl::webgl2::canvas_native_webgl2_transform_feedback_varyings(
+        program.0,
+        varyings.deref(),
+        buffer_mode,
+        state,
+      )
+    })
   }
 
   #[napi(js_name = "uniform1ui")]

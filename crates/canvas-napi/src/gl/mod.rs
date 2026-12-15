@@ -243,6 +243,9 @@ pub(crate) fn get_parameter_inner<'env>(
   env: &'env Env,
   pname: u32,
 ) -> Result<Unknown<'env>> {
+  if canvas_c::canvas_native_webgl_get_is_context_lost(state) {
+    return Null.to_js(env);
+  }
   let mut consumed = false;
   let result = canvas_c::canvas_native_webgl_get_parameter(pname, state);
 

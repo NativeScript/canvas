@@ -150,6 +150,54 @@ pub(crate) struct WebGLStateInner {
     /// Original source of rewritten shaders, for getShaderSource.
     shader_sources: HashMap<u32, String>,
     draw_ids: HashMap<u32, i32>,
+    /// Ids up to this one were made before the context was restored.
+    stale_ids: u32,
+}
+
+impl WebGLStateInner {
+    /// A new context's state.
+    fn new(version: WebGLVersion) -> Self {
+        Self {
+            version,
+            clear_stencil: 0,
+            clear_color: [0., 0., 0., 0.],
+            scissor_enabled: false,
+            clear_depth: 1.,
+            color_mask: [true, true, true, true],
+            stencil_mask: 0xFFFFFFFF,
+            stencil_mask_back: 0xFFFFFFFF,
+            stencil_func_ref: 0,
+            stencil_func_ref_back: 0,
+            stencil_func_mask: 0xFFFFFFFF,
+            stencil_func_mask_back: 0xFFFFFFFF,
+            depth_mask: true,
+            flip_y: false,
+            unpack_premultiply_alpha: false,
+            webgl_error: 0,
+            unpack_colorspace_conversion_webgl: WEBGL_BROWSER_DEFAULT_WEBGL as i32,
+            max_combined_texture_image_units: 0,
+            max_uniform_buffer_bindings: 0,
+            max_vertex_uniform_blocks: 0,
+            max_fragment_uniform_blocks: 0,
+            gpu_safe: false,
+            program_active_uniform_blocks: HashMap::new(),
+            multi_draw: false,
+            clip_cull: false,
+            shader_sources: HashMap::new(),
+            draw_ids: HashMap::new(),
+            names: Default::default(),
+            stale_ids: 0,
+        }
+    }
+}
+
+/// Clears the errors GL has recorded.
+fn drain_gl_errors() {
+    for _ in 0..32 {
+        if unsafe { gl_bindings::GetError() } == gl_bindings::NO_ERROR {
+            break;
+        }
+    }
 }
 
 #[cfg(target_os = "android")]
@@ -497,36 +545,7 @@ impl WebGLState {
                 version == WebGLVersion::V1,
                 ColorSpace::Srgb,
             ))),
-            state: Rc::new(RefCell::new(WebGLStateInner {
-                version,
-                clear_stencil: 0,
-                clear_color: [0., 0., 0., 0.],
-                scissor_enabled: false,
-                clear_depth: 1.,
-                color_mask: [true, true, true, true],
-                stencil_mask: 0xFFFFFFFF,
-                stencil_mask_back: 0xFFFFFFFF,
-                stencil_func_ref: 0,
-                stencil_func_ref_back: 0,
-                stencil_func_mask: 0xFFFFFFFF,
-                stencil_func_mask_back: 0xFFFFFFFF,
-                depth_mask: true,
-                flip_y: false,
-                unpack_premultiply_alpha: false,
-                webgl_error: 0,
-                unpack_colorspace_conversion_webgl: WEBGL_BROWSER_DEFAULT_WEBGL as i32,
-                max_combined_texture_image_units: 0,
-                max_uniform_buffer_bindings: 0,
-                max_vertex_uniform_blocks: 0,
-                max_fragment_uniform_blocks: 0,
-                gpu_safe: false,
-                program_active_uniform_blocks: HashMap::new(),
-                multi_draw: false,
-                clip_cull: false,
-                shader_sources: HashMap::new(),
-                draw_ids: HashMap::new(),
-                names: Default::default(),
-            })),
+            state: Rc::new(RefCell::new(WebGLStateInner::new(version))),
         };
 
         // Probe and cache device limits / runtime safety
@@ -569,36 +588,7 @@ impl WebGLState {
                 gl_legacy,
                 ColorSpace::Srgb,
             ))),
-            state: Rc::new(RefCell::new(WebGLStateInner {
-                version,
-                clear_stencil: 0,
-                clear_color: [0., 0., 0., 0.],
-                scissor_enabled: false,
-                clear_depth: 1.,
-                color_mask: [true, true, true, true],
-                stencil_mask: 0xFFFFFFFF,
-                stencil_mask_back: 0xFFFFFFFF,
-                stencil_func_ref: 0,
-                stencil_func_ref_back: 0,
-                stencil_func_mask: 0xFFFFFFFF,
-                stencil_func_mask_back: 0xFFFFFFFF,
-                depth_mask: true,
-                flip_y: false,
-                unpack_premultiply_alpha: false,
-                webgl_error: 0,
-                unpack_colorspace_conversion_webgl: WEBGL_BROWSER_DEFAULT_WEBGL as i32,
-                max_combined_texture_image_units: 0,
-                max_uniform_buffer_bindings: 0,
-                max_vertex_uniform_blocks: 0,
-                max_fragment_uniform_blocks: 0,
-                gpu_safe: false,
-                program_active_uniform_blocks: HashMap::new(),
-                multi_draw: false,
-                clip_cull: false,
-                shader_sources: HashMap::new(),
-                draw_ids: HashMap::new(),
-                names: Default::default(),
-            })),
+            state: Rc::new(RefCell::new(WebGLStateInner::new(version))),
         };
 
         instance.probe_and_cache_limits();
@@ -704,12 +694,15 @@ impl WebGLState {
     }
 
     /// The GL name of object `id` (0 for none), or `None` when `id` has no live object (it was
-    /// deleted, or never made), with the error GL raises for a name that is no object.
+    /// deleted, never made, or made before a restore), with the error WebGL raises for it.
     pub fn object(&self, kind: ObjectKind, id: u32) -> Option<u32> {
-        let name = self.get_state().names.name(kind, id);
+        let state = self.get_state();
+        let name = state.names.name(kind, id);
         if name.is_none() {
+            let foreign = id <= state.stale_ids;
+            drop(state);
             self.set_webgl_error(match kind {
-                ObjectKind::Program | ObjectKind::Shader => gl_bindings::INVALID_VALUE,
+                ObjectKind::Program | ObjectKind::Shader if !foreign => gl_bindings::INVALID_VALUE,
                 _ => gl_bindings::INVALID_OPERATION,
             });
         }
@@ -729,6 +722,204 @@ impl WebGLState {
     /// Forgets object `id`, returning its GL name.
     pub fn remove_object(&self, kind: ObjectKind, id: u32) -> Option<u32> {
         self.get_state_mut().names.remove(kind, id)
+    }
+
+    /// Frees every object and clears the drawing buffer.
+    pub fn lose_context(&mut self) {
+        let webgl2 = matches!(self.get_webgl_version(), WebGLVersion::V2);
+        self.make_current();
+        unsafe {
+            // GL keeps an active query or transform feedback, and the current program, alive.
+            if webgl2 {
+                let mut active = 0;
+                gl_bindings::GetIntegerv(gl_bindings::TRANSFORM_FEEDBACK_ACTIVE, &mut active);
+                if active != 0 {
+                    gl_bindings::EndTransformFeedback();
+                }
+                for target in [
+                    gl_bindings::ANY_SAMPLES_PASSED,
+                    gl_bindings::ANY_SAMPLES_PASSED_CONSERVATIVE,
+                    gl_bindings::TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN,
+                ] {
+                    let mut query = 0;
+                    gl_bindings::GetQueryiv(target, gl_bindings::CURRENT_QUERY, &mut query);
+                    if query != 0 {
+                        gl_bindings::EndQuery(target);
+                    }
+                }
+            }
+            if gl_bindings::GetQueryivEXT::is_loaded() {
+                let mut query = 0;
+                gl_bindings::GetQueryivEXT(
+                    timer::TIME_ELAPSED_EXT,
+                    gl_bindings::CURRENT_QUERY_EXT,
+                    &mut query,
+                );
+                if query != 0 {
+                    gl_bindings::EndQueryEXT(timer::TIME_ELAPSED_EXT);
+                }
+            }
+            gl_bindings::UseProgram(0);
+        }
+        let objects = self.get_state().names.live();
+        for (kind, id) in objects {
+            match kind {
+                ObjectKind::Buffer => crate::webgl::canvas_native_webgl_delete_buffer(id, self),
+                ObjectKind::Framebuffer => {
+                    crate::webgl::canvas_native_webgl_delete_framebuffer(id, self)
+                }
+                ObjectKind::Renderbuffer => {
+                    crate::webgl::canvas_native_webgl_delete_renderbuffer(id, self)
+                }
+                ObjectKind::Texture => crate::webgl::canvas_native_webgl_delete_texture(id, self),
+                ObjectKind::Program => crate::webgl::canvas_native_webgl_delete_program(id, self),
+                ObjectKind::Shader => crate::webgl::canvas_native_webgl_delete_shader(id, self),
+                ObjectKind::Query if webgl2 => {
+                    crate::webgl2::canvas_native_webgl2_delete_query_with_query(id, self)
+                }
+                ObjectKind::Query => EXT_disjoint_timer_query::delete_query_ext(id, self),
+                ObjectKind::Sampler => {
+                    crate::webgl2::canvas_native_webgl2_delete_sampler_with_sampler(id, self)
+                }
+                ObjectKind::TransformFeedback => {
+                    crate::webgl2::canvas_native_webgl2_delete_transform_feedback(id, self)
+                }
+                ObjectKind::VertexArray if webgl2 => {
+                    crate::webgl2::canvas_native_webgl2_delete_vertex_array_with_vertex_array(
+                        id, self,
+                    )
+                }
+                ObjectKind::VertexArray => {
+                    OES_vertex_array_object::delete_vertex_array_oes(id, self)
+                }
+            }
+        }
+        crate::webgl::clear_drawing_buffer(self);
+        drain_gl_errors();
+    }
+
+    /// Back to a new context's state. Ids up to `stale_ids` belong to the old context.
+    pub fn restore_context(&mut self, stale_ids: u32) {
+        let version = self.get_webgl_version();
+        let webgl2 = matches!(version, WebGLVersion::V2);
+        self.make_current();
+        {
+            let mut state = self.get_state_mut();
+            let mut fresh = WebGLStateInner::new(version);
+            fresh.max_combined_texture_image_units = state.max_combined_texture_image_units;
+            fresh.max_uniform_buffer_bindings = state.max_uniform_buffer_bindings;
+            fresh.max_vertex_uniform_blocks = state.max_vertex_uniform_blocks;
+            fresh.max_fragment_uniform_blocks = state.max_fragment_uniform_blocks;
+            fresh.gpu_safe = state.gpu_safe;
+            fresh.stale_ids = stale_ids;
+            *state = fresh;
+        }
+        let (width, height) = self.get_dimensions();
+        unsafe {
+            for cap in [
+                gl_bindings::BLEND,
+                gl_bindings::CULL_FACE,
+                gl_bindings::DEPTH_TEST,
+                gl_bindings::POLYGON_OFFSET_FILL,
+                gl_bindings::SAMPLE_ALPHA_TO_COVERAGE,
+                gl_bindings::SAMPLE_COVERAGE,
+                gl_bindings::SCISSOR_TEST,
+                gl_bindings::STENCIL_TEST,
+            ] {
+                gl_bindings::Disable(cap);
+            }
+            gl_bindings::Enable(gl_bindings::DITHER);
+            gl_bindings::BlendColor(0., 0., 0., 0.);
+            gl_bindings::BlendEquation(gl_bindings::FUNC_ADD);
+            gl_bindings::BlendFunc(gl_bindings::ONE, gl_bindings::ZERO);
+            gl_bindings::ClearColor(0., 0., 0., 0.);
+            gl_bindings::ClearDepthf(1.);
+            gl_bindings::ClearStencil(0);
+            gl_bindings::ColorMask(1, 1, 1, 1);
+            gl_bindings::DepthMask(1);
+            gl_bindings::StencilMask(0xFFFFFFFF);
+            gl_bindings::CullFace(gl_bindings::BACK);
+            gl_bindings::FrontFace(gl_bindings::CCW);
+            gl_bindings::DepthFunc(gl_bindings::LESS);
+            gl_bindings::DepthRangef(0., 1.);
+            gl_bindings::StencilFunc(gl_bindings::ALWAYS, 0, 0xFFFFFFFF);
+            gl_bindings::StencilOp(gl_bindings::KEEP, gl_bindings::KEEP, gl_bindings::KEEP);
+            gl_bindings::LineWidth(1.);
+            gl_bindings::PolygonOffset(0., 0.);
+            gl_bindings::SampleCoverage(1., 0);
+            gl_bindings::Hint(gl_bindings::GENERATE_MIPMAP_HINT, gl_bindings::DONT_CARE);
+            // OES_standard_derivatives' hint in WebGL 1; an error without it, drained below.
+            gl_bindings::Hint(
+                gl_bindings::FRAGMENT_SHADER_DERIVATIVE_HINT,
+                gl_bindings::DONT_CARE,
+            );
+            gl_bindings::PixelStorei(gl_bindings::PACK_ALIGNMENT, 4);
+            gl_bindings::PixelStorei(gl_bindings::UNPACK_ALIGNMENT, 4);
+            gl_bindings::ActiveTexture(gl_bindings::TEXTURE0);
+            gl_bindings::Viewport(0, 0, width, height);
+            gl_bindings::Scissor(0, 0, width, height);
+            if webgl2 {
+                gl_bindings::Disable(gl_bindings::RASTERIZER_DISCARD);
+                for pname in [
+                    gl_bindings::PACK_ROW_LENGTH,
+                    gl_bindings::PACK_SKIP_ROWS,
+                    gl_bindings::PACK_SKIP_PIXELS,
+                    gl_bindings::UNPACK_ROW_LENGTH,
+                    gl_bindings::UNPACK_IMAGE_HEIGHT,
+                    gl_bindings::UNPACK_SKIP_ROWS,
+                    gl_bindings::UNPACK_SKIP_PIXELS,
+                    gl_bindings::UNPACK_SKIP_IMAGES,
+                ] {
+                    gl_bindings::PixelStorei(pname, 0);
+                }
+            }
+            // The default vertex array's attributes; the others were deleted.
+            let mut attribs = 0;
+            gl_bindings::GetIntegerv(gl_bindings::MAX_VERTEX_ATTRIBS, &mut attribs);
+            for index in 0..attribs.max(0) as u32 {
+                gl_bindings::DisableVertexAttribArray(index);
+                gl_bindings::VertexAttribPointer(
+                    index,
+                    4,
+                    gl_bindings::FLOAT,
+                    0,
+                    0,
+                    std::ptr::null(),
+                );
+                gl_bindings::VertexAttrib4f(index, 0., 0., 0., 1.);
+                if webgl2 {
+                    gl_bindings::VertexAttribDivisor(index, 0);
+                } else {
+                    // Set only through ANGLE_instanced_arrays, whose GL entry point is loaded then.
+                    let mut divisor = 0;
+                    gl_bindings::GetVertexAttribiv(
+                        index,
+                        gl_bindings::VERTEX_ATTRIB_ARRAY_DIVISOR,
+                        &mut divisor,
+                    );
+                    if divisor != 0 {
+                        ext_gl::VertexAttribDivisor(index, 0);
+                    }
+                }
+            }
+        }
+        // A view's default framebuffer may be a framebuffer object (iOS).
+        crate::webgl::canvas_native_webgl_bind_frame_buffer(gl_bindings::FRAMEBUFFER, 0, self);
+        if webgl2 {
+            unsafe {
+                let mut framebuffer = 0;
+                gl_bindings::GetIntegerv(gl_bindings::FRAMEBUFFER_BINDING, &mut framebuffer);
+                let buffer = if framebuffer == 0 {
+                    gl_bindings::BACK
+                } else {
+                    gl_bindings::COLOR_ATTACHMENT0
+                };
+                gl_bindings::DrawBuffers(1, &buffer);
+                gl_bindings::ReadBuffer(buffer);
+            }
+        }
+        crate::webgl::clear_drawing_buffer(self);
+        drain_gl_errors();
     }
 
     /// Records `error` for getError unless one is already pending, as GL keeps the first.
@@ -2140,23 +2331,13 @@ impl WebGLExtension for WEBGL_compressed_texture_pvrtc {
     }
 }
 
+/// Losing and restoring go through the context: `WebGLState::lose_context`.
 #[derive(Clone)]
-pub struct WEBGL_lose_context {
-    context: canvas_core::gpu::gl::GLContextRaw,
-}
+pub struct WEBGL_lose_context;
 
 impl WEBGL_lose_context {
-    pub fn new(state: &WebGLState) -> Self {
-        Self {
-            context: state.context.as_raw(),
-        }
-    }
-    pub fn lose_context(&self) {
-        self.context.remove_if_current();
-    }
-
-    pub fn restore_context(&self) {
-        self.context.make_current();
+    pub fn new(_state: &WebGLState) -> Self {
+        Self
     }
 }
 

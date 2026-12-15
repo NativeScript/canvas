@@ -184,20 +184,24 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		this.native.copyTexSubImage3D(target, level, xoffset, yoffset, zoffset, x, y, width, height);
 	}
 
-	createQuery(): WebGLQuery {
-		return new WebGLQuery(this.native.createQuery());
+	createQuery(): WebGLQuery | null {
+		const id = this.native.createQuery();
+		return id ? new WebGLQuery(id) : null;
 	}
 
-	createSampler(): WebGLSampler {
-		return new WebGLSampler(this.native.createSampler());
+	createSampler(): WebGLSampler | null {
+		const id = this.native.createSampler();
+		return id ? new WebGLSampler(id) : null;
 	}
 
-	createTransformFeedback(): WebGLTransformFeedback {
-		return new WebGLTransformFeedback(this.native.createTransformFeedback());
+	createTransformFeedback(): WebGLTransformFeedback | null {
+		const id = this.native.createTransformFeedback();
+		return id ? new WebGLTransformFeedback(id) : null;
 	}
 
-	createVertexArray(): WebGLVertexArrayObject {
-		return new WebGLVertexArrayObject(this.native.createVertexArray());
+	createVertexArray(): WebGLVertexArrayObject | null {
+		const id = this.native.createVertexArray();
+		return id ? new WebGLVertexArrayObject(id) : null;
 	}
 
 	deleteQuery(query: WebGLQuery): void {
@@ -287,8 +291,9 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		this.native.endTransformFeedback();
 	}
 
-	fenceSync(condition: number, flags: number): WebGLSync {
-		return new WebGLSync(this.native.fenceSync(condition, flags));
+	fenceSync(condition: number, flags: number): WebGLSync | null {
+		const sync = this.native.fenceSync(condition, flags);
+		return sync ? new WebGLSync(sync) : null;
 	}
 
 	framebufferTextureLayer(target: number, attachment: number, texture: WebGLTexture | null, level: number, layer: number): void {
@@ -350,6 +355,9 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 
 	//@ts-ignore
 	getParameter(pname: number): number[] | number | WebGLBuffer | WebGLProgram | WebGLFramebuffer | WebGLRenderbuffer | WebGLTexture | Uint32Array | Int32Array | Float32Array | string | null {
+		if (this._lost) {
+			return null;
+		}
 		const tracked = this._trackedBinding(pname);
 		if (tracked !== undefined) {
 			return tracked;

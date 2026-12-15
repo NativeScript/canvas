@@ -326,6 +326,10 @@ pub struct WebGLState {
     detaching: AtomicBool,
     /// A present found the context lost (threaded only: an unthreaded one is asked directly).
     lost: AtomicBool,
+    /// Set by WEBGL_lose_context; shared with extensions that call GL themselves.
+    api_lost: std::sync::Arc<AtomicBool>,
+    /// getError has yet to report CONTEXT_LOST_WEBGL.
+    lost_error: AtomicBool,
     behind: crate::webgl::thread::Behind,
     owner_thread: std::thread::ThreadId,
     /// What the calling thread last set with pixelStorei (`UNPACK_*` bits below) and whether it
@@ -388,14 +392,87 @@ impl WebGLState {
         self.threaded
     }
 
-    /// Queues `create` with a new object id and returns the id.
+    /// Queues `create` with a new id; 0 while lost. Ids keep counting across a loss.
     pub fn create_object(
         &self,
         create: impl FnOnce(u32, &mut canvas_webgl::prelude::WebGLState) + Send + 'static,
     ) -> u32 {
+        if self.is_api_lost() {
+            return 0;
+        }
         let id = self.objects.fetch_add(1, Ordering::Relaxed) + 1;
         self.post(move |state| create(id, state));
         id
+    }
+
+    /// Lost through WEBGL_lose_context.
+    pub fn is_api_lost(&self) -> bool {
+        self.api_lost.load(Ordering::Acquire)
+    }
+
+    /// A WebGL call: `post`, dropped while the context is lost.
+    pub fn call(&self, f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState) + Send + 'static) {
+        if !self.is_api_lost() {
+            self.post_impl(false, f);
+        }
+    }
+
+    fn call_and_flush(
+        &self,
+        f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState) + Send + 'static,
+    ) {
+        if !self.is_api_lost() {
+            self.post_impl(true, f);
+        }
+    }
+
+    /// A WebGL call with a result: `sync`, or what WebGL returns while the context is lost.
+    pub fn call_sync<R: WhenLost>(
+        &self,
+        f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState) -> R,
+    ) -> R {
+        if self.is_api_lost() {
+            return R::when_lost();
+        }
+        self.sync(f)
+    }
+
+    /// `call_sync` for a call that returns `lost` while the context is lost.
+    pub fn call_sync_or<R>(
+        &self,
+        lost: R,
+        f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState) -> R,
+    ) -> R {
+        if self.is_api_lost() {
+            return lost;
+        }
+        self.sync(f)
+    }
+
+    /// `loseContext()`; false when already lost.
+    pub fn lose(&self) -> bool {
+        // What was recorded came before the loss.
+        crate::webgl::run_recorded();
+        if self.api_lost.swap(true, Ordering::AcqRel) {
+            return false;
+        }
+        self.lost_error.store(true, Ordering::Release);
+        self.programs.lock().clear();
+        self.post(|state| state.lose_context());
+        true
+    }
+
+    /// `restoreContext()`: back as a new context. False when not lost.
+    pub fn restore(&self) -> bool {
+        if !self.is_api_lost() {
+            return false;
+        }
+        let stale_ids = self.objects.load(Ordering::Relaxed);
+        self.post(move |state| state.restore_context(stale_ids));
+        self.unpack.fetch_and(Self::WEBGL2, Ordering::AcqRel);
+        self.lost_error.store(false, Ordering::Release);
+        self.api_lost.store(false, Ordering::Release);
+        true
     }
 
     #[allow(clippy::mut_from_ref)]
@@ -453,13 +530,13 @@ impl WebGLState {
         f: impl FnOnce(&mut canvas_webgl::prelude::WebGLState, &mut crate::webgl::canvas_source::Sources) + Send + 'static,
     ) {
         let outer = StatePtr(self);
-        self.post(move |state| {
+        self.call(move |state| {
             let outer = outer;
             f(state, &mut unsafe { &*outer.0 }.canvas_sources.lock())
         });
     }
 
-    /// `post` for an upload from `asset`: a threaded context uploads a copy taken now.
+    /// `call` for an upload from `asset`: a threaded context uploads a copy taken now.
     pub(crate) fn post_with_asset(
         &self,
         asset: &canvas_core::image_asset::ImageAsset,
@@ -467,13 +544,16 @@ impl WebGLState {
             + Send
             + 'static,
     ) {
+        if self.is_api_lost() {
+            return;
+        }
         crate::webgl::run_recorded();
         if !self.threaded {
             let _display = canvas_core::gpu::gl::lock_display();
             return f(asset, self.inner_mut());
         }
         let asset = canvas_core::image_asset::ImageAsset::copy(asset).unwrap_or_default();
-        self.post(move |state| f(&asset, state));
+        self.call(move |state| f(&asset, state));
     }
 
     /// Runs `f` against the context and returns its result; a threaded context runs it after every
@@ -487,10 +567,15 @@ impl WebGLState {
         crate::webgl::thread::sync(|| f(self.inner_mut()))
     }
 
-    /// Ends a frame. A threaded context queues the present, waiting only once it has
-    /// `MAX_QUEUED_FRAMES` queued: something drawing outside requestAnimationFrame, which the JS
-    /// side holds back, would otherwise queue frames without limit.
+    /// Ends a frame. Never false while API-lost: hosts read a failure as a device loss.
     pub fn present(&self) -> bool {
+        self.present_frame() || self.is_api_lost()
+    }
+
+    /// A threaded context queues the present, waiting only once it has `MAX_QUEUED_FRAMES`
+    /// queued: something drawing outside requestAnimationFrame, which the JS side holds back,
+    /// would otherwise queue frames without limit.
+    fn present_frame(&self) -> bool {
         crate::webgl::run_recorded();
         if !self.threaded {
             let _display = canvas_core::gpu::gl::lock_display();
@@ -634,6 +719,8 @@ impl WebGLState {
             in_flight: AtomicU32::new(0),
             detaching: AtomicBool::new(false),
             lost: AtomicBool::new(false),
+            api_lost: Default::default(),
+            lost_error: AtomicBool::new(false),
             behind: crate::webgl::thread::behind_counter(),
             owner_thread: std::thread::current().id(),
             #[cfg(target_os = "windows")]
@@ -667,6 +754,9 @@ impl WebGLState {
     }
 
     pub fn uniform_location(&self, program: u32, name: &str) -> i32 {
+        if self.is_api_lost() {
+            return -1;
+        }
         if !self.linked(program) {
             return self.sync(|state| {
                 canvas_webgl::webgl::canvas_native_webgl_get_uniform_location(program, name, state)
@@ -699,6 +789,9 @@ impl WebGLState {
     }
 
     pub fn attrib_location(&self, program: u32, name: &str) -> i32 {
+        if self.is_api_lost() {
+            return -1;
+        }
         if !self.linked(program) {
             return self.sync(|state| {
                 canvas_webgl::webgl::canvas_native_webgl_get_attrib_location(program, name, state)
@@ -1100,6 +1193,73 @@ impl WebGLExtension {
     }
 }
 
+/// What a WebGL call returns while its context is lost: null, false or 0.
+pub trait WhenLost {
+    fn when_lost() -> Self;
+}
+
+macro_rules! when_lost_default {
+    ($($t:ty),*) => {
+        $(impl WhenLost for $t {
+            fn when_lost() -> Self {
+                Default::default()
+            }
+        })*
+    };
+}
+
+when_lost_default!((), bool, i32, u32, i64, u64, isize, usize, f32, f64, String);
+
+impl<T> WhenLost for Option<T> {
+    fn when_lost() -> Self {
+        None
+    }
+}
+
+impl<T> WhenLost for Vec<T> {
+    fn when_lost() -> Self {
+        Vec::new()
+    }
+}
+
+/// A none result, which bindings answer as null.
+impl WhenLost for *mut WebGLResult {
+    fn when_lost() -> Self {
+        Box::into_raw(Box::new(WebGLResult(
+            canvas_webgl::prelude::WebGLResult::None,
+        )))
+    }
+}
+
+macro_rules! when_lost_null {
+    ($($t:ty),*) => {
+        $(impl WhenLost for *mut $t {
+            fn when_lost() -> Self {
+                std::ptr::null_mut()
+            }
+        })*
+    };
+}
+
+when_lost_null!(
+    c_char,
+    WebGLExtension,
+    WebGLActiveInfo,
+    ContextAttributes,
+    WebGLFramebufferAttachmentParameter,
+    WebGLShaderPrecisionFormat,
+    U32Buffer,
+    StringBuffer,
+    super::gl2::WebGLSync,
+    super::gl2::WebGLIndexedParameter
+);
+
+impl WhenLost for *const c_char {
+    fn when_lost() -> Self {
+        std::ptr::null()
+    }
+}
+
 /// A reference on a context, for an extension that makes objects in it.
 struct StateRef(*const WebGLState);
 
@@ -1188,24 +1348,23 @@ impl WebGLExtension {
 
     pub fn into_angle_instanced_arrays(self) -> Box<ANGLE_instanced_arrays> {
         let threaded = self.1;
+        let lost = unsafe { &*self.2 }.api_lost.clone();
         let ext = Box::into_raw(self.0.unwrap());
         let ext =
             unsafe { Box::from_raw(ext as *mut canvas_webgl::prelude::ANGLE_instanced_arrays) };
-        Box::new(ANGLE_instanced_arrays(*ext, threaded))
+        Box::new(ANGLE_instanced_arrays(*ext, threaded, lost))
     }
 
     pub fn into_lose_context(self) -> Box<WEBGL_lose_context> {
-        let threaded = self.1;
-        let ext = Box::into_raw(self.0.unwrap());
-        let ext = unsafe { Box::from_raw(ext as *mut canvas_webgl::prelude::WEBGL_lose_context) };
-        Box::new(WEBGL_lose_context(*ext, threaded))
+        Box::new(WEBGL_lose_context(StateRef::new(self.2)))
     }
 
     pub fn into_draw_buffers(self) -> Box<WEBGL_draw_buffers> {
         let threaded = self.1;
+        let lost = unsafe { &*self.2 }.api_lost.clone();
         let ext = Box::into_raw(self.0.unwrap());
         let ext = unsafe { Box::from_raw(ext as *mut canvas_webgl::prelude::WEBGL_draw_buffers) };
-        Box::new(WEBGL_draw_buffers(*ext, threaded))
+        Box::new(WEBGL_draw_buffers(*ext, threaded, lost))
     }
 
     pub fn into_oes_vertex_array_object(self) -> Box<OES_vertex_array_object> {
@@ -1526,19 +1685,22 @@ pub extern "C" fn canvas_native_webgl_WEBGL_compressed_texture_pvrtc_destroy(
 }
 
 #[allow(non_camel_case_types)]
-pub struct WEBGL_lose_context(canvas_webgl::prelude::WEBGL_lose_context, bool);
+pub struct WEBGL_lose_context(StateRef);
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_WEBGL_lose_context_destroy(value: *mut WEBGL_lose_context) {
     if value.is_null() {
         return;
     }
-    let threaded = unsafe { (*value).1 };
-    ext_drop(value, threaded);
+    let _ = unsafe { Box::from_raw(value) };
 }
 
 #[allow(non_camel_case_types)]
-pub struct ANGLE_instanced_arrays(canvas_webgl::prelude::ANGLE_instanced_arrays, bool);
+pub struct ANGLE_instanced_arrays(
+    canvas_webgl::prelude::ANGLE_instanced_arrays,
+    bool,
+    std::sync::Arc<AtomicBool>,
+);
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_ANGLE_instanced_arrays_destroy(
@@ -1563,7 +1725,11 @@ pub extern "C" fn canvas_native_webgl_WEBGL_depth_texture_destroy(value: *mut WE
 }
 
 #[allow(non_camel_case_types)]
-pub struct WEBGL_draw_buffers(canvas_webgl::prelude::WEBGL_draw_buffers, bool);
+pub struct WEBGL_draw_buffers(
+    canvas_webgl::prelude::WEBGL_draw_buffers,
+    bool,
+    std::sync::Arc<AtomicBool>,
+);
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_WEBGL_draw_buffers_destroy(value: *mut WEBGL_draw_buffers) {
@@ -2097,7 +2263,7 @@ pub extern "C" fn canvas_native_webgl_state_get_drawing_buffer_width(
     state: *mut WebGLState,
 ) -> i32 {
     let state = unsafe { &*state };
-    state.sync(|state| state.get_drawing_buffer_width())
+    state.call_sync(|state| state.get_drawing_buffer_width())
 }
 
 #[no_mangle]
@@ -2105,7 +2271,7 @@ pub extern "C" fn canvas_native_webgl_state_get_drawing_buffer_height(
     state: *mut WebGLState,
 ) -> i32 {
     let state = unsafe { &*state };
-    state.sync(|state| state.get_drawing_buffer_height())
+    state.call_sync(|state| state.get_drawing_buffer_height())
 }
 
 /* WebGLState */
@@ -2127,7 +2293,7 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_delete_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) {
     let query = unsafe { &*query };
-    query.0.get().post(move |state| {
+    query.0.get().call(move |state| {
         canvas_webgl::prelude::EXT_disjoint_timer_query::delete_query_ext(value, state)
     });
 }
@@ -2138,7 +2304,9 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_is_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) -> bool {
     let query = unsafe { &*query };
-    query.0.get().sync(|state| canvas_webgl::prelude::EXT_disjoint_timer_query::is_query_ext(value, state))
+    query.0.get().call_sync(|state| {
+        canvas_webgl::prelude::EXT_disjoint_timer_query::is_query_ext(value, state)
+    })
 }
 
 #[no_mangle]
@@ -2148,7 +2316,7 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_begin_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) {
     let query = unsafe { &*query };
-    query.0.get().post(move |state| {
+    query.0.get().call(move |state| {
         canvas_webgl::prelude::EXT_disjoint_timer_query::begin_query_ext(target, value, state)
     });
 }
@@ -2159,7 +2327,7 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_end_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) {
     let query = unsafe { &*query };
-    query.0.get().post(move |state| {
+    query.0.get().call(move |state| {
         canvas_webgl::prelude::EXT_disjoint_timer_query::end_query_ext(target, state)
     });
 }
@@ -2171,7 +2339,7 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_query_counter_ext
     query: *const EXT_disjoint_timer_query,
 ) {
     let query = unsafe { &*query };
-    query.0.get().post(move |state| {
+    query.0.get().call(move |state| {
         canvas_webgl::prelude::EXT_disjoint_timer_query::query_counter_ext(value, target, state)
     });
 }
@@ -2183,7 +2351,9 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_get_query_ext(
     query: *const EXT_disjoint_timer_query,
 ) -> i32 {
     let query = unsafe { &*query };
-    query.0.get().sync(|state| canvas_webgl::prelude::EXT_disjoint_timer_query::get_query_ext(target, pname, state))
+    query.0.get().call_sync(|state| {
+        canvas_webgl::prelude::EXT_disjoint_timer_query::get_query_ext(target, pname, state)
+    })
 }
 
 #[no_mangle]
@@ -2193,7 +2363,7 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_get_query_object_
     query: *const EXT_disjoint_timer_query,
 ) -> *mut WebGLResult {
     let query = unsafe { &*query };
-    query.0.get().sync(|state| {
+    query.0.get().call_sync(|state| {
         Box::into_raw(Box::new(WebGLResult(
             canvas_webgl::prelude::EXT_disjoint_timer_query::get_query_object_ext(
                 target, pname, state,
@@ -2211,7 +2381,7 @@ pub extern "C" fn canvas_native_webgl_ext_disjoint_timer_query_webgl2_query_coun
     query: *const EXT_disjoint_timer_query_webgl2,
 ) {
     let query = unsafe { &*query };
-    query.0.get().post(move |state| {
+    query.0.get().call(move |state| {
         canvas_webgl::prelude::EXT_disjoint_timer_query_webgl2::query_counter_ext(
             value, target, state,
         )
@@ -2249,11 +2419,11 @@ fn multi_draw_post<const N: usize>(
     let ext = unsafe { &*ext };
     let error = lists.iter().find_map(|list| list.as_ref().err().copied());
     if let Some(error) = error {
-        ext.0.get().post(move |state| state.set_webgl_error(error));
+        ext.0.get().call(move |state| state.set_webgl_error(error));
         return;
     }
     let lists = lists.map(|list| list.unwrap_or_default());
-    ext.0.get().post(move |state| draw(lists, state));
+    ext.0.get().call(move |state| draw(lists, state));
 }
 
 #[no_mangle]
@@ -2377,6 +2547,9 @@ pub extern "C" fn canvas_native_webgl_angle_instanced_arrays_draw_arrays_instanc
     arrays: *const ANGLE_instanced_arrays,
 ) {
     let arrays = unsafe { &*arrays };
+    if arrays.2.load(Ordering::Acquire) {
+        return;
+    }
     ext_post(arrays.1, arrays, move |ext| {
         ext.0
             .draw_arrays_instanced_angle(mode, first, count, primcount)
@@ -2393,6 +2566,9 @@ pub extern "C" fn canvas_native_webgl_angle_instanced_arrays_draw_elements_insta
     arrays: *const ANGLE_instanced_arrays,
 ) {
     let arrays = unsafe { &*arrays };
+    if arrays.2.load(Ordering::Acquire) {
+        return;
+    }
     ext_post(arrays.1, arrays, move |ext| {
         ext.0
             .draw_elements_instanced_angle(mode, count, type_, offset, primcount)
@@ -2406,6 +2582,9 @@ pub extern "C" fn canvas_native_webgl_angle_instanced_arrays_vertex_attrib_divis
     arrays: *const ANGLE_instanced_arrays,
 ) {
     let arrays = unsafe { &*arrays };
+    if arrays.2.load(Ordering::Acquire) {
+        return;
+    }
     ext_post(arrays.1, arrays, move |ext| {
         ext.0.vertex_attrib_divisor_angle(index, divisor)
     });
@@ -2413,20 +2592,27 @@ pub extern "C" fn canvas_native_webgl_angle_instanced_arrays_vertex_attrib_divis
 /* ANGLE_instanced_arrays */
 
 /* WEBGL_lose_context */
+/// True when this call lost the context, so the caller fires `webglcontextlost`.
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_lose_context_lose_context(
     context: *const WEBGL_lose_context,
-) {
+) -> bool {
     let context = unsafe { &*context };
-    ext_post(context.1, context, move |ext| ext.0.lose_context());
+    context.0.get().lose()
 }
 
+/// True when the context came back, so the caller fires `webglcontextrestored`.
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_lose_context_restore_context(
     context: *const WEBGL_lose_context,
-) {
+) -> bool {
     let context = unsafe { &*context };
-    ext_post(context.1, context, move |ext| ext.0.restore_context());
+    let state = context.0.get();
+    let restored = state.restore();
+    if !restored {
+        state.post(|state| state.set_webgl_error(gl_bindings::INVALID_OPERATION));
+    }
+    restored
 }
 /* WEBGL_lose_context */
 
@@ -2441,6 +2627,9 @@ pub extern "C" fn canvas_native_webgl_draw_buffers_draw_buffers_webgl(
     assert!(!context.is_null());
     let buffers = unsafe { std::slice::from_raw_parts(buffers, size) };
     let context = unsafe { &*context };
+    if context.2.load(Ordering::Acquire) {
+        return;
+    }
     let buffers = buffers.to_vec();
     ext_post(context.1, context, move |ext| {
         ext.0.draw_buffers_webgl(&buffers)
@@ -2467,7 +2656,7 @@ pub extern "C" fn canvas_native_webgl_oes_vertex_array_object_delete_vertex_arra
     object: *const OES_vertex_array_object,
 ) {
     let object = unsafe { &*object };
-    object.0.get().post(move |state| {
+    object.0.get().call(move |state| {
         canvas_webgl::prelude::OES_vertex_array_object::delete_vertex_array_oes(array_object, state)
     });
 }
@@ -2478,7 +2667,9 @@ pub extern "C" fn canvas_native_webgl_oes_vertex_array_object_is_vertex_array_oe
     object: *const OES_vertex_array_object,
 ) -> bool {
     let object = unsafe { &*object };
-    object.0.get().sync(|state| canvas_webgl::prelude::OES_vertex_array_object::is_vertex_array_oes(array_object, state))
+    object.0.get().call_sync(|state| {
+        canvas_webgl::prelude::OES_vertex_array_object::is_vertex_array_oes(array_object, state)
+    })
 }
 
 #[no_mangle]
@@ -2487,7 +2678,7 @@ pub extern "C" fn canvas_native_webgl_oes_vertex_array_object_bind_vertex_array_
     object: *const OES_vertex_array_object,
 ) {
     let object = unsafe { &*object };
-    object.0.get().post(move |state| {
+    object.0.get().call(move |state| {
         canvas_webgl::prelude::OES_vertex_array_object::bind_vertex_array_oes(array_object, state)
     });
 }
@@ -3104,7 +3295,7 @@ pub(crate) fn canvas_native_webgl_create_no_window_internal(
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_active_texture(texture: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_active_texture(texture, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_active_texture(texture, state))
 }
 
 #[no_mangle]
@@ -3114,7 +3305,7 @@ pub extern "C" fn canvas_native_webgl_attach_shader(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_attach_shader(program, shader, state)
     })
 }
@@ -3132,7 +3323,7 @@ pub extern "C" fn canvas_native_webgl_bind_attrib_location(
     let name = unsafe { CStr::from_ptr(name) };
     let name = name.to_string_lossy().into_owned();
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_bind_attrib_location(program, index, &name, state)
     })
 }
@@ -3144,7 +3335,7 @@ pub extern "C" fn canvas_native_webgl_bind_buffer(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_bind_buffer(target, buffer, state)
     })
 }
@@ -3156,7 +3347,7 @@ pub extern "C" fn canvas_native_webgl_bind_frame_buffer(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_bind_frame_buffer(target, framebuffer, state)
     })
 }
@@ -3168,7 +3359,7 @@ pub extern "C" fn canvas_native_webgl_bind_render_buffer(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_bind_render_buffer(target, renderbuffer, state)
     })
 }
@@ -3180,7 +3371,7 @@ pub extern "C" fn canvas_native_webgl_bind_texture(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_bind_texture(target, texture, state)
     })
 }
@@ -3194,7 +3385,7 @@ pub extern "C" fn canvas_native_webgl_blend_color(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_blend_color(red, green, blue, alpha, state)
     })
 }
@@ -3206,7 +3397,7 @@ pub extern "C" fn canvas_native_webgl_blend_equation_separate(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_blend_equation_separate(
             mode_rgb, mode_alpha, state,
         )
@@ -3216,7 +3407,7 @@ pub extern "C" fn canvas_native_webgl_blend_equation_separate(
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_blend_equation(mode: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_blend_equation(mode, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_blend_equation(mode, state))
 }
 
 #[no_mangle]
@@ -3228,7 +3419,7 @@ pub extern "C" fn canvas_native_webgl_blend_func_separate(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_blend_func_separate(
             src_rgb, dst_rgb, src_alpha, dst_alpha, state,
         )
@@ -3242,7 +3433,7 @@ pub extern "C" fn canvas_native_webgl_blend_func(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_blend_func(sfactor, dfactor, state)
     })
 }
@@ -3259,7 +3450,7 @@ pub extern "C" fn canvas_native_webgl_buffer_data(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_data(target, &src_data, usage, state)
     })
 }
@@ -3276,7 +3467,7 @@ pub extern "C" fn canvas_native_webgl_buffer_data_i8(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_data_i8(target, &src_data, usage, state)
     })
 }
@@ -3293,7 +3484,7 @@ pub extern "C" fn canvas_native_webgl_buffer_data_u16(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_data_u16(target, &src_data, usage, state)
     })
 }
@@ -3310,7 +3501,7 @@ pub extern "C" fn canvas_native_webgl_buffer_data_i16(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_data_i16(target, &src_data, usage, state)
     })
 }
@@ -3327,7 +3518,7 @@ pub extern "C" fn canvas_native_webgl_buffer_data_u32(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_data_u32(target, &src_data, usage, state)
     })
 }
@@ -3344,7 +3535,7 @@ pub extern "C" fn canvas_native_webgl_buffer_data_i32(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_data_i32(target, &src_data, usage, state)
     })
 }
@@ -3360,7 +3551,7 @@ pub extern "C" fn canvas_native_webgl_buffer_data_f32(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_data_f32(target, &src_data, usage, state)
     })
 }
@@ -3376,7 +3567,7 @@ pub extern "C" fn canvas_native_webgl_buffer_data_f64(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_data_f64(target, &src_data, usage, state)
     })
 }
@@ -3389,7 +3580,7 @@ pub extern "C" fn canvas_native_webgl_buffer_data_none(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_data_none(target, size, usage, state)
     })
 }
@@ -3406,7 +3597,7 @@ pub extern "C" fn canvas_native_webgl_buffer_sub_data(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_sub_data(target, offset, &src_data, state)
     })
 }
@@ -3423,7 +3614,7 @@ pub extern "C" fn canvas_native_webgl_buffer_sub_data_i8(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_sub_data_i8(
             target, offset, &src_data, state,
         )
@@ -3442,7 +3633,7 @@ pub extern "C" fn canvas_native_webgl_buffer_sub_data_i16(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_sub_data_i16(
             target, offset, &src_data, state,
         )
@@ -3461,7 +3652,7 @@ pub extern "C" fn canvas_native_webgl_buffer_sub_data_u16(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_sub_data_u16(
             target, offset, &src_data, state,
         )
@@ -3480,7 +3671,7 @@ pub extern "C" fn canvas_native_webgl_buffer_sub_data_i32(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_sub_data_i32(
             target, offset, &src_data, state,
         )
@@ -3499,7 +3690,7 @@ pub extern "C" fn canvas_native_webgl_buffer_sub_data_u32(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_sub_data_u32(
             target, offset, &src_data, state,
         )
@@ -3518,7 +3709,7 @@ pub extern "C" fn canvas_native_webgl_buffer_sub_data_f32(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_sub_data_f32(
             target, offset, &src_data, state,
         )
@@ -3537,7 +3728,7 @@ pub extern "C" fn canvas_native_webgl_buffer_sub_data_f64(
     let src_data = unsafe { std::slice::from_raw_parts(src_data, size) };
     let state = unsafe { &*state };
     let src_data = src_data.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_sub_data_f64(
             target, offset, &src_data, state,
         )
@@ -3551,7 +3742,7 @@ pub extern "C" fn canvas_native_webgl_buffer_sub_data_none(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_buffer_sub_data_none(target, offset, state)
     })
 }
@@ -3562,7 +3753,7 @@ pub extern "C" fn canvas_native_webgl_check_frame_buffer_status(
     state: *mut WebGLState,
 ) -> u32 {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync_or(gl_bindings::FRAMEBUFFER_UNSUPPORTED, |state| {
         canvas_webgl::webgl::canvas_native_webgl_check_frame_buffer_status(target, state)
     })
 }
@@ -3570,7 +3761,7 @@ pub extern "C" fn canvas_native_webgl_check_frame_buffer_status(
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_clear(mask: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_clear(mask, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_clear(mask, state))
 }
 
 #[no_mangle]
@@ -3582,7 +3773,7 @@ pub extern "C" fn canvas_native_webgl_clear_color(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_clear_color(red, green, blue, alpha, state)
     })
 }
@@ -3590,13 +3781,13 @@ pub extern "C" fn canvas_native_webgl_clear_color(
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_clear_depth(depth: f32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_clear_depth(depth, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_clear_depth(depth, state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_clear_stencil(stencil: i32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_clear_stencil(stencil, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_clear_stencil(stencil, state))
 }
 
 #[no_mangle]
@@ -3608,7 +3799,7 @@ pub extern "C" fn canvas_native_webgl_color_mask(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_color_mask(red, green, blue, alpha, state)
     })
 }
@@ -3621,7 +3812,7 @@ pub extern "C" fn canvas_native_webgl_commit(_: *mut WebGLState) {
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_compile_shader(shader: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_compile_shader(shader, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_compile_shader(shader, state))
 }
 
 #[no_mangle]
@@ -3640,7 +3831,7 @@ pub extern "C" fn canvas_native_webgl_compressed_tex_image2d(
     let pixels = unsafe { std::slice::from_raw_parts(pixels, size) };
     let state = unsafe { &*state };
     let pixels = pixels.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_compressed_tex_image2d(
             target,
             level,
@@ -3665,7 +3856,7 @@ pub extern "C" fn canvas_native_webgl_compressed_tex_image2d_none(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_compressed_tex_image2d_none(
             target,
             level,
@@ -3695,7 +3886,7 @@ pub extern "C" fn canvas_native_webgl_compressed_tex_sub_image2d(
     let pixels = unsafe { std::slice::from_raw_parts(pixels, size) };
     let state = unsafe { &*state };
     let pixels = pixels.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_compressed_tex_sub_image2d(
             target, level, xoffset, yoffset, width, height, format, &pixels, state,
         )
@@ -3715,7 +3906,7 @@ pub extern "C" fn canvas_native_webgl_copy_tex_image2d(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_copy_tex_image2d(
             target,
             level,
@@ -3743,7 +3934,7 @@ pub extern "C" fn canvas_native_webgl_copy_tex_sub_image2d(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_copy_tex_sub_image2d(
             target, level, xoffset, yoffset, x, y, width, height, state,
         )
@@ -3781,7 +3972,7 @@ pub extern "C" fn canvas_native_webgl_create_shader(
 ) -> u32 {
     let state = unsafe { &*state };
     if shader_type != gl_bindings::VERTEX_SHADER && shader_type != gl_bindings::FRAGMENT_SHADER {
-        state.post(|state| state.set_webgl_error(gl_bindings::INVALID_ENUM));
+        state.call(|state| state.set_webgl_error(gl_bindings::INVALID_ENUM));
         return 0;
     }
     state.create_object(move |id, state| {
@@ -3798,13 +3989,13 @@ pub extern "C" fn canvas_native_webgl_create_texture(state: *mut WebGLState) -> 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_cull_face(mode: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_cull_face(mode, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_cull_face(mode, state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_delete_buffer(buffer: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_delete_buffer(buffer, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_delete_buffer(buffer, state))
 }
 
 #[no_mangle]
@@ -3813,7 +4004,7 @@ pub extern "C" fn canvas_native_webgl_delete_framebuffer(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_delete_framebuffer(frame_buffer, state)
     })
 }
@@ -3822,7 +4013,7 @@ pub extern "C" fn canvas_native_webgl_delete_framebuffer(
 pub extern "C" fn canvas_native_webgl_delete_program(program: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
     state.forget_program(program);
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_delete_program(program, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_delete_program(program, state))
 }
 
 #[no_mangle]
@@ -3831,7 +4022,7 @@ pub extern "C" fn canvas_native_webgl_delete_renderbuffer(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_delete_renderbuffer(render_buffer, state)
     })
 }
@@ -3839,31 +4030,31 @@ pub extern "C" fn canvas_native_webgl_delete_renderbuffer(
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_delete_shader(shader: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_delete_shader(shader, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_delete_shader(shader, state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_delete_texture(texture: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_delete_texture(texture, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_delete_texture(texture, state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_depth_func(func: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_depth_func(func, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_depth_func(func, state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_depth_mask(flag: bool, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_depth_mask(flag, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_depth_mask(flag, state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_depth_range(z_near: f32, z_far: f32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_depth_range(z_near, z_far, state)
     })
 }
@@ -3875,7 +4066,7 @@ pub extern "C" fn canvas_native_webgl_detach_shader(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_detach_shader(program, shader, state)
     })
 }
@@ -3883,7 +4074,7 @@ pub extern "C" fn canvas_native_webgl_detach_shader(
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_disable(cap: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_disable(cap, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_disable(cap, state))
 }
 
 #[no_mangle]
@@ -3892,7 +4083,7 @@ pub extern "C" fn canvas_native_webgl_disable_vertex_attrib_array(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_disable_vertex_attrib_array(index, state)
     })
 }
@@ -3905,7 +4096,7 @@ pub extern "C" fn canvas_native_webgl_draw_arrays(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_draw_arrays(mode, first, count, state)
     })
 }
@@ -3919,7 +4110,7 @@ pub extern "C" fn canvas_native_webgl_draw_elements(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_draw_elements(
             mode,
             count,
@@ -3933,7 +4124,7 @@ pub extern "C" fn canvas_native_webgl_draw_elements(
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_enable(cap: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_enable(cap, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_enable(cap, state))
 }
 
 #[no_mangle]
@@ -3942,7 +4133,7 @@ pub extern "C" fn canvas_native_webgl_enable_vertex_attrib_array(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_enable_vertex_attrib_array(index, state)
     })
 }
@@ -3950,13 +4141,13 @@ pub extern "C" fn canvas_native_webgl_enable_vertex_attrib_array(
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_finish(state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_finish(state))
+    state.call_sync(|state| canvas_webgl::webgl::canvas_native_webgl_finish(state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_flush(state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post_and_flush(move |state| canvas_webgl::webgl::canvas_native_webgl_flush(state))
+    state.call_and_flush(move |state| canvas_webgl::webgl::canvas_native_webgl_flush(state))
 }
 
 #[no_mangle]
@@ -3968,7 +4159,7 @@ pub extern "C" fn canvas_native_webgl_framebuffer_renderbuffer(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_framebuffer_renderbuffer(
             target,
             attachment,
@@ -3989,7 +4180,7 @@ pub extern "C" fn canvas_native_webgl_framebuffer_texture2d(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_framebuffer_texture2d(
             target, attachment, textarget, texture, level, state,
         )
@@ -3999,13 +4190,13 @@ pub extern "C" fn canvas_native_webgl_framebuffer_texture2d(
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_front_face(mode: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_front_face(mode, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_front_face(mode, state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_generate_mipmap(target: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_generate_mipmap(target, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_generate_mipmap(target, state))
 }
 
 #[no_mangle]
@@ -4015,6 +4206,9 @@ pub extern "C" fn canvas_native_webgl_get_active_attrib(
     state: *mut WebGLState,
 ) -> *mut WebGLActiveInfo {
     let state = unsafe { &*state };
+    if state.is_api_lost() {
+        return std::ptr::null_mut();
+    }
     Box::into_raw(Box::new(WebGLActiveInfo(
         state.active_info(program, index, false),
     )))
@@ -4027,6 +4221,9 @@ pub extern "C" fn canvas_native_webgl_get_active_uniform(
     state: *mut WebGLState,
 ) -> *mut WebGLActiveInfo {
     let state = unsafe { &*state };
+    if state.is_api_lost() {
+        return std::ptr::null_mut();
+    }
     Box::into_raw(Box::new(WebGLActiveInfo(
         state.active_info(program, index, true),
     )))
@@ -4038,7 +4235,7 @@ pub extern "C" fn canvas_native_webgl_get_attached_shaders(
     state: *mut WebGLState,
 ) -> *mut U32Buffer {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         Box::into_raw(Box::new(U32Buffer::from(
             canvas_webgl::webgl::canvas_native_webgl_get_attached_shaders(program, state),
         )))
@@ -4055,6 +4252,9 @@ pub extern "C" fn canvas_native_webgl_get_attrib_location(
     let name = unsafe { CStr::from_ptr(name) };
     let name = name.to_string_lossy();
     let state = unsafe { &*state };
+    if state.is_api_lost() {
+        return -1;
+    }
     state.attrib_location(program, name.as_ref())
 }
 
@@ -4065,7 +4265,7 @@ pub extern "C" fn canvas_native_webgl_get_buffer_parameter(
     state: *mut WebGLState,
 ) -> i32 {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         canvas_webgl::webgl::canvas_native_webgl_get_buffer_parameter(target, pname, state)
     })
 }
@@ -4075,7 +4275,7 @@ pub extern "C" fn canvas_native_webgl_get_context_attributes(
     state: *mut WebGLState,
 ) -> *mut ContextAttributes {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         Box::into_raw(Box::new(ContextAttributes(
             canvas_webgl::webgl::canvas_native_webgl_get_context_attributes(state),
         )))
@@ -4085,6 +4285,13 @@ pub extern "C" fn canvas_native_webgl_get_context_attributes(
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_get_error(state: *mut WebGLState) -> u32 {
     let state = unsafe { &*state };
+    if state.is_api_lost() {
+        return if state.lost_error.swap(false, Ordering::AcqRel) {
+            canvas_webgl::webgl::CONTEXT_LOST_WEBGL
+        } else {
+            gl_bindings::NO_ERROR
+        };
+    }
     state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_error(state))
 }
 
@@ -4097,7 +4304,7 @@ pub extern "C" fn canvas_native_webgl_get_extension(
     let name = unsafe { CStr::from_ptr(name) };
     let name = name.to_string_lossy();
     let state = unsafe { &*state };
-    let extension = state.sync(|state| {
+    let extension = state.call_sync(|state| {
         let extension = canvas_webgl::webgl::canvas_native_webgl_get_extension(&name, state);
         if extension.is_some() && name == "WEBGL_multi_draw" {
             state.enable_multi_draw_shaders();
@@ -4115,7 +4322,7 @@ pub extern "C" fn canvas_native_webgl_get_framebuffer_attachment_parameter(
     state: *mut WebGLState,
 ) -> *mut WebGLFramebufferAttachmentParameter {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         Box::into_raw(Box::new(WebGLFramebufferAttachmentParameter(
             canvas_webgl::webgl::canvas_native_webgl_get_framebuffer_attachment_parameter(
                 target, attachment, pname, state,
@@ -4158,7 +4365,7 @@ pub extern "C" fn canvas_native_webgl_get_parameter(
     state: *mut WebGLState,
 ) -> *mut WebGLResult {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         Box::into_raw(Box::new(WebGLResult(
             canvas_webgl::webgl::canvas_native_webgl_get_parameter(pname, state),
         )))
@@ -4171,7 +4378,7 @@ pub extern "C" fn canvas_native_webgl_get_program_info_log(
     state: *mut WebGLState,
 ) -> *const c_char {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         CString::new(canvas_webgl::webgl::canvas_native_webgl_get_program_info_log(program, state))
             .unwrap()
             .into_raw()
@@ -4185,6 +4392,11 @@ pub extern "C" fn canvas_native_webgl_get_program_parameter(
     state: *mut WebGLState,
 ) -> *mut WebGLResult {
     let state = unsafe { &*state };
+    if state.is_api_lost() {
+        return Box::into_raw(Box::new(WebGLResult(
+            canvas_webgl::prelude::WebGLResult::None,
+        )));
+    }
     Box::into_raw(Box::new(WebGLResult(
         state.program_parameter(program, pname),
     )))
@@ -4197,7 +4409,7 @@ pub extern "C" fn canvas_native_webgl_get_renderbuffer_parameter(
     state: *mut WebGLState,
 ) -> i32 {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         canvas_webgl::webgl::canvas_native_webgl_get_renderbuffer_parameter(target, pname, state)
     })
 }
@@ -4208,7 +4420,7 @@ pub extern "C" fn canvas_native_webgl_get_shader_info_log(
     state: *mut WebGLState,
 ) -> *const c_char {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         CString::new(canvas_webgl::webgl::canvas_native_webgl_get_shader_info_log(shader, state))
             .unwrap()
             .into_raw()
@@ -4222,7 +4434,7 @@ pub extern "C" fn canvas_native_webgl_get_shader_parameter(
     state: *mut WebGLState,
 ) -> *mut WebGLResult {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         Box::into_raw(Box::new(WebGLResult(
             canvas_webgl::webgl::canvas_native_webgl_get_shader_parameter(shader, pname, state),
         )))
@@ -4236,7 +4448,7 @@ pub extern "C" fn canvas_native_webgl_get_shader_precision_format(
     state: *mut WebGLState,
 ) -> *mut WebGLShaderPrecisionFormat {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         Box::into_raw(Box::new(WebGLShaderPrecisionFormat(
             canvas_webgl::webgl::canvas_native_webgl_get_shader_precision_format(
                 shader_type,
@@ -4253,7 +4465,7 @@ pub extern "C" fn canvas_native_webgl_get_shader_source(
     state: *mut WebGLState,
 ) -> *const c_char {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         CString::new(canvas_webgl::webgl::canvas_native_webgl_get_shader_source(
             shader, state,
         ))
@@ -4267,7 +4479,7 @@ pub extern "C" fn canvas_native_webgl_get_supported_extensions(
     state: *mut WebGLState,
 ) -> *mut StringBuffer {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         Box::into_raw(Box::new(StringBuffer::from(
             canvas_webgl::webgl::canvas_native_webgl_get_supported_extensions(state),
         )))
@@ -4279,7 +4491,7 @@ pub extern "C" fn canvas_native_webgl_get_supported_extensions_to_string(
     state: *mut WebGLState,
 ) -> *const c_char {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         let ret = canvas_webgl::webgl::canvas_native_webgl_get_supported_extensions(state);
 
         CString::new(ret.join(",").to_string()).unwrap().into_raw()
@@ -4293,7 +4505,7 @@ pub extern "C" fn canvas_native_webgl_get_tex_parameter(
     state: *mut WebGLState,
 ) -> i32 {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         canvas_webgl::webgl::canvas_native_webgl_get_tex_parameter(target, pname, state)
     })
 }
@@ -4309,6 +4521,9 @@ pub extern "C" fn canvas_native_webgl_get_uniform_location(
     let name = unsafe { CStr::from_ptr(name) };
     let name = name.to_string_lossy();
     let state = unsafe { &*state };
+    if state.is_api_lost() {
+        return -1;
+    }
     state.uniform_location(program, name.as_ref())
 }
 
@@ -4319,6 +4534,11 @@ pub extern "C" fn canvas_native_webgl_get_uniform(
     state: *mut WebGLState,
 ) -> *mut WebGLResult {
     let state = unsafe { &*state };
+    if state.is_api_lost() {
+        return Box::into_raw(Box::new(WebGLResult(
+            canvas_webgl::prelude::WebGLResult::None,
+        )));
+    }
     Box::into_raw(Box::new(WebGLResult(state.uniform(program, location))))
 }
 
@@ -4329,7 +4549,7 @@ pub extern "C" fn canvas_native_webgl_get_vertex_attrib_offset(
     state: *mut WebGLState,
 ) -> usize {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         canvas_webgl::webgl::canvas_native_webgl_get_vertex_attrib_offset(index, pname, state)
     })
 }
@@ -4341,7 +4561,7 @@ pub extern "C" fn canvas_native_webgl_get_vertex_attrib(
     state: *mut WebGLState,
 ) -> *mut WebGLResult {
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         Box::into_raw(Box::new(WebGLResult(
             canvas_webgl::webgl::canvas_native_webgl_get_vertex_attrib(index, pname, state),
         )))
@@ -4354,7 +4574,10 @@ pub extern "C" fn canvas_native_webgl_get_is_context_lost(state: *mut WebGLState
         return false;
     }
     let state = unsafe { &*state };
-    // Loss is only tracked on Windows, where a threaded context's presents record it: no round
+    if state.is_api_lost() {
+        return true;
+    }
+    // A device loss is only tracked on Windows, where a threaded context's presents record it: no round
     // trip either way.
     if state.is_threaded() {
         return state.lost.load(Ordering::Acquire);
@@ -4365,19 +4588,19 @@ pub extern "C" fn canvas_native_webgl_get_is_context_lost(state: *mut WebGLState
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_hint(target: u32, mode: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_hint(target, mode, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_hint(target, mode, state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_is_buffer(buffer: u32, state: *mut WebGLState) -> bool {
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_is_buffer(buffer, state))
+    state.call_sync(|state| canvas_webgl::webgl::canvas_native_webgl_is_buffer(buffer, state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_is_enabled(cap: u32, state: *mut WebGLState) -> bool {
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_is_enabled(cap, state))
+    state.call_sync(|state| canvas_webgl::webgl::canvas_native_webgl_is_enabled(cap, state))
 }
 
 #[no_mangle]
@@ -4386,13 +4609,15 @@ pub extern "C" fn canvas_native_webgl_is_framebuffer(
     state: *mut WebGLState,
 ) -> bool {
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_is_framebuffer(framebuffer, state))
+    state.call_sync(|state| {
+        canvas_webgl::webgl::canvas_native_webgl_is_framebuffer(framebuffer, state)
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_is_program(program: u32, state: *mut WebGLState) -> bool {
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_is_program(program, state))
+    state.call_sync(|state| canvas_webgl::webgl::canvas_native_webgl_is_program(program, state))
 }
 
 #[no_mangle]
@@ -4401,40 +4626,44 @@ pub extern "C" fn canvas_native_webgl_is_renderbuffer(
     state: *mut WebGLState,
 ) -> bool {
     let state = unsafe { &*state };
-    state
-        .sync(|state| canvas_webgl::webgl::canvas_native_webgl_is_renderbuffer(renderbuffer, state))
+    state.call_sync(|state| {
+        canvas_webgl::webgl::canvas_native_webgl_is_renderbuffer(renderbuffer, state)
+    })
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_is_shader(shader: u32, state: *mut WebGLState) -> bool {
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_is_shader(shader, state))
+    state.call_sync(|state| canvas_webgl::webgl::canvas_native_webgl_is_shader(shader, state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_is_texture(texture: u32, state: *mut WebGLState) -> bool {
     let state = unsafe { &*state };
-    state.sync(|state| canvas_webgl::webgl::canvas_native_webgl_is_texture(texture, state))
+    state.call_sync(|state| canvas_webgl::webgl::canvas_native_webgl_is_texture(texture, state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_line_width(width: f32, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_line_width(width, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_line_width(width, state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_link_program(program: u32, state: *mut WebGLState) {
     let state = unsafe { &*state };
     state.forget_program(program);
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_link_program(program, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_link_program(program, state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_pixel_storei(pname: u32, param: i32, state: *mut WebGLState) {
     let state = unsafe { &*state };
+    if state.is_api_lost() {
+        return;
+    }
     state.mirror_pixel_storei(pname, param);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_pixel_storei(pname, param, state)
     })
 }
@@ -4447,7 +4676,7 @@ pub extern "C" fn canvas_native_webgl_polygon_offset(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_polygon_offset(factor, units, state)
     })
 }
@@ -4467,7 +4696,7 @@ pub extern "C" fn canvas_native_webgl_read_pixels_u8(
     assert!(!state.is_null());
     let pixels = unsafe { std::slice::from_raw_parts_mut(pixels, size) };
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         canvas_webgl::webgl::canvas_native_webgl_read_pixels_u8(
             x, y, width, height, format, pixel_type, pixels, state,
         )
@@ -4489,7 +4718,7 @@ pub extern "C" fn canvas_native_webgl_read_pixels_u16(
     assert!(!state.is_null());
     let pixels = unsafe { std::slice::from_raw_parts_mut(pixels, size) };
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         canvas_webgl::webgl::canvas_native_webgl_read_pixels_u16(
             x, y, width, height, format, pixel_type, pixels, state,
         )
@@ -4511,7 +4740,7 @@ pub extern "C" fn canvas_native_webgl_read_pixels_f32(
     assert!(!state.is_null());
     let pixels = unsafe { std::slice::from_raw_parts_mut(pixels, size) };
     let state = unsafe { &*state };
-    state.sync(|state| {
+    state.call_sync(|state| {
         canvas_webgl::webgl::canvas_native_webgl_read_pixels_f32(
             x, y, width, height, format, pixel_type, pixels, state,
         )
@@ -4528,7 +4757,7 @@ pub extern "C" fn canvas_native_webgl_renderbuffer_storage(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_renderbuffer_storage(
             target,
             internal_format,
@@ -4547,7 +4776,7 @@ pub extern "C" fn canvas_native_webgl_sample_coverage(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_sample_coverage(value, invert, state)
     })
 }
@@ -4562,7 +4791,7 @@ pub extern "C" fn canvas_native_webgl_scissor(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_scissor(x, y, width, height, state)
     })
 }
@@ -4578,7 +4807,7 @@ pub extern "C" fn canvas_native_webgl_shader_source(
     let source = unsafe { CStr::from_ptr(source) };
     let source = source.to_string_lossy().into_owned();
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_shader_source(shader, &source, state)
     })
 }
@@ -4592,7 +4821,7 @@ pub extern "C" fn canvas_native_webgl_stencil_func(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_stencil_func(func, reference, mask, state)
     })
 }
@@ -4606,7 +4835,7 @@ pub extern "C" fn canvas_native_webgl_stencil_func_separate(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_stencil_func_separate(
             face, func, reference, mask, state,
         )
@@ -4617,7 +4846,7 @@ pub extern "C" fn canvas_native_webgl_stencil_func_separate(
 pub extern "C" fn canvas_native_webgl_stencil_mask(mask: u32, state: *mut WebGLState) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_stencil_mask(mask, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_stencil_mask(mask, state))
 }
 
 #[no_mangle]
@@ -4628,7 +4857,7 @@ pub extern "C" fn canvas_native_webgl_stencil_mask_separate(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_stencil_mask_separate(face, mask, state)
     })
 }
@@ -4642,7 +4871,7 @@ pub extern "C" fn canvas_native_webgl_stencil_op(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_stencil_op(fail, zfail, zpass, state)
     })
 }
@@ -4656,7 +4885,7 @@ pub extern "C" fn canvas_native_webgl_stencil_op_separate(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_stencil_op_separate(
             face, fail, zfail, zpass, state,
         )
@@ -4673,7 +4902,7 @@ pub extern "C" fn canvas_native_webgl_tex_image2d_image_none(
     state: *mut WebGLState,
 ) {
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_tex_image2d_image_none(
             target,
             level,
@@ -4720,7 +4949,7 @@ pub extern "C" fn canvas_native_webgl_tex_image2d_canvas2d(
 
     canvas.read_pixels_into(bytes.as_mut_slice(), (0, 0), (width as i32, height as i32));
 
-    state.post(move |state| {
+    state.call(move |state| {
         let mut bytes = bytes;
         if state.get_unpack_premultiply_alpha() {
             crate::webgl::canvas_source::premultiply_in_place(&mut bytes);
@@ -4759,7 +4988,7 @@ pub extern "C" fn canvas_native_webgl_tex_image2d_webgpu(
     else {
         return false;
     };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_tex_image2d(
             target,
             level,
@@ -4791,7 +5020,7 @@ pub extern "C" fn canvas_native_webgl_tex_image2d_webgl(
     let state = unsafe { &*state };
     let webgl = unsafe { &*webgl };
     let (width, height, pixels) = webgl.read_drawing_buffer();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_tex_image2d(
             target,
             level,
@@ -4825,7 +5054,7 @@ pub extern "C" fn canvas_native_webgl_tex_image2d(
     let buf = unsafe { std::slice::from_raw_parts(buf, size) };
     let state = unsafe { &*state };
     let buf = buf.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_tex_image2d(
             target,
             level,
@@ -4855,7 +5084,7 @@ pub extern "C" fn canvas_native_webgl_tex_image2d_none(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_tex_image2d_none(
             target,
             level,
@@ -4906,7 +5135,7 @@ pub extern "C" fn canvas_native_webgl_tex_parameterf(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_tex_parameterf(target, pname, param, state)
     })
 }
@@ -4920,7 +5149,7 @@ pub extern "C" fn canvas_native_webgl_tex_parameteri(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_tex_parameteri(target, pname, param, state)
     })
 }
@@ -4983,7 +5212,7 @@ pub extern "C" fn canvas_native_webgl_tex_sub_image2d_canvas2d(
 
     canvas.read_pixels_into(bytes.as_mut_slice(), (0, 0), (width as i32, height as i32));
 
-    state.post(move |state| {
+    state.call(move |state| {
         let mut bytes = bytes;
         if state.get_unpack_premultiply_alpha() {
             crate::webgl::canvas_source::premultiply_in_place(&mut bytes);
@@ -5023,7 +5252,7 @@ pub extern "C" fn canvas_native_webgl_tex_sub_image2d_webgpu(
     else {
         return false;
     };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_tex_sub_image2d(
             target,
             level,
@@ -5056,7 +5285,7 @@ pub extern "C" fn canvas_native_webgl_tex_sub_image2d_webgl(
     let state = unsafe { &*state };
     let webgl = unsafe { &*webgl };
     let (width, height, pixels) = webgl.read_drawing_buffer();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_tex_sub_image2d(
             target,
             level,
@@ -5090,7 +5319,7 @@ pub extern "C" fn canvas_native_webgl_tex_sub_image2d(
     let buf = unsafe { std::slice::from_raw_parts(buf, size) };
     let state = unsafe { &*state };
     let buf = buf.to_vec();
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_tex_sub_image2d(
             target, level, xoffset, yoffset, width, height, format, image_type, &buf, state,
         )
@@ -5112,7 +5341,7 @@ pub extern "C" fn canvas_native_webgl_tex_sub_image2d_offset(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_tex_sub_image2d_offset(
             target, level, xoffset, yoffset, width, height, format, image_type, offset, state,
         )
@@ -5123,7 +5352,7 @@ pub extern "C" fn canvas_native_webgl_tex_sub_image2d_offset(
 pub extern "C" fn canvas_native_webgl_uniform1f(location: i32, v0: f32, state: *mut WebGLState) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_uniform1f(location, v0, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_uniform1f(location, v0, state))
 }
 
 #[no_mangle]
@@ -5136,7 +5365,7 @@ pub extern "C" fn canvas_native_webgl_uniform1fv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform1fv(location, value.as_slice(), state)
     })
 }
@@ -5145,7 +5374,7 @@ pub extern "C" fn canvas_native_webgl_uniform1fv(
 pub extern "C" fn canvas_native_webgl_uniform1i(location: i32, v0: i32, state: *mut WebGLState) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_uniform1i(location, v0, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_uniform1i(location, v0, state))
 }
 
 #[no_mangle]
@@ -5158,7 +5387,7 @@ pub extern "C" fn canvas_native_webgl_uniform1iv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform1iv(location, value.as_slice(), state)
     })
 }
@@ -5172,7 +5401,7 @@ pub extern "C" fn canvas_native_webgl_uniform2f(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform2f(location, v0, v1, state)
     })
 }
@@ -5187,7 +5416,7 @@ pub extern "C" fn canvas_native_webgl_uniform2fv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform2fv(location, value.as_slice(), state)
     })
 }
@@ -5201,7 +5430,7 @@ pub extern "C" fn canvas_native_webgl_uniform2i(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform2i(location, v0, v1, state)
     })
 }
@@ -5216,7 +5445,7 @@ pub extern "C" fn canvas_native_webgl_uniform2iv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform2iv(location, value.as_slice(), state)
     })
 }
@@ -5231,7 +5460,7 @@ pub extern "C" fn canvas_native_webgl_uniform3f(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform3f(location, v0, v1, v2, state)
     })
 }
@@ -5246,7 +5475,7 @@ pub extern "C" fn canvas_native_webgl_uniform3fv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform3fv(location, value.as_slice(), state)
     })
 }
@@ -5261,7 +5490,7 @@ pub extern "C" fn canvas_native_webgl_uniform3i(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform3i(location, v0, v1, v2, state)
     })
 }
@@ -5276,7 +5505,7 @@ pub extern "C" fn canvas_native_webgl_uniform3iv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform3iv(location, value.as_slice(), state)
     })
 }
@@ -5292,7 +5521,7 @@ pub extern "C" fn canvas_native_webgl_uniform4f(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform4f(location, v0, v1, v2, v3, state)
     })
 }
@@ -5307,7 +5536,7 @@ pub extern "C" fn canvas_native_webgl_uniform4fv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform4fv(location, value.as_slice(), state)
     })
 }
@@ -5323,7 +5552,7 @@ pub extern "C" fn canvas_native_webgl_uniform4i(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform4i(location, v0, v1, v2, v3, state)
     })
 }
@@ -5338,7 +5567,7 @@ pub extern "C" fn canvas_native_webgl_uniform4iv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform4iv(location, value.as_slice(), state)
     })
 }
@@ -5354,7 +5583,7 @@ pub extern "C" fn canvas_native_webgl_uniform_matrix2fv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform_matrix2fv(
             location, transpose, value.as_slice(), state,
         )
@@ -5372,7 +5601,7 @@ pub extern "C" fn canvas_native_webgl_uniform_matrix3fv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform_matrix3fv(
             location, transpose, value.as_slice(), state,
         )
@@ -5390,7 +5619,7 @@ pub extern "C" fn canvas_native_webgl_uniform_matrix4fv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_uniform_matrix4fv(
             location, transpose, value.as_slice(), state,
         )
@@ -5401,14 +5630,14 @@ pub extern "C" fn canvas_native_webgl_uniform_matrix4fv(
 pub extern "C" fn canvas_native_webgl_use_program(program: u32, state: *mut WebGLState) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| canvas_webgl::webgl::canvas_native_webgl_use_program(program, state))
+    state.call(move |state| canvas_webgl::webgl::canvas_native_webgl_use_program(program, state))
 }
 
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_validate_program(program: u32, state: *mut WebGLState) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_validate_program(program, state)
     })
 }
@@ -5417,7 +5646,7 @@ pub extern "C" fn canvas_native_webgl_validate_program(program: u32, state: *mut
 pub extern "C" fn canvas_native_webgl_vertex_attrib1f(index: u32, v0: f32, state: *mut WebGLState) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_vertex_attrib1f(index, v0, state)
     })
 }
@@ -5432,7 +5661,7 @@ pub extern "C" fn canvas_native_webgl_vertex_attrib1fv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_vertex_attrib1fv(index, value.as_slice(), state)
     })
 }
@@ -5446,7 +5675,7 @@ pub extern "C" fn canvas_native_webgl_vertex_attrib2f(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_vertex_attrib2f(index, v0, v1, state)
     })
 }
@@ -5461,7 +5690,7 @@ pub extern "C" fn canvas_native_webgl_vertex_attrib2fv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_vertex_attrib2fv(index, value.as_slice(), state)
     })
 }
@@ -5476,7 +5705,7 @@ pub extern "C" fn canvas_native_webgl_vertex_attrib3f(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_vertex_attrib3f(index, v0, v1, v2, state)
     })
 }
@@ -5491,7 +5720,7 @@ pub extern "C" fn canvas_native_webgl_vertex_attrib3fv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_vertex_attrib3fv(index, value.as_slice(), state)
     })
 }
@@ -5507,7 +5736,7 @@ pub extern "C" fn canvas_native_webgl_vertex_attrib4f(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_vertex_attrib4f(index, v0, v1, v2, v3, state)
     })
 }
@@ -5522,7 +5751,7 @@ pub extern "C" fn canvas_native_webgl_vertex_attrib4fv(
     assert!(!state.is_null());
     let state = unsafe { &*state };
     let value = copy_small(value, size);
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_vertex_attrib4fv(index, value.as_slice(), state)
     })
 }
@@ -5539,7 +5768,7 @@ pub extern "C" fn canvas_native_webgl_vertex_attrib_pointer(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_vertex_attrib_pointer(
             index, size, d_type, normalized, stride, offset, state,
         )
@@ -5556,7 +5785,7 @@ pub extern "C" fn canvas_native_webgl_viewport(
 ) {
     assert!(!state.is_null());
     let state = unsafe { &*state };
-    state.post(move |state| {
+    state.call(move |state| {
         canvas_webgl::webgl::canvas_native_webgl_viewport(x, y, width, height, state)
     })
 }

@@ -106,6 +106,30 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	// ELEMENT_ARRAY_BUFFER is vertex array state, so it is kept on the bound vertex array.
 	_vertexArray: any = null;
 	protected _defaultVertexArray: { _elementArrayBuffer?: WebGLBuffer | null } = {};
+	/** Set while WEBGL_lose_context has the context lost. */
+	_lost = false;
+	_loseContext: WEBGL_lose_context | null = null;
+
+	/** @internal WEBGL_lose_context lost the context. */
+	_contextLost() {
+		this._lost = true;
+	}
+
+	/** @internal The context came back as a new one: nothing is bound. */
+	_contextRestored() {
+		this._lost = false;
+		this._drawFramebuffer = null;
+		this._readFramebuffer = null;
+		this._pixelPackBuffer = null;
+		this._arrayBuffer = null;
+		this._renderbuffer = null;
+		this._program = null;
+		this._activeTexture = 0;
+		this._textures = [];
+		this._vertexArray = null;
+		this._defaultVertexArray = {};
+		this._flipY = false;
+	}
 
 	/** A binding getParameter answers from what was bound; `undefined` for any other pname. */
 	protected _trackedBinding(pname: number): WebGLFramebuffer | WebGLRenderbuffer | WebGLBuffer | WebGLProgram | WebGLTexture | null | undefined {
@@ -212,6 +236,9 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	get drawingBufferHeight() {
+		if (this._lost) {
+			return 0;
+		}
 		if (__ANDROID__) {
 			return this._canvas?.drawingBufferHeight ?? this.native.drawingBufferHeight;
 		}
@@ -219,6 +246,9 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	get drawingBufferWidth() {
+		if (this._lost) {
+			return 0;
+		}
 		if (__ANDROID__) {
 			return this._canvas?.drawingBufferWidth ?? this.native.drawingBufferWidth;
 		}
@@ -464,34 +494,39 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	createBuffer(): WebGLBuffer {
+	createBuffer(): WebGLBuffer | null {
 		const id = this.native.createBuffer();
-		return new WebGLBuffer(id);
+		return id ? new WebGLBuffer(id) : null;
 	}
 
 	@profile
-	createFramebuffer(): WebGLFramebuffer {
-		return new WebGLFramebuffer(this.native.createFramebuffer());
+	createFramebuffer(): WebGLFramebuffer | null {
+		const id = this.native.createFramebuffer();
+		return id ? new WebGLFramebuffer(id) : null;
 	}
 
 	@profile
-	createProgram(): WebGLProgram {
-		return new WebGLProgram(this.native.createProgram());
+	createProgram(): WebGLProgram | null {
+		const id = this.native.createProgram();
+		return id ? new WebGLProgram(id) : null;
 	}
 
 	@profile
-	createRenderbuffer(): WebGLRenderbuffer {
-		return new WebGLRenderbuffer(this.native.createRenderbuffer());
+	createRenderbuffer(): WebGLRenderbuffer | null {
+		const id = this.native.createRenderbuffer();
+		return id ? new WebGLRenderbuffer(id) : null;
 	}
 
 	@profile
-	createShader(type: number): WebGLShader {
-		return new WebGLShader(this.native.createShader(type));
+	createShader(type: number): WebGLShader | null {
+		const id = this.native.createShader(type);
+		return id ? new WebGLShader(id) : null;
 	}
 
 	@profile
-	createTexture(): WebGLTexture {
-		return new WebGLTexture(this.native.createTexture());
+	createTexture(): WebGLTexture | null {
+		const id = this.native.createTexture();
+		return id ? new WebGLTexture(id) : null;
 	}
 
 	@profile
@@ -829,7 +864,8 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 				case 'WEBGL_clip_cull_distance':
 					return new WEBGL_clip_cull_distance();
 				case 'WEBGL_lose_context':
-					return new WEBGL_lose_context(ext);
+					// One per context, so restoreContext still reaches it after a loss.
+					return (this._loseContext ??= new WEBGL_lose_context(ext, this));
 				case 'WEBGL_depth_texture':
 					return new WEBGL_depth_texture(ext);
 				case 'WEBGL_draw_buffers':
@@ -884,6 +920,9 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	getParameter(pname: number): number[] | number | WebGLBuffer | WebGLProgram | WebGLFramebuffer | WebGLRenderbuffer | WebGLTexture | Uint32Array | Int32Array | Float32Array | string | null {
+		if (this._lost) {
+			return null;
+		}
 		const tracked = this._trackedBinding(pname);
 		if (tracked !== undefined) {
 			return tracked;

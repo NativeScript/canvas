@@ -440,6 +440,10 @@ unsafe fn run_words(state: *const WebGLState, words: *const u32, len: usize) -> 
     if state.is_null() || words.is_null() || len == 0 {
         return false;
     }
+    // Recorded calls are WebGL calls: none run while the context is lost.
+    if unsafe { &*state }.is_api_lost() {
+        return false;
+    }
     let words = unsafe { std::slice::from_raw_parts(words, len) };
     let (valid, drew) = scan(words);
     if valid == 0 {

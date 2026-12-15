@@ -38,8 +38,6 @@ const pngPath = path.join(tmp, 'red.png');
 fs.writeFileSync(pngPath, png());
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 
-// ---------------------------------------------------------------------------------------------
-
 test('DOMMatrix: constructor forms and every accessor', () => {
 	const identity = new DOMMatrix();
 	assert.deepEqual(['a', 'b', 'c', 'd', 'e', 'f'].map((k) => identity[k]), [1, 0, 0, 1, 0, 0]);
@@ -150,8 +148,6 @@ test('CanvasPattern.setTransform(DOMMatrix)', () => {
 	pattern.setTransform({}); // ignored
 });
 
-// ---------------------------------------------------------------------------------------------
-
 test('TextEncoder', () => {
 	const encoder = new TextEncoder('utf8');
 	assert.equal(encoder.encoding, 'utf-8');
@@ -184,8 +180,6 @@ test('TextDecoder: any buffer or view, read in place', async () => {
 	assert.equal(utf16.encoding, 'utf-16le');
 	assert.equal(utf16.decode(new Uint8Array([104, 0, 105, 0])), 'hi');
 });
-
-// ---------------------------------------------------------------------------------------------
 
 test('ImageAsset: sync loads', () => {
 	const bytes = png();
@@ -244,8 +238,6 @@ test('ImageAsset: *Cb loads call back once with (done)', async () => {
 	assert.equal(await new ImageAsset().fromFile(pngPath), true);
 	assert.equal(await new ImageAsset().fromBytes(1, 1, new Uint8Array(4)), true);
 });
-
-// ---------------------------------------------------------------------------------------------
 
 test('createImageBitmap: encoded bytes, all argument forms', async () => {
 	const bytes = png();
@@ -339,8 +331,6 @@ test('ImageBitmap: close, fromAsset, __getRef', async () => {
 	bitmap.close();
 	assert.deepEqual([bitmap.width, bitmap.height], [0, 0]);
 });
-
-// ---------------------------------------------------------------------------------------------
 
 test('readFile / getMime', async () => {
 	const expected = fs.readFileSync(pngPath);

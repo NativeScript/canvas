@@ -302,7 +302,7 @@
 	/** Where the last `span` starts. */
 	let from = 0;
 
-	/** How many elements to record from `from`, or -1 to leave the call to native. Only WebGL 2 takes srcOffset and srcLength. */
+	/** Elements to record from `from`; -1 leaves the call to native. */
 	function span(values, srcOffset, srcLength, v2) {
 		if (typeof values !== 'object' || values === null) return -1;
 		const length = values.length;

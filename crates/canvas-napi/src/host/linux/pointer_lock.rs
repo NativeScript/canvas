@@ -392,7 +392,7 @@ pub enum LockResult {
 }
 
 /// Locks the pointer in place over `view`'s window until the lock is dropped or the compositor
-/// unlocks it (the window lost focus). One-shot, as in browsers.
+/// unlocks it (the window lost focus). One-shot.
 pub fn lock(view: &CanvasView) -> LockResult {
   let Some(native) = view.native() else {
     return LockResult::Unavailable;

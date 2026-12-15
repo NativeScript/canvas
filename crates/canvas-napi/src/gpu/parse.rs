@@ -122,9 +122,7 @@ pub(crate) fn type_error(message: impl Into<String>) -> Error {
   Error::new(Status::InvalidArg, message.into())
 }
 
-// ---------------------------------------------------------------------------------------------
 // Dictionaries
-// ---------------------------------------------------------------------------------------------
 
 /// `ParseExtent3d`: `[w, h?, d?]` or `{width, height?, depthOrArrayLayers?}`; defaults (0, 1, 1).
 pub(crate) fn extent3d(value: Option<&Unknown>) -> CanvasExtent3d {
@@ -304,9 +302,7 @@ pub(crate) fn constants(value: Option<&Unknown>) -> Option<CanvasConstants> {
   Some(ret)
 }
 
-// ---------------------------------------------------------------------------------------------
 // Enums (the WebGPU strings)
-// ---------------------------------------------------------------------------------------------
 
 pub(crate) fn texture_format(value: &str) -> Option<CanvasGPUTextureFormat> {
   let value = CString::new(value).ok()?;

@@ -78,8 +78,7 @@ unsafe extern "C" fn run_recorded(_: sys::napi_env, _: sys::napi_callback_info) 
   ptr::null_mut()
 }
 
-/// `CanvasModule.flushWebGLCommands()`: runs this thread's recorded WebGL calls now, for hosts that
-/// hand a context to other native code within the task. A no-op when nothing is recorded.
+/// Runs this thread's recorded WebGL calls now, for hosts that hand a context to other native code.
 #[napi_derive::napi(js_name = "flushWebGLCommands")]
 pub fn flush_web_gl_commands() {
   canvas_c::canvas_native_webgl_run_recorded();

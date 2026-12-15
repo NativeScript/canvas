@@ -37,7 +37,7 @@ mod compute_pass_encoder;
 mod compute_pipeline;
 pub mod context;
 mod device;
-mod enums;
+pub(crate) mod enums;
 mod external_texture;
 mod handle;
 mod limits;

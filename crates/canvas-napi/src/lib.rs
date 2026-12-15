@@ -36,6 +36,7 @@ pub fn install_global(exports: napi::bindgen_prelude::Object, env: napi::Env) ->
   host::linux::init();
   frame::install_flush_scheduler(env.raw())?;
   gl::constants::install(env.raw(), napi::JsValue::raw(&exports))?;
+  gpu::enums::install_namespaces(env.raw(), napi::JsValue::raw(&exports))?;
   fast::install(env.raw(), napi::JsValue::raw(&exports))?;
   install_canvases_behind(env.raw(), napi::JsValue::raw(&exports));
   let mut global = env.get_global()?;

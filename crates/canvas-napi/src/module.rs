@@ -21,9 +21,7 @@ use crate::c2d::CanvasRenderingContext2D;
 use crate::image_asset::ImageAsset;
 use crate::image_bitmap::{self, BitmapSource, ImageBitmap, Rect};
 
-// ---------------------------------------------------------------------------------------------
 // Worker pool
-// ---------------------------------------------------------------------------------------------
 
 type Job = Box<dyn FnOnce() + Send + 'static>;
 
@@ -60,9 +58,7 @@ pub(crate) fn spawn(job: impl FnOnce() + Send + 'static) {
   }
 }
 
-// ---------------------------------------------------------------------------------------------
 // Argument helpers
-// ---------------------------------------------------------------------------------------------
 
 /// `value` as a `#[napi]` class instance, if it is one (checked with `instanceof` and the type
 /// tag, as napi-rs checks `Either` arguments), for arguments that take several kinds of object.
@@ -141,9 +137,7 @@ impl ToNapiValue for JsRaw {
   }
 }
 
-// ---------------------------------------------------------------------------------------------
 // Byte arguments
-// ---------------------------------------------------------------------------------------------
 
 /// The bytes of an `ArrayBuffer` or any `ArrayBufferView` (typed array or `DataView`), read in
 /// place: the view's window only, whatever its element type (the V8 bindings' `GetBufferBytes`).
@@ -332,9 +326,7 @@ unsafe fn u8_buffer_to_arraybuffer(
   Ok(value.raw())
 }
 
-// ---------------------------------------------------------------------------------------------
 // createImageBitmap
-// ---------------------------------------------------------------------------------------------
 
 type BitmapCallback<'a> =
   Function<'a, FnArgs<(Option<String>, Option<ImageBitmap>)>, UnknownReturnValue>;
@@ -475,9 +467,7 @@ pub fn create_image_bitmap(
   Ok(())
 }
 
-// ---------------------------------------------------------------------------------------------
 // readFile / getMime
-// ---------------------------------------------------------------------------------------------
 
 /// A file's bytes, as an `ArrayBuffer` (no copy).
 pub struct FileBytes(*mut U8Buffer);
@@ -624,9 +614,7 @@ pub fn get_mime(
   read_file_with(path, callback, |file| file.buffer)
 }
 
-// ---------------------------------------------------------------------------------------------
 // Fonts
-// ---------------------------------------------------------------------------------------------
 
 fn alias_of(alias: &Unknown) -> Option<CString> {
   as_string(alias).and_then(|alias| CString::new(alias).ok())
@@ -681,9 +669,7 @@ pub fn add_font_data(alias: Unknown, data: Unknown) {
   );
 }
 
-// ---------------------------------------------------------------------------------------------
 // Base64
-// ---------------------------------------------------------------------------------------------
 
 /// `__base64Encode(value)`: base64 of the string's UTF-8 bytes (`""` for `""`).
 #[napi(js_name = "__base64Encode")]

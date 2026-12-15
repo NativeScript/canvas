@@ -316,8 +316,7 @@ pub(crate) fn canvas_caught_up(behind: Behind) {
 }
 
 /// How many of the calling thread's threaded canvases are behind. The JS side holds
-/// requestAnimationFrame back while any are, as a browser does when its compositor falls behind,
-/// rather than queue more work.
+/// requestAnimationFrame back while any are, rather than queue more work.
 #[no_mangle]
 pub extern "C" fn canvas_native_canvases_behind() -> u32 {
     behind_counter().load(Ordering::Acquire)

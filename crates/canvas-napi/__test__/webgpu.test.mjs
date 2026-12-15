@@ -21,9 +21,7 @@ const ShaderStage = { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 };
 // Utils.ts parseVertexFormat('float32x2')
 const FLOAT32X2 = 28;
 
-// ---------------------------------------------------------------------------------------------
 // The shapes of packages/canvas/WebGPU/*.ts
-// ---------------------------------------------------------------------------------------------
 
 let gpu;
 // GPU.ts
@@ -185,8 +183,6 @@ async function readBuffer(device, source, size, offset = 0) {
 	readback.destroy();
 	return bytes;
 }
-
-// ---------------------------------------------------------------------------------------------
 
 let adapter;
 let device;

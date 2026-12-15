@@ -22,6 +22,7 @@ mod host;
 mod frame;
 mod logger;
 mod fast;
+mod recorder;
 mod webidl;
 mod image_bitmap;
 mod offscreen;
@@ -38,6 +39,7 @@ pub fn install_global(exports: napi::bindgen_prelude::Object, env: napi::Env) ->
   gl::constants::install(env.raw(), napi::JsValue::raw(&exports))?;
   gpu::enums::install_namespaces(env.raw(), napi::JsValue::raw(&exports))?;
   fast::install(env.raw(), napi::JsValue::raw(&exports))?;
+  recorder::install(env.raw(), napi::JsValue::raw(&exports))?;
   install_canvases_behind(env.raw(), napi::JsValue::raw(&exports));
   let mut global = env.get_global()?;
   if !global.has_named_property("CanvasModule")? {

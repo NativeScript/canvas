@@ -104,6 +104,8 @@ pub fn mark_dirty(slot: &Rc<FrameSlot>) {
 /// Flushes every queued, still-alive, dirty and unpaused context. Called by the host at the end
 /// of a frame (and by `CanvasModule.__flushAll()`).
 pub fn flush_all() {
+  // Recorded WebGL calls first, so the contexts they draw to are queued below.
+  canvas_c::canvas_native_webgl_run_recorded();
   let mut pending = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
   pending.extend(RETRY.with(|r| std::mem::take(&mut *r.borrow_mut())));
   let pending: Vec<_> = pending.iter().filter_map(Weak::upgrade).collect();

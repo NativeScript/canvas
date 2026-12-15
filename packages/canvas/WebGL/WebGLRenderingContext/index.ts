@@ -191,6 +191,10 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	set recordCommands(value: boolean) {
 		const context = this._context;
+		// Recorded here already; the module's recorder would be a second buffer.
+		if (context && context.recordCommands === true) {
+			context.recordCommands = false;
+		}
 		const record = !!value && !!context && typeof context.__runCommands === 'function';
 		if (record === (this._commands !== null)) {
 			return;

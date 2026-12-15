@@ -465,7 +465,7 @@ impl WebGLState {
         }
     }
 
-    #[cfg(any(target_os = "android", target_os = "linux"))]
+    #[cfg(any(target_os = "android", target_os = "linux", target_os = "windows"))]
     pub fn resize_pbuffer(&mut self, width: i32, height: i32) {
         // A new pbuffer starts blank; layout calls this without a size change.
         if self.context.is_pbuffer() && self.context.get_surface_dimensions() == (width, height) {

@@ -40,6 +40,7 @@ pub fn install_global(exports: napi::bindgen_prelude::Object, env: napi::Env) ->
   gpu::enums::install_namespaces(env.raw(), napi::JsValue::raw(&exports))?;
   fast::install(env.raw(), napi::JsValue::raw(&exports))?;
   recorder::install(env.raw(), napi::JsValue::raw(&exports))?;
+  js::call_script(env.raw(), include_str!("gl/canvas.js"), &[napi::JsValue::raw(&exports)])?;
   install_canvases_behind(env.raw(), napi::JsValue::raw(&exports));
   let mut global = env.get_global()?;
   if !global.has_named_property("CanvasModule")? {

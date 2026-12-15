@@ -637,27 +637,11 @@ fn has_view(inner: &Inner) -> bool {
 }
 
 fn resize_webgl_offscreen(state: &WebGLState, width: u32, height: u32) {
-    let (width, height) = (width as i32, height as i32);
-    #[cfg(any(target_os = "ios", target_os = "tvos", target_os = "visionos"))]
-    state.post(move |state| state.resize_drawable(width, height));
-    #[cfg(any(target_os = "android", target_os = "linux"))]
-    state.post(move |state| {
-        state.make_current();
-        state.resize_pbuffer(width, height);
-    });
-    #[cfg(target_os = "windows")]
-    state.post(move |state| {
-        state.resize_texture_surface(width, height);
-    });
-    #[cfg(not(any(
-        target_os = "ios",
-        target_os = "tvos",
-        target_os = "visionos",
-        target_os = "android",
-        target_os = "windows",
-        target_os = "linux"
-    )))]
-    let _ = (state, width, height);
+    crate::webgl::canvas_native_webgl_resize_offscreen(
+        state as *const WebGLState as *mut WebGLState,
+        width as i32,
+        height as i32,
+    );
 }
 
 #[repr(C)]

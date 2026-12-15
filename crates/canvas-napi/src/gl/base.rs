@@ -43,6 +43,12 @@ macro_rules! impl_webgl_context {
   }
 
 
+      /// Resizes and clears the drawing buffer of a context made without a view (`gl.canvas`).
+      #[napi(js_name = "__resize")]
+      pub fn resize(&self, width: i32, height: i32) {
+        canvas_c::canvas_native_webgl_resize_offscreen(self.state, width, height);
+      }
+
       #[napi(getter)]
       pub fn get_drawing_buffer_width(&self) -> i32 {
         canvas_c::canvas_native_webgl_state_get_drawing_buffer_width(self.state)

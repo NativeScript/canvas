@@ -235,6 +235,37 @@ pub extern "C" fn canvas_native_webgl_make_current_and_swap_buffers(
 
 /* WebGL */
 
+/// Resizes the drawing buffer of a context with no view and clears it, as setting a canvas's
+/// width or height does. The viewport is left as it is.
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_resize_offscreen(
+    state: *mut WebGLState,
+    width: i32,
+    height: i32,
+) {
+    if state.is_null() {
+        return;
+    }
+    let state = unsafe { &*state };
+    let (width, height) = (width.max(1), height.max(1));
+    state.post(move |state| {
+        #[cfg(any(target_os = "ios", target_os = "tvos", target_os = "visionos"))]
+        state.resize_drawable(width, height);
+        #[cfg(any(target_os = "android", target_os = "linux"))]
+        {
+            state.make_current();
+            state.resize_pbuffer(width, height);
+        }
+        // A context made for a view draws into a texture; one made without, into a pbuffer.
+        #[cfg(target_os = "windows")]
+        if !state.resize_texture_surface(width, height) {
+            state.make_current();
+            state.resize_pbuffer(width, height);
+        }
+        canvas_webgl::webgl::clear_drawing_buffer(state);
+    });
+}
+
 #[no_mangle]
 pub extern "C" fn canvas_native_webgl_resized(_state: *mut WebGLState) {
     //state.get_inner_mut().resized();

@@ -68,3 +68,16 @@ impl std::ops::Deref for AnyArrayBuffer<'_> {
     &self.0
   }
 }
+
+/// Calls `source`, a script whose value is a function, with `args`.
+pub(crate) fn call_script(env: napi::sys::napi_env, source: &str, args: &[napi::sys::napi_value]) -> Result<()> {
+  use napi::sys;
+  use std::ptr;
+  unsafe {
+    let (mut code, mut script, mut global, mut result) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+    napi::check_status!(sys::napi_create_string_utf8(env, source.as_ptr().cast(), source.len() as isize, &mut code))?;
+    napi::check_status!(sys::napi_run_script(env, code, &mut script))?;
+    napi::check_status!(sys::napi_get_global(env, &mut global))?;
+    napi::check_status!(sys::napi_call_function(env, global, script, args.len(), args.as_ptr(), &mut result))
+  }
+}

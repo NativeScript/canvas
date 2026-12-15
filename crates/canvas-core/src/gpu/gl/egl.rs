@@ -1322,6 +1322,12 @@ impl GLContext {
         true
     }
 
+    /// A plain pbuffer, not one wrapping a shared D3D texture.
+    #[cfg(target_os = "windows")]
+    pub fn is_pbuffer(&self) -> bool {
+        self.0.texture.is_none()
+    }
+
     /// The EGL context handle (Linux hosts share its textures with the toolkit).
     pub fn egl_context(&self) -> *mut c_void {
         self.0

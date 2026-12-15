@@ -482,24 +482,34 @@ pub fn canvas_native_webgl_check_frame_buffer_status(target: u32, state: &mut We
     unsafe { gl_bindings::CheckFramebufferStatus(target) }
 }
 
-#[allow(unused_assignments)]
-fn reset(state: &mut WebGLState) {
+/// Clears the whole drawing buffer to its defaults, as a canvas resize does, leaving the
+/// context's own state as it was.
+pub fn clear_drawing_buffer(state: &mut WebGLState) {
     state.make_current();
     unsafe {
-        gl_bindings::Disable(3089 /* GL_SCISSOR_TEST */);
+        let mut framebuffer = 0;
+        gl_bindings::GetIntegerv(gl_bindings::FRAMEBUFFER_BINDING, &mut framebuffer);
+        if framebuffer != 0 {
+            gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, 0);
+        }
+        gl_bindings::Disable(gl_bindings::SCISSOR_TEST);
         gl_bindings::ClearColor(0., 0., 0., 0.);
         gl_bindings::ColorMask(1u8, 1u8, 1u8, 1u8);
-        let mut clear_mask = 16384; /* GL_COLOR_BUFFER_BIT */
+        let mut clear_mask = gl_bindings::COLOR_BUFFER_BIT;
         if state.get_depth() {
             gl_bindings::ClearDepthf(1.);
-            clear_mask = clear_mask | 256; /* GL_DEPTH_BUFFER_BIT */
+            clear_mask |= gl_bindings::DEPTH_BUFFER_BIT;
             gl_bindings::DepthMask(1u8);
         }
-
         if state.get_stencil() {
             gl_bindings::ClearStencil(0);
-            clear_mask = clear_mask | 1024; /* GL_STENCIL_BUFFER_BIT */
-            gl_bindings::StencilMaskSeparate(1028 /* GL_FRONT */, 0xFFFFFFFF);
+            clear_mask |= gl_bindings::STENCIL_BUFFER_BIT;
+            gl_bindings::StencilMaskSeparate(gl_bindings::FRONT, 0xFFFFFFFF);
+        }
+        gl_bindings::Clear(clear_mask);
+        restore_state_after_clear(state);
+        if framebuffer != 0 {
+            gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, framebuffer as u32);
         }
     }
 }

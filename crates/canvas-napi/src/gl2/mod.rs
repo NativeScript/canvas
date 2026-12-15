@@ -18,7 +18,7 @@ use crate::gl2::webgl_vertex_array_object::WebGLVertexArrayObject;
 use napi::bindgen_prelude::Either8;
 use napi::{Either, Env};
 
-use crate::{impl_webgl2_context_constants, impl_webgl_context, impl_webgl_context_constants};
+use crate::impl_webgl_context;
 
 #[napi(custom_finalize)]
 pub struct web_g_l_2_rendering_context {
@@ -1710,5 +1710,3 @@ impl web_g_l_2_rendering_context {
   /* Miscellaneous constants */
 }
 
-impl_webgl_context_constants!(web_g_l_2_rendering_context);
-impl_webgl2_context_constants!(web_g_l_2_rendering_context);

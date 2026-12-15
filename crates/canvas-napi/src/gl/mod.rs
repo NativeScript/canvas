@@ -1,5 +1,5 @@
 pub mod base;
-mod constants;
+pub(crate) mod constants;
 pub mod context_attributes;
 pub mod extensions;
 mod imports;
@@ -18,7 +18,7 @@ use crate::gl2::web_g_l_2_rendering_context;
 use crate::gpu::context::g_p_u_canvas_context;
 use crate::image_asset::ImageAsset;
 use crate::image_bitmap::ImageBitmap;
-use crate::{impl_webgl_context, impl_webgl_context_constants};
+use crate::impl_webgl_context;
 use crate::frame::FrameSlot;
 use crate::module::{as_bool, as_number, property, type_of};
 use napi::bindgen_prelude::BigInt;
@@ -468,4 +468,3 @@ impl web_g_l_rendering_context {
   }
 }
 
-impl_webgl_context_constants!(web_g_l_rendering_context);

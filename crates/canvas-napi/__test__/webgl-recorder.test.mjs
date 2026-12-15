@@ -159,9 +159,7 @@ test('calls the buffer cannot hold go to native, as with recording off', () => {
 		const { p, c } = program(gl);
 		gl.useProgram(p);
 		const out = [];
-		// srcOffset, an array past the inline limit, and offsets native rejects.
-		gl.uniform4fv(c, new Float32Array([0.5, 0.25, 0.125, 1, 9, 9, 9, 9]), 4);
-		out.push(Array.from(gl.getUniform(p, c)), gl.getError());
+		// An array past the inline limit, and offsets native rejects.
 		gl.uniform4fv(c, new Float32Array(8192).fill(0.5));
 		out.push(Array.from(gl.getUniform(p, c)), gl.getError());
 		gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_SHORT, -2);
@@ -171,8 +169,67 @@ test('calls the buffer cannot hold go to native, as with recording off', () => {
 		return out;
 	});
 	assert.deepEqual(results[0], results[1]);
-	assert.equal(results[0][4], 0x0501, 'a negative offset is INVALID_VALUE');
-	assert.equal(results[0][5], 0x0502, 'an offset not a multiple of the index size is INVALID_OPERATION');
+	assert.equal(results[0][2], 0x0501, 'a negative offset is INVALID_VALUE');
+	assert.equal(results[0][3], 0x0502, 'an offset not a multiple of the index size is INVALID_OPERATION');
+});
+
+test('srcOffset and srcLength are recorded, as WebGL 2 reads them', () => {
+	const gl = context();
+	const { p, m, c } = program(gl);
+	gl.useProgram(p);
+	const data = new Float32Array([9, 9, 9, 9, 0.5, 0.25, 0.125, 1, 7, 7, 7, 7]);
+	gl.uniform4fv(c, data, 4, 4);
+	assert.ok(recorded(gl) > 0, 'recorded, not sent to native');
+	assert.deepEqual(Array.from(gl.getUniform(p, c)), [0.5, 0.25, 0.125, 1]);
+	gl.uniform4fv(c, data, 8);
+	assert.deepEqual(Array.from(gl.getUniform(p, c)), [7, 7, 7, 7], 'srcLength 0 reads to the end');
+	gl.uniform4fv(c, [1, 2, 3, 4, 0, 0.5, 0, 1], 4, 0);
+	assert.deepEqual(Array.from(gl.getUniform(p, c)), [0, 0.5, 0, 1], 'from a plain array');
+	const matrices = new Float32Array(32);
+	matrices.set([2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1], 16);
+	gl.uniformMatrix4fv(m, false, matrices, 16, 16);
+	assert.ok(recorded(gl) > 0);
+	assert.deepEqual(Array.from(gl.getUniform(p, m)), Array.from(matrices.subarray(16)));
+	assert.equal(gl.getError(), 0);
+	gl.uniformMatrix4fv(m, false, matrices.subarray(16), 0);
+	assert.ok(recorded(gl) > 0, 'an explicit srcOffset of 0 is recorded too');
+	assert.equal(gl.getError(), 0);
+});
+
+test('WebGL 1 has no srcOffset, so extra arguments are ignored', () => {
+	const gl = CanvasModule.createWebGLContext({ version: 1 }, SIZE, SIZE);
+	const shader = (type, source) => {
+		const s = gl.createShader(type);
+		gl.shaderSource(s, source);
+		gl.compileShader(s);
+		return s;
+	};
+	const p = gl.createProgram();
+	gl.attachShader(p, shader(gl.VERTEX_SHADER, 'void main() { gl_Position = vec4(0.0); }'));
+	gl.attachShader(p, shader(gl.FRAGMENT_SHADER, 'precision mediump float; uniform vec4 c; void main() { gl_FragColor = c; }'));
+	gl.linkProgram(p);
+	gl.useProgram(p);
+	const c = gl.getUniformLocation(p, 'c');
+	gl.uniform4fv(c, new Float32Array([0.5, 0.25, 0.125, 1]), 2, 1);
+	assert.ok(recorded(gl) > 0);
+	assert.deepEqual(Array.from(gl.getUniform(p, c)), [0.5, 0.25, 0.125, 1]);
+	assert.equal(gl.getError(), 0);
+});
+
+test('flushWebGLCommands runs what every context recorded', () => {
+	const a = context();
+	const b = CanvasModule.createWebGLContext({ version: 1 }, SIZE, SIZE);
+	a.clearColor(1, 0, 0, 1);
+	a.clear(a.COLOR_BUFFER_BIT);
+	b.clearColor(0, 0, 1, 1);
+	b.clear(b.COLOR_BUFFER_BIT);
+	assert.ok(recorded(a) > 0 && recorded(b) > 0);
+	CanvasModule.flushWebGLCommands();
+	assert.equal(recorded(a), 0);
+	assert.equal(recorded(b), 0);
+	assert.equal(a.recordCommands, true, 'recording carries on');
+	assert.deepEqual(Array.from(pixels(a).subarray(0, 4)), [255, 0, 0, 255]);
+	CanvasModule.flushWebGLCommands();
 });
 
 test('turning recording off runs what is recorded, and calls go to native after', () => {

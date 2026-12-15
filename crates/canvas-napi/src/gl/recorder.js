@@ -299,49 +299,73 @@
 		w[0] = at + 5;
 	}
 
-	function floats1(r, op, a, values) {
+	/** Where the last `span` starts. */
+	let from = 0;
+
+	/** How many elements to record from `from`, or -1 to leave the call to native. Only WebGL 2 takes srcOffset and srcLength. */
+	function span(values, srcOffset, srcLength, v2) {
+		if (typeof values !== 'object' || values === null) return -1;
 		const length = values.length;
+		if (typeof length !== 'number') return -1;
+		from = 0;
+		let count = length;
+		if (v2 && (srcOffset !== undefined || srcLength !== undefined)) {
+			const offset = srcOffset >>> 0;
+			const n = srcLength >>> 0;
+			if (offset > length || n > length - offset) return -1;
+			from = offset;
+			count = n === 0 ? length - offset : n;
+		}
+		return count <= MAX_ARRAY ? count : -1;
+	}
+
+	function copy(target, at, values, count) {
+		if (from === 0 && count === values.length) {
+			target.set(values, at);
+		} else {
+			for (let i = 0; i < count; i++) target[at + i] = values[from + i];
+		}
+	}
+
+	function floats1(r, op, a, values, length) {
 		const at = begin(r, 3 + length);
 		const w = r.w;
 		w[at] = op;
 		w[at + 1] = a;
 		w[at + 2] = length;
-		r.f.set(values, at + 3);
+		copy(r.f, at + 3, values, length);
 		w[0] = at + 2 + length;
 	}
 
-	function floats2(r, op, a, b, values) {
-		const length = values.length;
+	function floats2(r, op, a, b, values, length) {
 		const at = begin(r, 4 + length);
 		const w = r.w;
 		w[at] = op;
 		w[at + 1] = a;
 		w[at + 2] = b;
 		w[at + 3] = length;
-		r.f.set(values, at + 4);
+		copy(r.f, at + 4, values, length);
 		w[0] = at + 3 + length;
 	}
 
-	function words1(r, op, a, values) {
-		const length = values.length;
+	function words1(r, op, a, values, length) {
 		const at = begin(r, 3 + length);
 		const w = r.w;
 		w[at] = op;
 		w[at + 1] = a;
 		w[at + 2] = length;
-		w.set(values, at + 3);
+		copy(w, at + 3, values, length);
 		w[0] = at + 2 + length;
 	}
 
-	function words2(r, op, a, b, values) {
-		const length = values.length;
+	function words2(r, op, a, b, values, length) {
 		const at = begin(r, 4 + length);
 		const w = r.w;
 		w[at] = op;
 		w[at + 1] = a;
 		w[at + 2] = b;
 		w[at + 3] = length;
-		w.set(values, at + 4);
+		copy(w, at + 4, values, length);
 		w[0] = at + 3 + length;
 	}
 
@@ -723,24 +747,26 @@
 				u2(r, UNIFORM1I, id, x);
 			},
 		uniform1fv: (native, v2) =>
-			function uniform1fv(location, values, srcOffset) {
+			function uniform1fv(location, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				floats1(r, UNIFORM1FV, id, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				floats1(r, UNIFORM1FV, id, values, count);
 			},
 		uniform1iv: (native, v2) =>
-			function uniform1iv(location, values, srcOffset) {
+			function uniform1iv(location, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				words1(r, UNIFORM1IV, id, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				words1(r, UNIFORM1IV, id, values, count);
 			},
 		uniform2f: (native, v2) =>
 			function uniform2f(location, x, y) {
@@ -763,24 +789,26 @@
 				u3(r, UNIFORM2I, id, x, y);
 			},
 		uniform2fv: (native, v2) =>
-			function uniform2fv(location, values, srcOffset) {
+			function uniform2fv(location, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				floats1(r, UNIFORM2FV, id, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				floats1(r, UNIFORM2FV, id, values, count);
 			},
 		uniform2iv: (native, v2) =>
-			function uniform2iv(location, values, srcOffset) {
+			function uniform2iv(location, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				words1(r, UNIFORM2IV, id, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				words1(r, UNIFORM2IV, id, values, count);
 			},
 		uniform3f: (native, v2) =>
 			function uniform3f(location, x, y, z) {
@@ -803,24 +831,26 @@
 				u4(r, UNIFORM3I, id, x, y, z);
 			},
 		uniform3fv: (native, v2) =>
-			function uniform3fv(location, values, srcOffset) {
+			function uniform3fv(location, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				floats1(r, UNIFORM3FV, id, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				floats1(r, UNIFORM3FV, id, values, count);
 			},
 		uniform3iv: (native, v2) =>
-			function uniform3iv(location, values, srcOffset) {
+			function uniform3iv(location, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				words1(r, UNIFORM3IV, id, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				words1(r, UNIFORM3IV, id, values, count);
 			},
 		uniform4f: (native, v2) =>
 			function uniform4f(location, x, y, z, w) {
@@ -843,54 +873,59 @@
 				u5(r, UNIFORM4I, id, x, y, z, w);
 			},
 		uniform4fv: (native, v2) =>
-			function uniform4fv(location, values, srcOffset) {
+			function uniform4fv(location, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				floats1(r, UNIFORM4FV, id, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				floats1(r, UNIFORM4FV, id, values, count);
 			},
 		uniform4iv: (native, v2) =>
-			function uniform4iv(location, values, srcOffset) {
+			function uniform4iv(location, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				words1(r, UNIFORM4IV, id, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				words1(r, UNIFORM4IV, id, values, count);
 			},
 		uniformMatrix2fv: (native, v2) =>
-			function uniformMatrix2fv(location, transpose, values, srcOffset) {
+			function uniformMatrix2fv(location, transpose, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				floats2(r, UNIFORM_MATRIX2FV, id, transpose ? 1 : 0, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				floats2(r, UNIFORM_MATRIX2FV, id, transpose ? 1 : 0, values, count);
 			},
 		uniformMatrix3fv: (native, v2) =>
-			function uniformMatrix3fv(location, transpose, values, srcOffset) {
+			function uniformMatrix3fv(location, transpose, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				floats2(r, UNIFORM_MATRIX3FV, id, transpose ? 1 : 0, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				floats2(r, UNIFORM_MATRIX3FV, id, transpose ? 1 : 0, values, count);
 			},
 		uniformMatrix4fv: (native, v2) =>
-			function uniformMatrix4fv(location, transpose, values, srcOffset) {
+			function uniformMatrix4fv(location, transpose, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				floats2(r, UNIFORM_MATRIX4FV, id, transpose ? 1 : 0, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				floats2(r, UNIFORM_MATRIX4FV, id, transpose ? 1 : 0, values, count);
 			},
 	};
 
@@ -1022,14 +1057,15 @@
 				u2(r, UNIFORM1UI, id, x);
 			},
 		uniform1uiv: (native, v2) =>
-			function uniform1uiv(location, values, srcOffset) {
+			function uniform1uiv(location, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				words1(r, UNIFORM1UIV, id, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				words1(r, UNIFORM1UIV, id, values, count);
 			},
 		uniform2ui: (native, v2) =>
 			function uniform2ui(location, x, y) {
@@ -1042,14 +1078,15 @@
 				u3(r, UNIFORM2UI, id, x, y);
 			},
 		uniform2uiv: (native, v2) =>
-			function uniform2uiv(location, values, srcOffset) {
+			function uniform2uiv(location, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				words1(r, UNIFORM2UIV, id, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				words1(r, UNIFORM2UIV, id, values, count);
 			},
 		uniform3ui: (native, v2) =>
 			function uniform3ui(location, x, y, z) {
@@ -1062,14 +1099,15 @@
 				u4(r, UNIFORM3UI, id, x, y, z);
 			},
 		uniform3uiv: (native, v2) =>
-			function uniform3uiv(location, values, srcOffset) {
+			function uniform3uiv(location, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				words1(r, UNIFORM3UIV, id, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				words1(r, UNIFORM3UIV, id, values, count);
 			},
 		uniform4ui: (native, v2) =>
 			function uniform4ui(location, x, y, z, w) {
@@ -1082,95 +1120,108 @@
 				u5(r, UNIFORM4UI, id, x, y, z, w);
 			},
 		uniform4uiv: (native, v2) =>
-			function uniform4uiv(location, values, srcOffset) {
+			function uniform4uiv(location, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				words1(r, UNIFORM4UIV, id, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				words1(r, UNIFORM4UIV, id, values, count);
 			},
 		uniformMatrix2x3fv: (native, v2) =>
-			function uniformMatrix2x3fv(location, transpose, values, srcOffset) {
+			function uniformMatrix2x3fv(location, transpose, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				floats2(r, UNIFORM_MATRIX2X3FV, id, transpose ? 1 : 0, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				floats2(r, UNIFORM_MATRIX2X3FV, id, transpose ? 1 : 0, values, count);
 			},
 		uniformMatrix2x4fv: (native, v2) =>
-			function uniformMatrix2x4fv(location, transpose, values, srcOffset) {
+			function uniformMatrix2x4fv(location, transpose, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				floats2(r, UNIFORM_MATRIX2X4FV, id, transpose ? 1 : 0, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				floats2(r, UNIFORM_MATRIX2X4FV, id, transpose ? 1 : 0, values, count);
 			},
 		uniformMatrix3x2fv: (native, v2) =>
-			function uniformMatrix3x2fv(location, transpose, values, srcOffset) {
+			function uniformMatrix3x2fv(location, transpose, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				floats2(r, UNIFORM_MATRIX3X2FV, id, transpose ? 1 : 0, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				floats2(r, UNIFORM_MATRIX3X2FV, id, transpose ? 1 : 0, values, count);
 			},
 		uniformMatrix3x4fv: (native, v2) =>
-			function uniformMatrix3x4fv(location, transpose, values, srcOffset) {
+			function uniformMatrix3x4fv(location, transpose, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				floats2(r, UNIFORM_MATRIX3X4FV, id, transpose ? 1 : 0, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				floats2(r, UNIFORM_MATRIX3X4FV, id, transpose ? 1 : 0, values, count);
 			},
 		uniformMatrix4x2fv: (native, v2) =>
-			function uniformMatrix4x2fv(location, transpose, values, srcOffset) {
+			function uniformMatrix4x2fv(location, transpose, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				floats2(r, UNIFORM_MATRIX4X2FV, id, transpose ? 1 : 0, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				floats2(r, UNIFORM_MATRIX4X2FV, id, transpose ? 1 : 0, values, count);
 			},
 		uniformMatrix4x3fv: (native, v2) =>
-			function uniformMatrix4x3fv(location, transpose, values, srcOffset) {
+			function uniformMatrix4x3fv(location, transpose, values, srcOffset, srcLength) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
 				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
 				if (location === null || location === undefined) return;
 				const id = idOf(location, WebGLUniformLocation);
-				if (id < 0 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				floats2(r, UNIFORM_MATRIX4X3FV, id, transpose ? 1 : 0, values);
+				const count = span(values, srcOffset, srcLength, v2);
+				if (id < 0 || count < 0) return native.apply(this, arguments);
+				floats2(r, UNIFORM_MATRIX4X3FV, id, transpose ? 1 : 0, values, count);
 			},
 		clearBufferfv: (native, v2) =>
 			function clearBufferfv(buffer, drawbuffer, values, srcOffset) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
-				if (r === null || r.v2 !== v2 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				floats2(r, CLEAR_BUFFERFV, buffer, drawbuffer, values);
+				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
+				const count = span(values, srcOffset, undefined, v2);
+				if (count < 0) return native.apply(this, arguments);
+				floats2(r, CLEAR_BUFFERFV, buffer, drawbuffer, values, count);
 			},
 		clearBufferiv: (native, v2) =>
 			function clearBufferiv(buffer, drawbuffer, values, srcOffset) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
-				if (r === null || r.v2 !== v2 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				words2(r, CLEAR_BUFFERIV, buffer, drawbuffer, values);
+				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
+				const count = span(values, srcOffset, undefined, v2);
+				if (count < 0) return native.apply(this, arguments);
+				words2(r, CLEAR_BUFFERIV, buffer, drawbuffer, values, count);
 			},
 		clearBufferuiv: (native, v2) =>
 			function clearBufferuiv(buffer, drawbuffer, values, srcOffset) {
 				let r = this[RECORDER];
 				if (r === undefined) r = attach(this, recordByDefault);
-				if (r === null || r.v2 !== v2 || srcOffset !== undefined || !isList(values)) return native.apply(this, arguments);
-				words2(r, CLEAR_BUFFERUIV, buffer, drawbuffer, values);
+				if (r === null || r.v2 !== v2) return native.apply(this, arguments);
+				const count = span(values, srcOffset, undefined, v2);
+				if (count < 0) return native.apply(this, arguments);
+				words2(r, CLEAR_BUFFERUIV, buffer, drawbuffer, values, count);
 			},
 		drawBuffers: (native, v2) =>
 			function drawBuffers(buffers) {

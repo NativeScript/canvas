@@ -33,6 +33,8 @@ class WindowsDrawableController extends DrawableController {
 	private list: View[] = [];
 	private scaleX = 0;
 	private scaleY = 0;
+	private recordedScaleX = 0;
+	private recordedScaleY = 0;
 
 	constructor(canvas: any) {
 		super(canvas);
@@ -82,6 +84,17 @@ class WindowsDrawableController extends DrawableController {
 			this.host.setDrawables(live.map(key));
 		}
 		const scale = this.gridScale();
+		if (scale.x !== this.recordedScaleX || scale.y !== this.recordedScaleY) {
+			this.recordedScaleX = scale.x;
+			this.recordedScaleY = scale.y;
+			// Captures take a few frames: until they land, the last snapshots stand in at the new scale.
+			for (const view of live) {
+				const rec = this.snapshot(view);
+				if (rec) {
+					this.recordSnapshot(view, scale, { width: rec.cssWidth, height: rec.cssHeight });
+				}
+			}
+		}
 		// [index, cssWidth, cssHeight, ...]
 		const updates: number[] | null = this.host.update(scale.x, scale.y, this.canvas?._viewWidth || 0);
 		if (!updates) {
@@ -104,7 +117,7 @@ class WindowsDrawableController extends DrawableController {
 			return rec.asset;
 		}
 		const asset = rec.asset ?? new ImageAsset();
-		if (this.host.loadSnapshot(key(view), asset.native)) {
+		if (this.host.loadSnapshot(key(view), rec.width, rec.height, asset.native)) {
 			rec.asset = asset;
 			rec.assetGeneration = rec.generation;
 		}

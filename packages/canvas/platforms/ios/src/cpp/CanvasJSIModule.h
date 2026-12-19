@@ -56,5 +56,13 @@ public:
     static void Base64Decode(const v8::FunctionCallbackInfo<v8::Value> &args);
 
     static void Base64DecodeAsync(const v8::FunctionCallbackInfo<v8::Value> &args);
+
+    static void DevtoolsStart(const v8::FunctionCallbackInfo<v8::Value> &args);
+
+    static void DevtoolsStop(const v8::FunctionCallbackInfo<v8::Value> &args);
+
+    static void DevtoolsSend(const v8::FunctionCallbackInfo<v8::Value> &args);
+
+    static void DevtoolsPoll(const v8::FunctionCallbackInfo<v8::Value> &args);
 };
 

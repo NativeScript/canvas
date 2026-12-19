@@ -6594,4 +6594,19 @@ bool canvas_native_offscreen_surface_attach_xaml_surface(const struct CanvasOffs
 void canvas_native_offscreen_surface_get_transform(const struct CanvasOffscreenSurface *surface,
                                                    float *out);
 
+int32_t canvas_native_devtools_start(uint16_t port, bool bind_all);
+
+void canvas_native_devtools_stop(void);
+
+/**
+ * # Safety
+ * `text` is null or a NUL-terminated string.
+ */
+void canvas_native_devtools_send(const char *text);
+
+/**
+ * Free the result with `canvas_native_string_destroy`. Null when nothing is pending.
+ */
+char *canvas_native_devtools_poll(void);
+
 #endif  /* CANVAS_C_H */

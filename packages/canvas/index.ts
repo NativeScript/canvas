@@ -12,6 +12,7 @@ export * from './TextDecoder';
 export * from './WebGL';
 export * from './WebGL2';
 export * from './WebGPU';
+export * from './devtools';
 
 import { FontFace, FontFaceSet } from '@nativescript/font-manager';
 import { NAPI_HOST } from './platform';

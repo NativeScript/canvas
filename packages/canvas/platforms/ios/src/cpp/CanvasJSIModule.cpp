@@ -219,6 +219,22 @@ void CanvasJSIModule::install(v8::Isolate *isolate) {
 																																																				v8::FunctionTemplate::New(isolate, &Base64DecodeAsync)->GetFunction(
 																																																																																						context).ToLocalChecked()).FromJust();
 																																												 
+																																												 canvasMod->Set(context, ConvertToV8String(isolate, "__devtoolsStart"),
+																																																				v8::FunctionTemplate::New(isolate, &DevtoolsStart)->GetFunction(
+																																																																																						context).ToLocalChecked()).FromJust();
+																																												 
+																																												 canvasMod->Set(context, ConvertToV8String(isolate, "__devtoolsStop"),
+																																																				v8::FunctionTemplate::New(isolate, &DevtoolsStop)->GetFunction(
+																																																																																						context).ToLocalChecked()).FromJust();
+																																												 
+																																												 canvasMod->Set(context, ConvertToV8String(isolate, "__devtoolsSend"),
+																																																				v8::FunctionTemplate::New(isolate, &DevtoolsSend)->GetFunction(
+																																																																																						context).ToLocalChecked()).FromJust();
+																																												 
+																																												 canvasMod->Set(context, ConvertToV8String(isolate, "__devtoolsPoll"),
+																																																				v8::FunctionTemplate::New(isolate, &DevtoolsPoll)->GetFunction(
+																																																																																						context).ToLocalChecked()).FromJust();
+																																												 
 																																												 global->Set(context,
 																																																		 ConvertToV8String(isolate, "CanvasModule"), canvasMod).FromJust();
 																																												 
@@ -350,6 +366,52 @@ void CanvasJSIModule::Base64Decode(const v8::FunctionCallbackInfo<v8::Value> &ar
 		}
 		
 	}
+}
+
+// Devtools: the JS agent polls once a frame, so nothing here calls into JS from another thread.
+void CanvasJSIModule::DevtoolsStart(const v8::FunctionCallbackInfo<v8::Value> &args) {
+	auto isolate = args.GetIsolate();
+	auto context = isolate->GetCurrentContext();
+	int32_t port = 0;
+	if (args[0]->IsNumber()) {
+		port = args[0]->Int32Value(context).FromMaybe(-1);
+	}
+	if (port < 0 || port > 65535) {
+		args.GetReturnValue().Set(-1);
+		return;
+	}
+	auto bindAll = args[1]->BooleanValue(isolate);
+	args.GetReturnValue().Set(canvas_native_devtools_start((uint16_t) port, bindAll));
+}
+
+void CanvasJSIModule::DevtoolsStop(const v8::FunctionCallbackInfo<v8::Value> &args) {
+	canvas_native_devtools_stop();
+}
+
+void CanvasJSIModule::DevtoolsSend(const v8::FunctionCallbackInfo<v8::Value> &args) {
+	if (!args[0]->IsString()) {
+		return;
+	}
+	v8::String::Utf8Value text(args.GetIsolate(), args[0]);
+	if (*text != nullptr) {
+		canvas_native_devtools_send(*text);
+	}
+}
+
+void CanvasJSIModule::DevtoolsPoll(const v8::FunctionCallbackInfo<v8::Value> &args) {
+	auto isolate = args.GetIsolate();
+	auto json = canvas_native_devtools_poll();
+	if (json == nullptr) {
+		args.GetReturnValue().SetNull();
+		return;
+	}
+	v8::Local<v8::String> value;
+	if (v8::String::NewFromUtf8(isolate, json).ToLocal(&value)) {
+		args.GetReturnValue().Set(value);
+	} else {
+		args.GetReturnValue().SetNull();
+	}
+	canvas_native_string_destroy(json);
 }
 
 void CanvasJSIModule::Base64DecodeAsync(const v8::FunctionCallbackInfo<v8::Value> &args) {

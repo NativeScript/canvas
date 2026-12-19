@@ -39,6 +39,7 @@ mod webgl;
 pub use webgl::*;
 pub mod offscreen;
 pub mod impl_test;
+pub mod devtools;
 #[cfg(target_os = "linux")]
 pub mod linux_video_frame;
 /* Raf */

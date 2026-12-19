@@ -66,6 +66,10 @@ public:
 
     static void CreateQuerySet(const v8::FunctionCallbackInfo<v8::Value> &args);
 
+    static void CreateBlas(const v8::FunctionCallbackInfo<v8::Value> &args);
+
+    static void CreateTlas(const v8::FunctionCallbackInfo<v8::Value> &args);
+
     static void CreateRenderBundleEncoder(const v8::FunctionCallbackInfo<v8::Value> &args);
 
     static void CreateRenderPipeline(const v8::FunctionCallbackInfo<v8::Value> &args);

@@ -1,0 +1,60 @@
+name: DXC
+description: >
+  Puts the dxcompiler.dll build for tools/scripts/build-dxc.ps1's key in .dxc-prebuilt/dxc-<arch>:
+  from its release (download-dxc.sh), else from the actions cache, else built here and cached.
+  Releases are published from master by .github/workflows/dxc.yml.
+
+inputs:
+  arch:
+    description: x64 or arm64
+    required: true
+
+outputs:
+  key:
+    description: The build key
+    value: ${{ steps.key.outputs.key }}
+  released:
+    description: Whether the key's release already has this arch
+    value: ${{ steps.release.outputs.released }}
+
+runs:
+  using: composite
+  steps:
+    - name: DXC key
+      id: key
+      shell: bash
+      run: echo "key=$(bash tools/scripts/download-dxc.sh --key)" >> "$GITHUB_OUTPUT"
+
+    - name: DXC release
+      id: release
+      shell: bash
+      run: |
+        set +e
+        bash tools/scripts/download-dxc.sh ${{ inputs.arch }}
+        code=$?
+        set -e
+        case $code in
+          0) echo "released=true" >> "$GITHUB_OUTPUT" ;;
+          2) echo "released=false" >> "$GITHUB_OUTPUT" ;;
+          *) exit $code ;;
+        esac
+
+    - uses: actions/cache/restore@v4
+      if: steps.release.outputs.released != 'true'
+      id: cache
+      with:
+        path: .dxc-prebuilt/dxc-${{ inputs.arch }}
+        key: dxc-${{ inputs.arch }}-${{ steps.key.outputs.key }}
+
+    - name: Build DXC
+      if: steps.release.outputs.released != 'true' && steps.cache.outputs.cache-hit != 'true'
+      shell: powershell
+      run: |
+        git config --system core.longpaths true
+        & .\tools\scripts\build-dxc.ps1 -Arch ${{ inputs.arch }} -Out .dxc-prebuilt\dxc-${{ inputs.arch }} -Work C:\dxc
+
+    - uses: actions/cache/save@v4
+      if: steps.release.outputs.released != 'true' && steps.cache.outputs.cache-hit != 'true'
+      with:
+        path: .dxc-prebuilt/dxc-${{ inputs.arch }}
+        key: dxc-${{ inputs.arch }}-${{ steps.key.outputs.key }}

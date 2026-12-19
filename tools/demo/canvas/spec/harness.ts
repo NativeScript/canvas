@@ -66,6 +66,12 @@ export function skip(name: string, reason: string) {
 	pending.push({ name, body: () => {}, skip: reason });
 }
 
+class SkipError extends Error {}
+
+export function skipTest(reason: string): never {
+	throw new SkipError(reason);
+}
+
 /** `filter` is a suite-name prefix: `2d` runs every 2d.* suite, `2d.path2d` one. */
 export async function runAll(filter?: string): Promise<{ passed: number; failed: number; total: number }> {
 	let passed = 0;
@@ -87,6 +93,11 @@ export async function runAll(filter?: string): Promise<{ passed: number; failed:
 			report(item.name, true);
 			passed++;
 		} catch (e) {
+			if (e instanceof SkipError) {
+				results.push({ suite: currentSuite, name: item.name, ok: true, message: `skipped: ${e.message}` });
+				console.log(`SPEC|${currentSuite}|${item.name}|SKIP|${e.message}`);
+				continue;
+			}
 			report(item.name, false, describe(e));
 			failed++;
 		} finally {

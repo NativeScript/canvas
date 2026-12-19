@@ -25,6 +25,7 @@ use napi_derive::napi;
 use crate::gpu::adapter::g_p_u_adapter;
 use crate::gpu::parse::{as_bool, as_number, as_string, field, is_object, uint32_value};
 
+mod acceleration_structure;
 pub mod adapter;
 pub mod adapter_info;
 mod bind_group;

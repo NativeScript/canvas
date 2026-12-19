@@ -41,6 +41,7 @@ pub mod macros {
 
 
 pub mod enums;
+pub mod gpu_acceleration_structure;
 pub mod error;
 pub mod gpu;
 pub mod gpu_adapter;

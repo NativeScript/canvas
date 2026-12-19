@@ -1,4 +1,5 @@
 import type { GPUExternalTexture } from './GPUExternalTexture';
+import type { GPUTlas } from './GPUAccelerationStructure';
 import type { GPUSampler } from './GPUSampler';
 import type { GPUTextureView } from './GPUTextureView';
 import type { GPUBufferBinding, GPUColorDict } from './Interfaces';
@@ -178,7 +179,7 @@ export type GPUCanvasPresentMode = 'autoVsync' | 'autoNoVsync' | 'fifo' | 'fifoR
 
 export type GPUFeatureName = 'depth-clip-control' | 'depth32float-stencil8' | 'texture-compression-bc' | 'texture-compression-etc2' | 'texture-compression-astc' | 'timestamp-query' | 'indirect-first-instance' | 'shader-f16' | 'rg11b10ufloat-renderable' | 'bgra8unorm-storage' | 'float32-filterable';
 
-export type GPUBindingResource = GPUSampler | GPUTextureView | GPUBufferBinding | GPUExternalTexture;
+export type GPUBindingResource = GPUSampler | GPUTextureView | GPUBufferBinding | GPUExternalTexture | GPUTlas;
 
 export type GPUBufferBindingType = 'uniform' | 'storage' | 'read-only-storage';
 

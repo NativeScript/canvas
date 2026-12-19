@@ -2,6 +2,7 @@ import { native_ } from './Constants';
 import { GPUBindGroupLayout } from './GPUBindGroupLayout';
 import { GPUBuffer } from './GPUBuffer';
 import { GPUExternalTexture } from './GPUExternalTexture';
+import { GPUTlas } from './GPUAccelerationStructure';
 import { GPUPipelineLayout } from './GPUPipelineLayout';
 import { GPUQuerySet } from './GPUQuerySet';
 import { GPUSampler } from './GPUSampler';
@@ -258,6 +259,8 @@ export function parseBindGroupDescriptor(value: GPUBindGroupDescriptor) {
 			} else if (entry.resource instanceof GPUSampler) {
 				desc.entries.push({ binding: entry.binding, resource: entry.resource[native_] });
 			} else if (entry.resource instanceof GPUExternalTexture) {
+				desc.entries.push({ binding: entry.binding, resource: entry.resource[native_] });
+			} else if (entry.resource instanceof GPUTlas) {
 				desc.entries.push({ binding: entry.binding, resource: entry.resource[native_] });
 			} else if (entry?.resource instanceof GPUBuffer) {
 				desc.entries.push({ binding: entry.binding, resource: { buffer: entry.resource[native_], offset: 0, size: entry.resource.size } });

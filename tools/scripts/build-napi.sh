@@ -113,3 +113,12 @@ if [ "$CRATE" = "canvas-napi" ]; then
     cp "$ANGLE/libEGL.dll" "$ANGLE/libGLESv2.dll" "$DEST/"
     echo "$DEST/libEGL.dll, libGLESv2.dll"
 fi
+
+# WebGPU's D3D12 backend needs DXC for shader model 6 (ray queries, shader-f16); without
+# it wgpu falls back to FXC. Apps drop it with NSCanvasSkipDxc (platforms/windows/plugin.targets).
+if [ "$CRATE" = "canvas-napi" ] && [ "$PLATFORM" = "windows" ]; then
+    DXC="$ROOT/.dxc-prebuilt/dxc-$ARCH/bin"
+    [ -f "$DXC/dxcompiler.dll" ] || "$ROOT/tools/scripts/download-dxc.sh" "$ARCH"
+    cp "$DXC/dxcompiler.dll" "$DEST/"
+    echo "$DEST/dxcompiler.dll"
+fi

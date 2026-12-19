@@ -12,8 +12,12 @@
   <Target Name="CopyNativeScriptCanvas" AfterTargets="Build">
     <ItemGroup>
       <_NSCanvasFiles Include="$(_NSCanvasDir)*.node;$(_NSCanvasDir)*.dll" />
+      <!-- DXC gives WebGPU shader model 6 on D3D12. Without it, wgpu compiles with FXC, and
+           ray queries and shader-f16 are not available. -->
+      <_NSCanvasFiles Remove="$(_NSCanvasDir)dxcompiler.dll" Condition="'$(NSCanvasSkipDxc)' == 'true'" />
     </ItemGroup>
     <Warning Text="[@nativescript/canvas] No native module for $(_NSCanvasArch) in $(_NSCanvasDir); build it with `make windows`." Condition="!Exists('$(_NSCanvasDir)canvasnative.node')" />
     <Copy SourceFiles="@(_NSCanvasFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+    <Delete Files="$(OutDir)dxcompiler.dll" Condition="'$(NSCanvasSkipDxc)' == 'true'" />
   </Target>
 </Project>

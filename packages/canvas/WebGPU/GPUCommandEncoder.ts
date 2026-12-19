@@ -1,5 +1,6 @@
 import { native_ } from './Constants';
 import { GPUBuffer } from './GPUBuffer';
+import type { GPUBlasBuildEntry, GPUTlas } from './GPUAccelerationStructure';
 import { GPUCommandBuffer } from './GPUCommandBuffer';
 import { GPUComputePassEncoder } from './GPUComputePassEncoder';
 import { GPUQuerySet } from './GPUQuerySet';
@@ -40,6 +41,25 @@ export class GPUCommandEncoder {
 		const desc = parseRenderPassDescriptor(descriptor);
 		const passEncoder = this[native_].beginRenderPass(desc);
 		return GPURenderPassEncoder.fromNative(passEncoder);
+	}
+
+	buildAccelerationStructures(blasEntries: GPUBlasBuildEntry[], tlases: GPUTlas[]) {
+		const entries = (blasEntries ?? []).map((entry) => ({
+			blas: entry.blas?.[native_],
+			geometries: (entry.geometries ?? []).map((geometry, i) => ({
+				vertexBuffer: geometry.vertexBuffer?.[native_],
+				firstVertex: geometry.firstVertex ?? 0,
+				vertexStride: geometry.vertexStride ?? entry.blas?._strides?.[i] ?? 12,
+				indexBuffer: geometry.indexBuffer?.[native_],
+				firstIndex: geometry.firstIndex ?? 0,
+				transformBuffer: geometry.transformBuffer?.[native_],
+				transformBufferOffset: geometry.transformBufferOffset ?? 0,
+			})),
+		}));
+		this[native_].buildAccelerationStructures(
+			entries,
+			(tlases ?? []).map((tlas) => tlas?.[native_]),
+		);
 	}
 
 	clearBuffer(buffer: GPUBuffer, offset?: number, size?: number) {

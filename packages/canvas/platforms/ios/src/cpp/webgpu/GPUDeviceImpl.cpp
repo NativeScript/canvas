@@ -20,6 +20,7 @@
 #include "GPUExternalTextureImpl.h"
 #include "GPUComputePipelineImpl.h"
 #include "GPUQuerySetImpl.h"
+#include "GPUAccelerationStructureImpl.h"
 #include "GPURenderBundleEncoderImpl.h"
 #include "GPUUtils.h"
 #include "GPULabel.h"
@@ -125,6 +126,14 @@ v8::Local<v8::FunctionTemplate> GPUDeviceImpl::GetCtor(v8::Isolate *isolate) {
     tmpl->Set(
             ConvertToV8String(isolate, "createQuerySet"),
             v8::FunctionTemplate::New(isolate, &CreateQuerySet));
+
+    tmpl->Set(
+            ConvertToV8String(isolate, "createBlas"),
+            v8::FunctionTemplate::New(isolate, &CreateBlas));
+
+    tmpl->Set(
+            ConvertToV8String(isolate, "createTlas"),
+            v8::FunctionTemplate::New(isolate, &CreateTlas));
 
     tmpl->Set(
             ConvertToV8String(isolate, "createRenderBundleEncoder"),
@@ -1045,6 +1054,24 @@ void GPUDeviceImpl::CreateQuerySet(const v8::FunctionCallbackInfo<v8::Value> &ar
 
     args.GetReturnValue().SetUndefined();
 
+}
+
+void GPUDeviceImpl::CreateBlas(const v8::FunctionCallbackInfo<v8::Value> &args) {
+    auto ptr = GetPointer(args.This());
+    if (ptr == nullptr) {
+        args.GetReturnValue().SetUndefined();
+        return;
+    }
+    GPUBlasImpl::Create(args, ptr->GetGPUDevice());
+}
+
+void GPUDeviceImpl::CreateTlas(const v8::FunctionCallbackInfo<v8::Value> &args) {
+    auto ptr = GetPointer(args.This());
+    if (ptr == nullptr) {
+        args.GetReturnValue().SetUndefined();
+        return;
+    }
+    GPUTlasImpl::Create(args, ptr->GetGPUDevice());
 }
 
 void GPUDeviceImpl::CreateRenderBundleEncoder(const v8::FunctionCallbackInfo<v8::Value> &args) {

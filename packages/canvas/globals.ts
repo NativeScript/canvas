@@ -9,7 +9,7 @@ import { CanvasPattern, CanvasGradient, Path2D, ImageData, DOMMatrix } from './C
 import { CanvasRenderingContext2D } from './Canvas2D/CanvasRenderingContext2D';
 import { WebGLRenderingContext } from './WebGL/WebGLRenderingContext';
 import { WebGL2RenderingContext } from './WebGL2/WebGL2RenderingContext';
-import { GPUBufferUsage, GPUColorWrite, GPUMapMode, GPUShaderStage, GPUTextureUsage } from './WebGPU/Constants';
+import { GPUAccelerationStructureFlags, GPUAccelerationStructureGeometryFlags, GPUAccelerationStructureInstanceFlags, GPUBufferUsage, GPUColorWrite, GPUMapMode, GPUShaderStage, GPUTextureUsage } from './WebGPU/Constants';
 
 export function installCanvasGlobals() {
 	const values = {
@@ -33,6 +33,9 @@ export function installCanvasGlobals() {
 		GPUMapMode,
 		GPUShaderStage,
 		GPUColorWrite,
+		GPUAccelerationStructureFlags,
+		GPUAccelerationStructureGeometryFlags,
+		GPUAccelerationStructureInstanceFlags,
 	};
 	for (const name of Object.keys(values)) {
 		Object.defineProperty(global, name, {

@@ -145,7 +145,7 @@ const VERTEX_FORMATS: [(&str, CanvasVertexFormat); 46] = [
 
 /// A vertex attribute `format`: `parseVertexFormat`'s index (its order is canvas-c's
 /// `CanvasVertexFormat`) or the WebGPU name.
-fn vertex_format(value: Option<Unknown>) -> Option<CanvasVertexFormat> {
+pub(crate) fn vertex_format(value: Option<Unknown>) -> Option<CanvasVertexFormat> {
   let value = value?;
   if let Some(index) = uint32_value(&value) {
     return VERTEX_FORMATS

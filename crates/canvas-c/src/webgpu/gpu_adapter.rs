@@ -144,11 +144,16 @@ pub extern "C" fn canvas_native_webgpu_adapter_request_device(
     // Not a WebGPU feature: never listed to pages, only used for the disk cache.
     features |= adapter.adapter.features() & wgt::Features::PIPELINE_CACHE;
 
-    let limits = if required_limits.is_null() {
+    let mut limits: wgt::Limits = if required_limits.is_null() {
         adapter.limits.clone()
     } else {
         unsafe { *required_limits }.into()
     };
+    // GPUSupportedLimits has no acceleration structure limits and wgpu's defaults are 0, so ray
+    // queries get the adapter's.
+    if features.contains(wgt::Features::EXPERIMENTAL_RAY_QUERY) {
+        limits = limits.using_acceleration_structure_values(adapter.adapter.limits());
+    }
 
     let label = ptr_into_label(label);
 
@@ -182,7 +187,11 @@ pub extern "C" fn canvas_native_webgpu_adapter_request_device(
             memory_hints: wgt::MemoryHints::MemoryUsage,
             default_queue: wgt::QueueDescriptor { label: None },
             trace: Default::default(),
-            experimental_features: Default::default(),
+            experimental_features: if features.intersects(wgt::Features::all_experimental_mask()) {
+                unsafe { wgt::ExperimentalFeatures::enabled() }
+            } else {
+                wgt::ExperimentalFeatures::disabled()
+            },
         };
 
         let callback = unsafe {

@@ -20,6 +20,13 @@
 
 #define CanvasGPUTextureUsageRenderAttachment (1 << 4)
 
+#define BUFFER_USAGE_BLAS_INPUT (1 << 28)
+
+typedef enum CanvasAccelerationStructureUpdateMode {
+  CanvasAccelerationStructureUpdateModeBuild,
+  CanvasAccelerationStructureUpdateModePreferUpdate,
+} CanvasAccelerationStructureUpdateMode;
+
 typedef enum CanvasAddressMode {
   /**
    * Clamp the value to the edge of the texture
@@ -736,6 +743,8 @@ typedef struct CanvasGPUBindGroup CanvasGPUBindGroup;
 
 typedef struct CanvasGPUBindGroupLayout CanvasGPUBindGroupLayout;
 
+typedef struct CanvasGPUBlas CanvasGPUBlas;
+
 typedef struct CanvasGPUBuffer CanvasGPUBuffer;
 
 typedef struct CanvasGPUCanvasContext CanvasGPUCanvasContext;
@@ -779,6 +788,8 @@ typedef struct CanvasGPUShaderModule CanvasGPUShaderModule;
 typedef struct CanvasGPUTexture CanvasGPUTexture;
 
 typedef struct CanvasGPUTextureView CanvasGPUTextureView;
+
+typedef struct CanvasGPUTlas CanvasGPUTlas;
 
 typedef struct CanvasOffscreenSurface CanvasOffscreenSurface;
 
@@ -1395,6 +1406,67 @@ typedef struct CanvasOptionalGPUTextureFormat {
   };
 } CanvasOptionalGPUTextureFormat;
 
+typedef enum CanvasOptionalIndexFormat_Tag {
+  CanvasOptionalIndexFormatNone,
+  CanvasOptionalIndexFormatSome,
+} CanvasOptionalIndexFormat_Tag;
+
+typedef struct CanvasOptionalIndexFormat {
+  CanvasOptionalIndexFormat_Tag tag;
+  union {
+    struct {
+      enum CanvasIndexFormat some;
+    };
+  };
+} CanvasOptionalIndexFormat;
+
+typedef struct CanvasBlasTriangleGeometrySize {
+  enum CanvasVertexFormat vertex_format;
+  uint32_t vertex_count;
+  struct CanvasOptionalIndexFormat index_format;
+  uint32_t index_count;
+  uint32_t flags;
+} CanvasBlasTriangleGeometrySize;
+
+typedef struct CanvasCreateBlasDescriptor {
+  const char *label;
+  uint32_t flags;
+  enum CanvasAccelerationStructureUpdateMode update_mode;
+  const struct CanvasBlasTriangleGeometrySize *geometries;
+  uintptr_t geometries_size;
+} CanvasCreateBlasDescriptor;
+
+typedef struct CanvasCreateTlasDescriptor {
+  const char *label;
+  uint32_t max_instances;
+  uint32_t flags;
+  enum CanvasAccelerationStructureUpdateMode update_mode;
+} CanvasCreateTlasDescriptor;
+
+typedef struct CanvasTlasInstance {
+  const struct CanvasGPUBlas *blas;
+  float transform[12];
+  uint32_t custom_data;
+  uint8_t mask;
+  uint8_t flags;
+} CanvasTlasInstance;
+
+typedef struct CanvasBlasTriangleGeometry {
+  const struct CanvasGPUBuffer *vertex_buffer;
+  uint32_t first_vertex;
+  uint64_t vertex_stride;
+  const struct CanvasGPUBuffer *index_buffer;
+  uint32_t first_index;
+  const struct CanvasGPUBuffer *transform_buffer;
+  uint64_t transform_buffer_offset;
+} CanvasBlasTriangleGeometry;
+
+typedef struct CanvasBlasBuildEntry {
+  const struct CanvasGPUBlas *blas;
+  const struct CanvasBlasTriangleGeometry *geometries;
+  uintptr_t geometries_size;
+} CanvasBlasBuildEntry;
+
 typedef struct CanvasGPURequestAdapterOptions {
   enum CanvasGPUPowerPreference power_preference;
   bool force_fallback_adapter;
@@ -1634,12 +1706,17 @@ typedef struct CanvasStorageTextureBindingLayout {
   enum CanvasTextureViewDimension view_dimension;
 } CanvasStorageTextureBindingLayout;
 
+typedef struct CanvasAccelerationStructureBindingLayout {
+  bool vertex_return;
+} CanvasAccelerationStructureBindingLayout;
+
 typedef enum CanvasBindingType_Tag {
   CanvasBindingTypeBuffer,
   CanvasBindingTypeSampler,
   CanvasBindingTypeTexture,
   CanvasBindingTypeStorageTexture,
   CanvasBindingTypeExternalTexture,
+  CanvasBindingTypeAccelerationStructure,
 } CanvasBindingType_Tag;
 
 typedef struct CanvasBindingType {
@@ -1656,6 +1733,9 @@ typedef struct CanvasBindingType {
     };
     struct {
       struct CanvasStorageTextureBindingLayout storage_texture;
+    };
+    struct {
+      struct CanvasAccelerationStructureBindingLayout acceleration_structure;
     };
   };
 } CanvasBindingType;
@@ -1677,6 +1757,7 @@ typedef enum CanvasBindGroupEntryResource_Tag {
   CanvasBindGroupEntryResourceSampler,
   CanvasBindGroupEntryResourceTextureView,
   CanvasBindGroupEntryResourceExternalTexture,
+  CanvasBindGroupEntryResourceAccelerationStructure,
 } CanvasBindGroupEntryResource_Tag;
 
 typedef struct CanvasBindGroupEntryResource {
@@ -1693,6 +1774,9 @@ typedef struct CanvasBindGroupEntryResource {
     };
     struct {
       const struct CanvasGPUExternalTexture *external_texture;
+    };
+    struct {
+      const struct CanvasGPUTlas *acceleration_structure;
     };
   };
 } CanvasBindGroupEntryResource;
@@ -1769,20 +1853,6 @@ typedef struct CanvasOptionalPrimitiveTopology {
     };
   };
 } CanvasOptionalPrimitiveTopology;
-
-typedef enum CanvasOptionalIndexFormat_Tag {
-  CanvasOptionalIndexFormatNone,
-  CanvasOptionalIndexFormatSome,
-} CanvasOptionalIndexFormat_Tag;
-
-typedef struct CanvasOptionalIndexFormat {
-  CanvasOptionalIndexFormat_Tag tag;
-  union {
-    struct {
-      enum CanvasIndexFormat some;
-    };
-  };
-} CanvasOptionalIndexFormat;
 
 typedef struct CanvasPrimitiveState {
   struct CanvasOptionalPrimitiveTopology topology;
@@ -3399,6 +3469,45 @@ float canvas_native_text_metrics_get_ideographic_baseline(const struct TextMetri
 char *canvas_native_webgpu_enum_gpu_texture_to_string(struct CanvasGPUTextureFormat value);
 
 struct CanvasOptionalGPUTextureFormat canvas_native_webgpu_enum_string_to_gpu_texture(const char *format);
+
+const struct CanvasGPUBlas *canvas_native_webgpu_device_create_blas(const struct CanvasGPUDevice *device,
+                                                                    const struct CanvasCreateBlasDescriptor *descriptor);
+
+const struct CanvasGPUTlas *canvas_native_webgpu_device_create_tlas(const struct CanvasGPUDevice *device,
+                                                                    const struct CanvasCreateTlasDescriptor *descriptor);
+
+bool canvas_native_webgpu_tlas_set_instances(const struct CanvasGPUTlas *tlas,
+                                             uint32_t start,
+                                             const struct CanvasTlasInstance *instances,
+                                             uintptr_t count);
+
+void canvas_native_webgpu_tlas_clear_instances(const struct CanvasGPUTlas *tlas,
+                                               uint32_t start,
+                                               uint32_t count);
+
+uint32_t canvas_native_webgpu_tlas_get_max_instances(const struct CanvasGPUTlas *tlas);
+
+char *canvas_native_webgpu_tlas_get_label(const struct CanvasGPUTlas *tlas);
+
+void canvas_native_webgpu_tlas_destroy(const struct CanvasGPUTlas *tlas);
+
+void canvas_native_webgpu_tlas_reference(const struct CanvasGPUTlas *tlas);
+
+void canvas_native_webgpu_tlas_release(const struct CanvasGPUTlas *tlas);
+
+char *canvas_native_webgpu_blas_get_label(const struct CanvasGPUBlas *blas);
+
+void canvas_native_webgpu_blas_destroy(const struct CanvasGPUBlas *blas);
+
+void canvas_native_webgpu_blas_reference(const struct CanvasGPUBlas *blas);
+
+void canvas_native_webgpu_blas_release(const struct CanvasGPUBlas *blas);
+
+void canvas_native_webgpu_command_encoder_build_acceleration_structures(const struct CanvasGPUCommandEncoder *command_encoder,
+                                                                        const struct CanvasBlasBuildEntry *blas_entries,
+                                                                        uintptr_t blas_entries_size,
+                                                                        const struct CanvasGPUTlas *const *tlases,
+                                                                        uintptr_t tlases_size);
 
 enum CanvasGPUErrorType canvas_native_webgpu_error_get_type(const struct CanvasGPUError *error);
 

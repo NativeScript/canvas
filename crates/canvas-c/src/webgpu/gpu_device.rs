@@ -294,6 +294,8 @@ impl ErrorSinkRaw {
     }
 }
 
+pub const BUFFER_USAGE_BLAS_INPUT: u32 = 1 << 28;
+
 pub struct CanvasGPUDevice {
     pub(crate) label: Option<Cow<'static, str>>,
     pub(crate) instance: Arc<CanvasWebGPUInstance>,
@@ -374,6 +376,19 @@ impl CanvasGPUDevice {
                     CanvasBindGroupEntryResource::ExternalTexture(texture) => {
                         unsafe { &**texture }.binding_resource()
                     }
+                    CanvasBindGroupEntryResource::AccelerationStructure(tlas) => {
+                        let tlas = unsafe { &**tlas };
+                        if tlas.get().is_none() {
+                            self.device.handle_error(
+                                super::gpu_acceleration_structure::DestroyedTlasError(
+                                    entry.binding,
+                                ),
+                                label.as_deref(),
+                                "GPUDevice.createBindGroup",
+                            );
+                        }
+                        wgpu_core::binding_model::BindingResource::AccelerationStructure(tlas.raw())
+                    }
                 },
             })
             .collect::<Vec<_>>();
@@ -435,8 +450,15 @@ Arc::into_raw(Arc::new(CanvasGPUBindGroupLayout {
     ) -> *const CanvasGPUBuffer {
         let label = ptr_into_label(label);
 
-        match wgt::BufferUsagesWebGPU::from_bits(usage).map(wgt::BufferUsages::from) {
-            Some(flags) => {
+        // wgpu keeps BLAS_INPUT outside the WebGPU bits; JS passes it as bit 28.
+        let blas_input = usage & BUFFER_USAGE_BLAS_INPUT != 0;
+        match wgt::BufferUsagesWebGPU::from_bits(usage & !BUFFER_USAGE_BLAS_INPUT)
+            .map(wgt::BufferUsages::from)
+        {
+            Some(mut flags) => {
+                if blas_input {
+                    flags |= wgt::BufferUsages::BLAS_INPUT;
+                }
                 let desc = wgt::BufferDescriptor {
                     label: label.clone(),
                     size,

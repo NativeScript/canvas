@@ -160,6 +160,7 @@ add_library(
         ${CPP_DIR}/webgpu/GPUAdapterImpl.cpp
         ${CPP_DIR}/webgpu/GPUSupportedLimitsImpl.cpp
         ${CPP_DIR}/webgpu/GPUDeviceImpl.cpp
+        ${CPP_DIR}/webgpu/GPUAccelerationStructureImpl.cpp
         ${CPP_DIR}/webgpu/GPUQueueImpl.cpp
         ${CPP_DIR}/webgpu/GPUBufferImpl.cpp
 

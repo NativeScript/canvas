@@ -1973,6 +1973,7 @@ pub enum CanvasBindGroupEntryResource {
     Sampler(*const CanvasGPUSampler),
     TextureView(*const CanvasGPUTextureView),
     ExternalTexture(*const CanvasGPUExternalTexture),
+    AccelerationStructure(*const super::gpu_acceleration_structure::CanvasGPUTlas),
 }
 
 #[repr(C)]
@@ -2010,6 +2011,15 @@ impl Into<BindGroupEntry<'static>> for CanvasBindGroupEntry {
                 BindGroupEntry {
                     binding: self.binding,
                     resource: texture.binding_resource(),
+                }
+            }
+            CanvasBindGroupEntryResource::AccelerationStructure(tlas) => {
+                let tlas = unsafe { &*tlas };
+                BindGroupEntry {
+                    binding: self.binding,
+                    resource: wgpu_core::binding_model::BindingResource::AccelerationStructure(
+                        tlas.raw(),
+                    ),
                 }
             }
         }
@@ -2251,6 +2261,13 @@ pub enum CanvasBindingType {
     Texture(CanvasTextureBindingLayout),
     StorageTexture(CanvasStorageTextureBindingLayout),
     ExternalTexture,
+    AccelerationStructure(CanvasAccelerationStructureBindingLayout),
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct CanvasAccelerationStructureBindingLayout {
+    pub vertex_return: bool,
 }
 
 #[repr(C)]
@@ -2296,6 +2313,11 @@ impl Into<BindGroupLayoutEntry> for CanvasBindGroupLayoutEntry {
                     }
                 }
                 CanvasBindingType::ExternalTexture => wgt::BindingType::ExternalTexture,
+                CanvasBindingType::AccelerationStructure(layout) => {
+                    wgt::BindingType::AccelerationStructure {
+                        vertex_return: layout.vertex_return,
+                    }
+                }
             },
             count: None, // native-only
         }

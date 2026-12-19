@@ -240,6 +240,10 @@ export interface GPUStorageTextureBindingLayout {
 	viewDimension?: GPUTextureViewDimension;
 }
 
+export interface GPUAccelerationStructureBindingLayout {
+	vertexReturn?: boolean;
+}
+
 export interface GPUSamplerBindingLayout {
 	type?: GPUSamplerBindingType;
 }
@@ -255,6 +259,7 @@ export interface GPUBindGroupLayoutEntry {
 	binding: number;
 	buffer?: GPUBufferBindingLayout;
 	externalTexture?: GPUExternalTextureBindingLayout;
+	accelerationStructure?: GPUAccelerationStructureBindingLayout;
 	sampler?: GPUSamplerBindingLayout;
 	storageTexture?: GPUStorageTextureBindingLayout;
 	texture?: GPUTextureBindingLayout;

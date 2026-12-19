@@ -13,6 +13,7 @@
 #include "GPUSamplerImpl.h"
 #include "GPUTextureViewImpl.h"
 #include "GPUExternalTextureImpl.h"
+#include "GPUAccelerationStructureImpl.h"
 #include "GPUBufferImpl.h"
 
 inline static CanvasStoreOp
@@ -99,6 +100,18 @@ ParseBindGroupEntries(v8::Isolate *isolate, const v8::Local<v8::Value> &obj) {
                                     CanvasBindGroupEntryResourceTextureView,
                             };
                             resource.texture_view = textureView->GetTextureView();
+                            CanvasBindGroupEntry entry{binding, resource};
+                            entries.push_back(entry);
+                        }
+                    }
+                        break;
+                    case NativeType::GPUTlas: {
+                        auto tlas = GPUTlasImpl::GetPointer(resourceVal.As<v8::Object>());
+                        if (tlas != nullptr) {
+                            auto resource = CanvasBindGroupEntryResource{
+                                    CanvasBindGroupEntryResourceAccelerationStructure,
+                            };
+                            resource.acceleration_structure = tlas->GetTlas();
                             CanvasBindGroupEntry entry{binding, resource};
                             entries.push_back(entry);
                         }
@@ -290,6 +303,33 @@ ParseBindGroupLayoutEntries(v8::Isolate *isolate, const v8::Local<v8::Value> &ob
                     continue;
                 }
 
+
+                v8::Local<v8::Value> accelerationStructureVal;
+
+                entryObj->Get(context, ConvertToV8String(isolate, "accelerationStructure")).ToLocal(
+                        &accelerationStructureVal);
+
+                if (!accelerationStructureVal.IsEmpty() && accelerationStructureVal->IsObject()) {
+                    v8::Local<v8::Value> vertexReturnVal;
+                    accelerationStructureVal.As<v8::Object>()->Get(context, ConvertToV8String(isolate, "vertexReturn")).ToLocal(
+                            &vertexReturnVal);
+                    CanvasBindingType accelerationStructure{
+                            CanvasBindingTypeAccelerationStructure
+                    };
+                    accelerationStructure.acceleration_structure = CanvasAccelerationStructureBindingLayout{
+                            !vertexReturnVal.IsEmpty() && vertexReturnVal->BooleanValue(isolate)
+                    };
+
+                    CanvasBindGroupLayoutEntry entry{
+                            binding,
+                            visibility,
+                            accelerationStructure
+                    };
+
+                    entries.push_back(entry);
+
+                    continue;
+                }
 
                 v8::Local<v8::Value> samplerVal;
 

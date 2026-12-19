@@ -52,6 +52,8 @@ public:
 
     static void ClearBuffer(const v8::FunctionCallbackInfo<v8::Value> &args);
 
+    static void BuildAccelerationStructures(const v8::FunctionCallbackInfo<v8::Value> &args);
+
     static void CopyBufferToBuffer(const v8::FunctionCallbackInfo<v8::Value> &args);
 
     static void FastCopyBufferToBuffer(v8::Local<v8::Object> receiver_obj,

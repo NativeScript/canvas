@@ -202,6 +202,12 @@ pub fn build_features(features: wgt::Features) -> Vec<&'static str> {
     if features.contains(wgt::Features::SHADER_EARLY_DEPTH_TEST) {
         return_features.push("shader-early-depth-test");
     }
+    if features.contains(wgt::Features::EXPERIMENTAL_RAY_QUERY) {
+        return_features.push("wgpu-ray-query");
+    }
+    if features.contains(wgt::Features::EXPERIMENTAL_RAY_HIT_VERTEX_RETURN) {
+        return_features.push("wgpu-ray-hit-vertex-return");
+    }
 
     return_features
 }
@@ -397,6 +403,14 @@ pub fn parse_required_features(
 
                 "shader-early-depth-test" => {
                     features.set(wgt::Features::SHADER_EARLY_DEPTH_TEST, true);
+                }
+
+                "wgpu-ray-query" => {
+                    features.set(wgt::Features::EXPERIMENTAL_RAY_QUERY, true);
+                }
+
+                "wgpu-ray-hit-vertex-return" => {
+                    features.set(wgt::Features::EXPERIMENTAL_RAY_HIT_VERTEX_RETURN, true);
                 }
 
                 "dual-source-blending" => {

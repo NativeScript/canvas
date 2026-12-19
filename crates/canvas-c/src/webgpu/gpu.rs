@@ -110,8 +110,55 @@ impl CanvasWebGPUInstance {
 unsafe impl Send for CanvasWebGPUInstance {}
 pub type WebGPUInstance = Arc<CanvasWebGPUInstance>;
 
+// wgpu loads dxcompiler.dll by name, which finds the exe's folder but not this module's. A copy next
+// to the module (a Node host's addon folder) is loaded here first; Windows then returns it for the
+// by-name load. Without one, wgpu falls back to FXC.
+#[cfg(target_os = "windows")]
+fn preload_dxc() {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use std::path::PathBuf;
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::System::LibraryLoader::{
+        GetModuleFileNameW, GetModuleHandleExW, LoadLibraryExW,
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        LOAD_WITH_ALTERED_SEARCH_PATH,
+    };
+
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| unsafe {
+        let mut module = HMODULE::default();
+        let address = preload_dxc as *const () as *const u16;
+        if GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            PCWSTR(address),
+            &mut module,
+        )
+        .is_err()
+        {
+            return;
+        }
+        let mut buffer = vec![0u16; 32768];
+        let len = GetModuleFileNameW(Some(module), &mut buffer) as usize;
+        if len == 0 || len >= buffer.len() {
+            return;
+        }
+        let mut path = PathBuf::from(std::ffi::OsString::from_wide(&buffer[..len]));
+        path.set_file_name("dxcompiler.dll");
+        if !path.is_file() {
+            return;
+        }
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        // Kept loaded for the life of the process, like wgpu's own handle.
+        let _ = LoadLibraryExW(PCWSTR(wide.as_ptr()), None, LOAD_WITH_ALTERED_SEARCH_PATH);
+    });
+}
+
 #[no_mangle]
 pub extern "C" fn canvas_native_webgpu_instance_create() -> *const CanvasWebGPUInstance {
+    #[cfg(target_os = "windows")]
+    preload_dxc();
+
     #[cfg(any(target_os = "ios", target_os = "macos", target_os = "visionos", target_os = "tvos"))]
     let backends = wgt::Backends::METAL;
 

@@ -19,6 +19,7 @@ export const WEBGPU_SAMPLES: Record<string, () => { run(canvas: any): any }> = {
 	computeBoids: () => require('./gpgpu/computeBoids'),
 	wireframe: () => require('./graphicsTechniques/wireframe'),
 	pristineGrid: () => require('./pristine-grid'),
+	rayQuery: () => require('./rayQuery'),
 };
 
 export function runWebGPUSample(name: string, canvas: any): boolean {

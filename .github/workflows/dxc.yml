@@ -1,0 +1,86 @@
+# Publishes the dxcompiler.dll build for tools/scripts/build-dxc.ps1's key as the dxc-<key> release,
+# which download-dxc.sh (and so every Windows build) fetches. Runs when the build inputs change
+# on master; a key that already has its release is left alone.
+name: DXC
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - tools/scripts/build-dxc.ps1
+      - tools/scripts/download-dxc.sh
+      - .github/actions/dxc/**
+      - .github/workflows/dxc.yml
+  workflow_dispatch:
+
+concurrency:
+  group: dxc
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: DXC (${{ matrix.arch }})
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/dxc
+        id: dxc
+        with:
+          arch: ${{ matrix.arch }}
+      - name: Package
+        if: steps.dxc.outputs.released != 'true'
+        run: |
+          ZIP="$PWD/dxc-${{ matrix.arch }}.zip"
+          (cd .dxc-prebuilt/dxc-${{ matrix.arch }} && "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -a -cf "$(cygpath -w "$ZIP")" *)
+          sha256sum "dxc-${{ matrix.arch }}.zip" > "dxc-${{ matrix.arch }}.zip.sha256"
+          cat "dxc-${{ matrix.arch }}.zip.sha256"
+      - uses: actions/upload-artifact@v4
+        if: steps.dxc.outputs.released != 'true'
+        with:
+          name: dxc-${{ matrix.arch }}
+          path: dxc-${{ matrix.arch }}.zip*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dxc-*
+          merge-multiple: true
+          path: dist
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(dist/dxc-*.zip dist/dxc-*.zip.sha256)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "already released"
+            exit 0
+          fi
+          KEY=$(bash tools/scripts/download-dxc.sh --key)
+          TAG="dxc-$KEY"
+          if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+              --title "DXC $KEY" \
+              --notes "dxcompiler.dll built from DirectXShaderCompiler source by tools/scripts/build-dxc.ps1 at $GITHUB_SHA. The DXC commit and CMake args are in commit.txt and cmake-args.txt inside each zip."
+          fi
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber "${files[@]}"

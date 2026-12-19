@@ -252,6 +252,46 @@ export async function canvasReady(args) {
 
 
 
+### Ray queries (native)
+
+WebGPU has no ray tracing yet, so this is a native extension: wgpu's `wgpu-ray-query` feature. Shaders cast rays with `ray_query` against acceleration structures you build from your meshes. It needs a GPU with hardware ray tracing (Apple A13 / M1 and later on iOS 18 and macOS 15, Vulkan with `VK_KHR_ray_query`, D3D12 with DXR 1.1). The iOS simulator doesn't have it. On Windows it needs DXC, which the plugin ships next to the app; `<NSCanvasSkipDxc>true</NSCanvasSkipDxc>` in `App_Resources/Windows/before-plugins.props` leaves DXC out, along with ray queries and `shader-f16`. Guide: [WebGPU Ray Queries](https://canvas.nativescript.org/canvas/guides/webgpu-ray-queries).
+
+```ts
+const adapter = await navigator.gpu.requestAdapter();
+if (adapter.features.has('wgpu-ray-query')) {
+	const device = await adapter.requestDevice({ requiredFeatures: ['wgpu-ray-query'] });
+
+	// Vertex and index buffers need GPUBufferUsage.BLAS_INPUT.
+	const blas = device.createBlas({
+		geometries: [{ vertexFormat: 'float32x3', vertexCount: 3, indexFormat: 'uint16', indexCount: 3, flags: GPUAccelerationStructureGeometryFlags.OPAQUE }],
+	});
+	const tlas = device.createTlas({ maxInstances: 16 });
+	tlas.setInstance(0, { blas, transform: modelMatrix, customData: 1 });
+
+	const encoder = device.createCommandEncoder();
+	encoder.buildAccelerationStructures([{ blas, geometries: [{ vertexBuffer, indexBuffer }] }], [tlas]);
+	device.queue.submit([encoder.finish()]);
+
+	// Layout entry: { binding: 0, visibility: GPUShaderStage.COMPUTE, accelerationStructure: {} }
+	// Bind group entry: { binding: 0, resource: tlas }
+}
+```
+
+```wgsl
+enable wgpu_ray_query;
+
+@group(0) @binding(0) var scene: acceleration_structure;
+
+fn hit(origin: vec3f, dir: vec3f) -> RayIntersection {
+  var rq: ray_query;
+  rayQueryInitialize(&rq, scene, RayDesc(RAY_FLAG_NONE, 0xFFu, 0.001, 1000.0, origin, dir));
+  while (rayQueryProceed(&rq)) {}
+  return rayQueryGetCommittedIntersection(&rq);
+}
+```
+
+`tools/demo/canvas/webgpu/rayQuery.ts` traces shadows and reflections with it.
+
 ## API
 
 - 2D Similar to -> the [Web Spec](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D)

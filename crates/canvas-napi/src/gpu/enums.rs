@@ -1425,6 +1425,7 @@ const NAMESPACES: &[(&CStr, &Constants)] = &[
     ("STORAGE", 0x0080),
     ("INDIRECT", 0x0100),
     ("QUERY_RESOLVE", 0x0200),
+    ("BLAS_INPUT", 0x1000_0000),
   ]),
   (c"GPUTextureUsage", &[
     ("COPY_SRC", 0x01),
@@ -1436,6 +1437,17 @@ const NAMESPACES: &[(&CStr, &Constants)] = &[
   (c"GPUShaderStage", &[("VERTEX", 0x1), ("FRAGMENT", 0x2), ("COMPUTE", 0x4)]),
   (c"GPUMapMode", &[("READ", 0x0001), ("WRITE", 0x0002)]),
   (c"GPUColorWrite", &[("RED", 0x1), ("GREEN", 0x2), ("BLUE", 0x4), ("ALPHA", 0x8), ("ALL", 0xF)]),
+  (c"GPUAccelerationStructureFlags", &[
+    ("ALLOW_UPDATE", 0x01),
+    ("ALLOW_COMPACTION", 0x02),
+    ("PREFER_FAST_TRACE", 0x04),
+    ("PREFER_FAST_BUILD", 0x08),
+    ("LOW_MEMORY", 0x10),
+    ("USE_TRANSFORM", 0x20),
+    ("ALLOW_RAY_HIT_VERTEX_RETURN", 0x40),
+  ]),
+  (c"GPUAccelerationStructureGeometryFlags", &[("OPAQUE", 0x1), ("NO_DUPLICATE_ANY_HIT_INVOCATION", 0x2)]),
+  (c"GPUAccelerationStructureInstanceFlags", &[("FRONT_FACE_CCW", 0x1), ("FORCE_OPAQUE", 0x2), ("FORCE_NO_OPAQUE", 0x4)]),
 ];
 
 pub(crate) fn install_namespaces(env: napi::sys::napi_env, exports: napi::sys::napi_value) -> napi::Result<()> {

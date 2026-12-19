@@ -92,7 +92,9 @@ enum class NativeType {
     GPUCompilationMessage,
     GPUExternalTexture,
     OffscreenSurface,
-    KHR_parallel_shader_compile
+    KHR_parallel_shader_compile,
+    GPUBlas,
+    GPUTlas
 };
 
 #endif //CANVAS_ANDROID_NATIVETYPE_H

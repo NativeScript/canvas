@@ -20,6 +20,8 @@ import { GPUComputePipeline } from './GPUComputePipeline';
 import { GPUQuerySet } from './GPUQuerySet';
 import { GPURenderBundleEncoder } from './GPURenderBundleEncoder';
 import { GPUAdapter, GPUSupportedFeatures } from './GPUAdapter';
+import { GPUBlas, GPUTlas } from './GPUAccelerationStructure';
+import type { GPUBlasDescriptor, GPUTlasDescriptor } from './GPUAccelerationStructure';
 
 const WGSL_CAPTURE: Array<{ time: number; code: string; fixed?: string; stack?: string }> = [];
 export function getCapturedWGSL() {
@@ -269,6 +271,14 @@ export class GPUDevice extends EventTarget {
 			desc.label = descriptor.label;
 		}
 		return GPUPipelineLayout.fromNative(this.native.createPipelineLayout(desc));
+	}
+
+	createBlas(descriptor: GPUBlasDescriptor) {
+		return GPUBlas.fromNative(this[native_].createBlas(descriptor), descriptor);
+	}
+
+	createTlas(descriptor: GPUTlasDescriptor) {
+		return GPUTlas.fromNative(this[native_].createTlas(descriptor));
 	}
 
 	createQuerySet(descriptor: { count: number; label?: string; type: GPUQueryType }) {

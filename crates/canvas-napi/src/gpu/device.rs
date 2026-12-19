@@ -4,7 +4,8 @@ use std::ptr;
 use std::sync::Arc;
 
 use canvas_c::webgpu::enums::{
-  CanvasAddressMode, CanvasBindGroupEntry, CanvasBindGroupEntryResource,
+  CanvasAccelerationStructureBindingLayout, CanvasAddressMode, CanvasBindGroupEntry,
+  CanvasBindGroupEntryResource,
   CanvasBindGroupLayoutEntry, CanvasBindingType, CanvasBufferBinding, CanvasBufferBindingLayout,
   CanvasBufferBindingType, CanvasFilterMode, CanvasOptionalCompareFunction,
   CanvasOptionalGPUTextureFormat, CanvasQueryType, CanvasSamplerBindingLayout,
@@ -210,8 +211,8 @@ fn filter_mode(value: Option<String>) -> CanvasFilterMode {
 /// `ShaderStages::from_bits`, so anything else must not reach it.
 const SHADER_STAGES: u32 = 0x1F;
 
-/// `ParseBindGroupLayoutEntries`: buffer, externalTexture, sampler, storageTexture, texture, in
-/// that order of precedence.
+/// `ParseBindGroupLayoutEntries`: buffer, externalTexture, accelerationStructure, sampler,
+/// storageTexture, texture, in that order of precedence.
 fn bind_group_layout_entry(entry: &Unknown) -> Option<CanvasBindGroupLayoutEntry> {
   let binding = number(entry, c"binding").map_or(0, |n| n.max(0.) as u32);
   let visibility = number(entry, c"visibility").map_or(0, |n| n.max(0.) as u32) & SHADER_STAGES;
@@ -227,6 +228,10 @@ fn bind_group_layout_entry(entry: &Unknown) -> Option<CanvasBindGroupLayoutEntry
     })
   } else if field(entry, c"externalTexture").filter(is_object).is_some() {
     CanvasBindingType::ExternalTexture
+  } else if let Some(layout) = field(entry, c"accelerationStructure").filter(is_object) {
+    CanvasBindingType::AccelerationStructure(CanvasAccelerationStructureBindingLayout {
+      vertex_return: boolean(&layout, c"vertexReturn").unwrap_or(false),
+    })
   } else if let Some(sampler) = field(entry, c"sampler").filter(is_object) {
     CanvasBindingType::Sampler(CanvasSamplerBindingLayout {
       type_: match string(&sampler, c"type").as_deref() {
@@ -273,7 +278,7 @@ fn bind_group_layout_entry(entry: &Unknown) -> Option<CanvasBindGroupLayoutEntry
   })
 }
 
-/// `ParseBindGroupEntries`: a sampler, texture view or external texture, or
+/// `ParseBindGroupEntries`: a sampler, texture view, external texture or TLAS, or
 /// `{ buffer, offset?, size? }` (a bare `GPUBuffer` is taken as the whole buffer).
 fn bind_group_entry(entry: &Unknown) -> Option<CanvasBindGroupEntry> {
   let binding = number(entry, c"binding").map_or(0, |n| n.max(0.) as u32);
@@ -288,6 +293,8 @@ fn bind_group_entry(entry: &Unknown) -> Option<CanvasBindGroupEntry> {
     CanvasBindGroupEntryResource::TextureView(view)
   } else if let Some(texture) = downcast::<g_p_u_external_texture>(&resource) {
     CanvasBindGroupEntryResource::ExternalTexture(Arc::as_ptr(&texture.texture))
+  } else if let Some(tlas) = downcast::<crate::gpu::acceleration_structure::g_p_u_tlas>(&resource) {
+    CanvasBindGroupEntryResource::AccelerationStructure(Arc::as_ptr(&tlas.tlas))
   } else if let Some(buffer) = downcast::<g_p_u_buffer>(&resource) {
     CanvasBindGroupEntryResource::Buffer(CanvasBufferBinding {
       buffer: Arc::as_ptr(&buffer.buffer),
@@ -645,6 +652,16 @@ impl g_p_u_device {
     (!layout.is_null()).then(|| g_p_u_pipeline_layout {
       layout: unsafe { Arc::from_raw(layout) },
     })
+  }
+
+  #[napi(ts_args_type = "descriptor: object")]
+  pub fn create_blas(&self, descriptor: Unknown) -> Result<crate::gpu::acceleration_structure::g_p_u_blas> {
+    crate::gpu::acceleration_structure::create_blas(self.ptr(), &descriptor)
+  }
+
+  #[napi(ts_args_type = "descriptor: object")]
+  pub fn create_tlas(&self, descriptor: Unknown) -> Result<crate::gpu::acceleration_structure::g_p_u_tlas> {
+    crate::gpu::acceleration_structure::create_tlas(self.ptr(), &descriptor)
   }
 
   #[napi(

@@ -7,6 +7,7 @@
 #include "Caches.h"
 #include "GPUComputePassEncoderImpl.h"
 #include "GPUQuerySetImpl.h"
+#include "GPUAccelerationStructureImpl.h"
 #include "GPUBufferImpl.h"
 #include "GPUTextureViewImpl.h"
 #include "GPURenderPassEncoderImpl.h"
@@ -77,6 +78,10 @@ v8::Local<v8::FunctionTemplate> GPUCommandEncoderImpl::GetCtor(v8::Isolate *isol
 	tmpl->Set(
 						ConvertToV8String(isolate, "beginRenderPass"),
 						v8::FunctionTemplate::New(isolate, &BeginRenderPass));
+	
+	tmpl->Set(
+						ConvertToV8String(isolate, "buildAccelerationStructures"),
+						v8::FunctionTemplate::New(isolate, &BuildAccelerationStructures));
 	
 	tmpl->Set(
 						ConvertToV8String(isolate, "clearBuffer"),
@@ -646,6 +651,14 @@ void GPUCommandEncoderImpl::BeginRenderPass(const v8::FunctionCallbackInfo<v8::V
 		args.GetReturnValue().SetUndefined();
 	}
 	
+}
+
+void GPUCommandEncoderImpl::BuildAccelerationStructures(const v8::FunctionCallbackInfo<v8::Value> &args) {
+	auto ptr = GetPointer(args.This());
+	if (ptr == nullptr) {
+		return;
+	}
+	GPUTlasImpl::Build(args, ptr->GetEncoder());
 }
 
 void GPUCommandEncoderImpl::ClearBuffer(const v8::FunctionCallbackInfo<v8::Value> &args) {

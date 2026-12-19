@@ -273,6 +273,11 @@ impl g_p_u_command_encoder {
 
   /// `clearBuffer(buffer, offset?, size?)`; -1 (what packages/canvas passes for "absent") or
   /// undefined means the default.
+  #[napi(ts_args_type = "blasEntries: Array<object>, tlases: Array<GPUTlas>")]
+  pub fn build_acceleration_structures(&self, blas_entries: Option<Unknown>, tlases: Option<Unknown>) {
+    crate::gpu::acceleration_structure::build_acceleration_structures(self.ptr(), blas_entries, tlases)
+  }
+
   #[napi]
   pub fn clear_buffer(&self, buffer: &g_p_u_buffer, offset: Option<f64>, size: Option<f64>) {
     unsafe {

@@ -1,4 +1,5 @@
 export * from './GPU';
+export * from './GPUAccelerationStructure';
 export * from './GPUAdapter';
 export * from './GPUAdapterInfo';
 export * from './GPUBindGroup';
@@ -28,4 +29,4 @@ export * from './GPUTexture';
 export * from './GPUCompilationMessage';
 export * from './GPUCompilationInfo';
 
-export { GPUBufferUsage, GPUColorWrite, GPUMapMode, GPUTextureUsage, GPUShaderStage, GPUDeviceLostReason } from './Constants';
+export { GPUBufferUsage, GPUColorWrite, GPUMapMode, GPUTextureUsage, GPUShaderStage, GPUDeviceLostReason, GPUAccelerationStructureFlags, GPUAccelerationStructureGeometryFlags, GPUAccelerationStructureInstanceFlags } from './Constants';

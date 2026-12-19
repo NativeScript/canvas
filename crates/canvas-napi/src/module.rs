@@ -1,7 +1,8 @@
 //! The module-level `CanvasModule` functions the V8 bindings register in `CanvasJSIModule`
 //! `install()` (`createImageBitmap`, `readFile`, `getMime`, `__addFontFamily`, `__addFontData`,
-//! `__base64*`), and what the async ones share: a worker pool, byte arguments read in place
-//! (and kept alive while a worker reads them), and class-instance checks on untyped arguments.
+//! `__base64*`, `__devtools*`), and what the async ones share: a worker pool, byte arguments read
+//! in place (and kept alive while a worker reads them), and class-instance checks on untyped
+//! arguments.
 
 use std::ffi::{c_char, CStr, CString};
 use std::marker::PhantomData;
@@ -747,4 +748,29 @@ impl Task for Base64DecodeTask {
 )]
 pub fn base64_decode_async(value: String) -> AsyncTask<Base64DecodeTask> {
   AsyncTask::new(Base64DecodeTask(value))
+}
+
+// Devtools
+
+#[napi(js_name = "__devtoolsStart")]
+pub fn devtools_start(port: i32, bind_all: Option<bool>) -> i32 {
+  match u16::try_from(port) {
+    Ok(port) => canvas_c::devtools::start(port, bind_all.unwrap_or(false)),
+    Err(_) => -1,
+  }
+}
+
+#[napi(js_name = "__devtoolsStop")]
+pub fn devtools_stop() {
+  canvas_c::devtools::stop();
+}
+
+#[napi(js_name = "__devtoolsSend")]
+pub fn devtools_send(text: String) {
+  canvas_c::devtools::send(text);
+}
+
+#[napi(js_name = "__devtoolsPoll")]
+pub fn devtools_poll() -> Option<String> {
+  canvas_c::devtools::poll()
 }

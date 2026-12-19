@@ -1,0 +1,8 @@
+<Project>
+  <PropertyGroup>
+    <AppDisplayName>NativeScript Easel</AppDisplayName>
+    <AppDescription>Devtools for @nativescript/canvas</AppDescription>
+    <ApplicationIcon Condition="'$(ApplicationIcon)' == '' and Exists('$(MSBuildThisFileDirectory)app.ico')">$(MSBuildThisFileDirectory)app.ico</ApplicationIcon>
+    <ApplicationManifest Condition="'$(ApplicationManifest)' == '' and Exists('$(MSBuildThisFileDirectory)app.manifest')">$(MSBuildThisFileDirectory)app.manifest</ApplicationManifest>
+  </PropertyGroup>
+</Project>

@@ -83,6 +83,9 @@ ash = "0.38"
 wgpu-core = { workspace = true, features = ["wgsl", "vulkan"] }
 wgpu-hal = { workspace = true, features = ["vulkan"] }
 
+[dev-dependencies]
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
 # tests/threaded_d3d.rs: a D3D11 producer of shared video frames.
 # tests/webgpu_panel_d3d.rs: a stand-in SwapChainPanel bound to its thread.
 [target.'cfg(target_os="windows")'.dev-dependencies]

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1B2440"/>
+      <stop offset="1" stop-color="#0B1020"/>
+    </linearGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#D9A066"/>
+      <stop offset="1" stop-color="#B57A43"/>
+    </linearGradient>
+    <linearGradient id="canvas" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#ECEAE4"/>
+    </linearGradient>
+  </defs>
+  <rect id="background" width="1024" height="1024" fill="url(#bg)"/>
+  <g id="art">
+  <!-- back leg -->
+  <path d="M512 150 L512 905" stroke="#8A5A2E" stroke-width="40" stroke-linecap="round"/>
+  <!-- front legs -->
+  <path d="M488 140 L262 915" stroke="url(#wood)" stroke-width="46" stroke-linecap="round"/>
+  <path d="M536 140 L762 915" stroke="url(#wood)" stroke-width="46" stroke-linecap="round"/>
+  <!-- lower crossbar -->
+  <path d="M300 800 L724 800" stroke="#B57A43" stroke-width="30" stroke-linecap="round"/>
+  <!-- top clamp -->
+  <rect x="462" y="168" width="100" height="56" rx="14" fill="#8A5A2E"/>
+
+  <!-- canvas -->
+  <rect x="206" y="210" width="612" height="452" rx="10" fill="#000000" opacity="0.35" transform="translate(0 14)"/>
+  <rect x="206" y="210" width="612" height="452" rx="10" fill="url(#canvas)"/>
+
+  <!-- ledge -->
+  <rect x="168" y="656" width="688" height="48" rx="16" fill="url(#wood)"/>
+  <rect x="168" y="690" width="688" height="14" rx="7" fill="#8A5A2E" opacity="0.6"/>
+
+  <!-- NativeScript logo -->
+  <path transform="translate(342 266) scale(0.332)" fill="#65ADF1" d="M1024 256C1024 114.71 909.29 0 768 0H256C114.71 0 0 114.71 0 256v512c0 141.29 114.71 256 256 256h512c141.29 0 256-114.71 256-256V256zM843 511.86v1.1c0 .26-.19.47-.45.49-33.36 3.13-59.48 30.24-59.48 64.41v136.95c0 9.56-2.01 18.8-5.64 27.23-10.35 24.07-33.84 41.57-61.16 41.57h-69.2l-.48-.6-269.18-337.33v337.93h-69.68c-36.89 0-66.8-29.91-66.8-66.8V577.86c0-34.17-26.11-61.28-59.48-64.41-.25-.02-.45-.23-.45-.49v-1.1c0-.25.19-.46.45-.49 33.24-3.24 59.22-31.02 59.22-65.11V307.19c0-9.29 1.9-18.14 5.33-26.18 10.18-23.88 33.87-40.62 61.47-40.62h69.66l.28.35 269.18 337.34V240.39h69.94c36.89 0 66.8 29.91 66.8 66.8v139.07c0 34.09 25.98 61.87 59.22 65.11.26.03.45.24.45.49z"/>
+  </g>
+</svg>

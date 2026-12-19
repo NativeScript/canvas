@@ -90,7 +90,8 @@ if (-not (Test-Path $synced)) {
   New-Item -ItemType File $synced | Out-Null
 }
 
-$parallel = if ($Jobs -gt 0) { @('--parallel', "$Jobs") } else { @('--parallel') }
+# @(): a lone '--parallel' would come back a string, and splatting a string passes its characters.
+$parallel = @(if ($Jobs -gt 0) { '--parallel', "$Jobs" } else { '--parallel' })
 
 function Configure([string]$dir, [string]$platform, [string[]]$extra) {
   New-Item -ItemType Directory -Force $dir | Out-Null

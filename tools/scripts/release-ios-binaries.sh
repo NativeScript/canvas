@@ -39,9 +39,14 @@ for pair in canvas:CanvasNative canvas-svg:CanvasSVG audio-context:AudioContextN
         echo "==> $asset is already on release $TAG, reusing it"
         gh release download "$TAG" -R "$REPO" -p "$asset" -D "$WORK"
     else
+        # Zip the copy in packages/: the nx asset copy into dist/ follows symlinks, which turns
+        # the Catalyst slice's versioned layout into plain directories that Xcode cannot link.
+        src="$ROOT/packages/$pkg/platforms/ios/${fw}Binary"
+        for current in "$src/$fw.xcframework"/*maccatalyst*/"$fw.framework/Versions/Current"; do
+            [ -L "$current" ] || { echo "error: $current is not a symlink" >&2; exit 1; }
+        done
         echo "==> uploading $asset to release $TAG"
-        # -y keeps the symlinks in the Catalyst slice's versioned framework layout
-        (cd "$dir" && zip -qry "$WORK/$asset" "$fw.xcframework")
+        (cd "$src" && zip -qry "$WORK/$asset" "$fw.xcframework")
         gh release upload "$TAG" -R "$REPO" "$WORK/$asset"
     fi
     checksum="$(sha256sum "$WORK/$asset" | cut -d' ' -f1)"

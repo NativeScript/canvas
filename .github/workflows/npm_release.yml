@@ -250,23 +250,25 @@ jobs:
       - name: Verify npm publish
         run: |
           set -euo pipefail
+          # The registry has taken up to ~12 min to list a release, and the tarball can 404 for a few
+          # minutes after that; easel installs it, so wait for both.
+          deadline=$((SECONDS + 1200))
           for pkg in $PACKAGES; do
             name="$(node -p "require('./dist/packages/$pkg/package.json').name")"
             ver="$(node -p "require('./dist/packages/$pkg/package.json').version")"
-            ok=false
-            for i in $(seq 1 10); do
-              if [ "$(npm view "$name@$ver" version 2>/dev/null || true)" = "$ver" ]; then
+            while true; do
+              tarball="$(npm view "$name@$ver" dist.tarball 2>/dev/null || true)"
+              if [ -n "$tarball" ] && curl -sfI -o /dev/null "$tarball"; then
                 echo "ok: $name@$ver is live"
-                ok=true
                 break
               fi
-              echo "  $name@$ver not visible yet, retrying ($i/10)..."
-              sleep 15
+              if [ "$SECONDS" -ge "$deadline" ]; then
+                echo "error: $name@$ver not visible on the registry after 20 min" >&2
+                exit 1
+              fi
+              echo "  $name@$ver not visible yet, retrying..."
+              sleep 30
             done
-            if [ "$ok" != true ]; then
-              echo "error: $name@$ver not visible on the registry" >&2
-              exit 1
-            fi
           done
 
   # Builds NativeScript Easel (apps/easel) against the canvas version just published and attaches

@@ -5,7 +5,7 @@
   "private": true,
   "dependencies": {
     "@nativescript/canvas": "3.0.32",
-    "@nativescript/core": "https://pkg.pr.new/@nativescript/core@3a3136a",
+    "@nativescript/core": "https://pkg.pr.new/@nativescript/core@64c6153",
     "@triniwiz/nativescript-masonkit": "^1.0.0-rc.9",
     "@valor/nativescript-websockets": "^2.0.2",
     "class-variance-authority": "^0.7.1",
@@ -19,8 +19,8 @@
     "@nativescript/linux": "0.1.0-alpha.16",
     "@nativescript/tailwind": "~4.0.10",
     "@nativescript/types": "~9.1.1",
-    "@nativescript/vite": "https://pkg.pr.new/@nativescript/vite@3a3136a",
-    "@nativescript/webpack": "https://pkg.pr.new/@nativescript/webpack@3a3136a",
+    "@nativescript/vite": "https://pkg.pr.new/@nativescript/vite@64c6153",
+    "@nativescript/webpack": "https://pkg.pr.new/@nativescript/webpack@64c6153",
     "@nativescript/windows": "1.0.0-beta.42",
     "@types/node": "~26.5.0",
     "@vitejs/plugin-vue": "^6.0.9",
@@ -32,7 +32,7 @@
     "vue-tsc": "^3.3.11"
   },
   "overrides": {
-    "@nativescript/core": "https://pkg.pr.new/@nativescript/core@3a3136a",
+    "@nativescript/core": "https://pkg.pr.new/@nativescript/core@64c6153",
     "@nativescript/canvas": "3.0.32"
   },
   "scripts": {

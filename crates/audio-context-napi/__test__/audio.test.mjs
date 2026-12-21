@@ -232,3 +232,7 @@ test('runs a realtime context without a device and reports its state', async () 
 	assert.ok(states.length >= 3 && states.at(-1) === 'closed', states.join());
 	assert.throws(() => context.startRendering(), /InvalidStateError/);
 });
+
+test('watches for exclusive-mode interruptions only on Windows', () => {
+	assert.equal(Audio.watchAudioInterruptions(() => {}), process.platform === 'win32');
+});

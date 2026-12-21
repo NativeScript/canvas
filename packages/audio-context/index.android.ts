@@ -1307,6 +1307,56 @@ export class AudioWorkletNode extends AudioNode {
 	}
 }
 
+const interruptibleContexts = new Set<WeakRef<AudioContext>>();
+let audioManager: android.media.AudioManager | null = null;
+let inCall = false;
+let modePoll: any = null;
+
+// Telephony modes only: VoIP (MODE_IN_COMMUNICATION) mixes with game audio rather than replacing it.
+const CALL_MODES = new Set([1 /* RINGTONE */, 2 /* IN_CALL */, 4 /* CALL_SCREENING */, 5 /* CALL_REDIRECT */]);
+
+function forEachInterruptible(fn: (context: AudioContext) => void) {
+	for (const ref of interruptibleContexts) {
+		const context = ref.deref();
+		if (context) fn(context);
+		else interruptibleContexts.delete(ref);
+	}
+	if (!interruptibleContexts.size && modePoll) {
+		clearInterval(modePoll);
+		modePoll = null;
+	}
+}
+
+function checkCallMode() {
+	const now = !!audioManager && CALL_MODES.has(audioManager.getMode());
+	if (now === inCall) return;
+	inCall = now;
+	forEachInterruptible((c) => c._interruption(now));
+}
+
+function watchInterruptions(context: AudioContext): WeakRef<AudioContext> {
+	const ref = new WeakRef(context);
+	interruptibleContexts.add(ref);
+	if (!audioManager) {
+		const app = Utils.android.getApplicationContext() as android.content.Context;
+		audioManager = app.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager;
+		inCall = CALL_MODES.has(audioManager.getMode());
+		if (android.os.Build.VERSION.SDK_INT >= 31) {
+			(audioManager as any).addOnModeChangedListener(
+				(app as any).getMainExecutor(),
+				new (android.media.AudioManager as any).OnModeChangedListener({
+					onModeChanged() {
+						checkCallMode();
+					},
+				}),
+			);
+		}
+	}
+	if (android.os.Build.VERSION.SDK_INT < 31 && !modePoll) modePoll = setInterval(checkCallMode, 1000);
+	if (inCall) context._interruption(true);
+	return ref;
+}
+
 let audioContextInstance: org.nativescript.audiocontext.AudioContext | null = null;
 
 export class AudioContext extends BaseAudioContext {
@@ -1330,6 +1380,19 @@ export class AudioContext extends BaseAudioContext {
 
 		this.destination = new AudioDestinationNode(this, this[native_].getDestination());
 		this._setState('running');
+		this._interruptRef = watchInterruptions(this);
+	}
+
+	private _interruptRef: WeakRef<AudioContext> | null = null;
+
+	protected _interruptOutput(began: boolean): Promise<boolean> {
+		const native = this.native;
+		if (!native || this._closing) return Promise.resolve(false);
+		return new Promise((resolve) => {
+			const cb = new org.nativescript.audiocontext.AudioContext.AsyncCallback({ onComplete: (ok) => resolve(ok) });
+			if (began) native.suspendAsync(cb);
+			else native.resumeAsync(cb);
+		});
 	}
 
 	private _audioWorklet: AudioWorklet | null = null;
@@ -1446,6 +1509,7 @@ export class AudioContext extends BaseAudioContext {
 
 	resume(): Promise<void> {
 		if (this._state === 'closed' || this._closing) return Promise.reject(domError('InvalidStateError', 'AudioContext.resume: the context is closed'));
+		if (this._resumeBlockedByInterruption()) return Promise.reject(domError('InvalidStateError', 'AudioContext.resume: the context is interrupted'));
 		return new Promise((resolve, reject) => {
 			const ref = new WeakRef(this);
 			this.native.resumeAsync(
@@ -1454,7 +1518,7 @@ export class AudioContext extends BaseAudioContext {
 						if (ok) {
 							const that = ref.get();
 							if (that) {
-								that._setState('running');
+								that._resumed();
 							}
 							resolve();
 						} else {
@@ -1476,7 +1540,7 @@ export class AudioContext extends BaseAudioContext {
 						if (ok) {
 							const that = ref.get();
 							if (that) {
-								that._setState('suspended');
+								that._suspended();
 							}
 							resolve();
 						} else {
@@ -1491,6 +1555,7 @@ export class AudioContext extends BaseAudioContext {
 	close(): Promise<void> {
 		if (this._state === 'closed' || this._closing) return Promise.reject(domError('InvalidStateError', 'AudioContext.close: the context is already closed'));
 		this._closing = true;
+		if (this._interruptRef) interruptibleContexts.delete(this._interruptRef);
 		this._audioWorklet?._scope(false)?.close();
 		connectedWorkletNodes.forEach((node) => {
 			if (node.context === this) node._stop();

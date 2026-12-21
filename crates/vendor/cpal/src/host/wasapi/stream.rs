@@ -576,15 +576,24 @@ fn process_commands(run_context: &mut RunContext) -> Result<bool, Error> {
 // next event might be some command submitted by the user (the first handle) or
 // might indicate that one of the streams is ready to deliver or receive audio.
 fn wait_for_handle_signal(handles: &[Foundation::HANDLE]) -> Result<usize, Error> {
+    wait_for_handle_signal_timeout(handles, Threading::INFINITE).map(|idx| idx.unwrap_or(0))
+}
+
+// [canvas patch] As above, but `None` once `timeout_ms` passes with nothing signalled.
+fn wait_for_handle_signal_timeout(
+    handles: &[Foundation::HANDLE],
+    timeout_ms: u32,
+) -> Result<Option<usize>, Error> {
     debug_assert!(handles.len() <= SystemServices::MAXIMUM_WAIT_OBJECTS as usize);
     let result = unsafe {
         Threading::WaitForMultipleObjectsEx(
-            handles,
-            false,               // Don't wait for all, just wait for the first
-            Threading::INFINITE, // TODO: allow setting a timeout
-            false,               // irrelevant parameter here
+            handles, false, // Don't wait for all, just wait for the first
+            timeout_ms, false, // irrelevant parameter here
         )
     };
+    if result == Foundation::WAIT_TIMEOUT {
+        return Ok(None);
+    }
     if result == Foundation::WAIT_FAILED {
         return Err(Error::with_message(
             ErrorKind::StreamInvalidated,
@@ -593,7 +602,7 @@ fn wait_for_handle_signal(handles: &[Foundation::HANDLE]) -> Result<usize, Error
     }
     // Notifying the corresponding task handler.
     let handle_idx = (result.0 - WAIT_OBJECT_0.0) as usize;
-    Ok(handle_idx)
+    Ok(Some(handle_idx))
 }
 
 // Get the number of available frames that are available for writing/reading.
@@ -689,10 +698,49 @@ fn run_output(
     let mut frames_written: u64 = 0;
 
     loop {
-        match process_commands_and_await_signal(&mut run_ctxt, error_callback) {
-            ControlFlow::Break(()) => break,
-            ControlFlow::Continue(false) => continue,
-            ControlFlow::Continue(true) => {}
+        // [canvas patch] A lost device ends the client, not the callback: see run_output_detached.
+        match process_commands(&mut run_ctxt) {
+            Ok(true) => (),
+            Ok(false) => return,
+            Err(err) => {
+                emit_error(error_callback, err);
+                return run_output_detached(run_ctxt, data_callback);
+            }
+        }
+        if let Some(ref flag) = run_ctxt.pending_device_changed {
+            if flag.swap(false, Ordering::Relaxed) {
+                emit_error(
+                    error_callback,
+                    default_device_change_error(run_ctxt.default_device_flow),
+                );
+            }
+        }
+        // While playing, a client that stops signalling has usually been invalidated (exclusive
+        // mode taken by another app) without any call failing yet.
+        let timeout = if run_ctxt.stream.playing { OUTPUT_STALL_MS } else { Threading::INFINITE };
+        let handle_idx = match wait_for_handle_signal_timeout(&run_ctxt.handles, timeout) {
+            Ok(Some(idx)) => idx,
+            Ok(None) => match get_available_frames(&run_ctxt.stream) {
+                Ok(_) => continue,
+                Err(err) => {
+                    emit_error(error_callback, err);
+                    return run_output_detached(run_ctxt, data_callback);
+                }
+            },
+            Err(err) => {
+                emit_error(error_callback, err);
+                return;
+            }
+        };
+        if handle_idx >= 2 {
+            emit_error(
+                error_callback,
+                default_device_change_error(run_ctxt.default_device_flow),
+            );
+            continue;
+        }
+        if handle_idx == 0 {
+            continue;
         }
         let render_client = match run_ctxt.stream.client_flow {
             AudioClientFlow::Render { ref render_client } => render_client.clone(),
@@ -706,7 +754,52 @@ fn run_output(
             &mut frames_written,
         ) {
             emit_error(error_callback, err);
-            break;
+            return run_output_detached(run_ctxt, data_callback);
+        }
+    }
+}
+
+// [canvas patch]
+const OUTPUT_STALL_MS: u32 = 200;
+
+// [canvas patch] The client is gone (another app took the device exclusively, or it was removed),
+// but the data callback holds the caller's render state. Keep calling it into a scratch buffer at
+// the device period and keep honouring commands, so the caller can still pause, close or rebuild
+// its stream instead of waiting forever on a thread that has exited.
+fn run_output_detached(
+    run_ctxt: RunContext,
+    data_callback: &mut dyn FnMut(&mut Data, &OutputCallbackInfo),
+) {
+    let stream = &run_ctxt.stream;
+    let sample_format = stream.sample_format;
+    let frames = stream.period_frames.max(1) as usize;
+    let byte_count = frames * stream.bytes_per_frame as usize;
+    let period_ms = (frames as u64 * 1000 / stream.config.sample_rate.max(1) as u64).max(1) as u32;
+    let mut scratch = vec![0u64; byte_count.div_ceil(size_of::<u64>())];
+    let start = std::time::Instant::now();
+    let mut playing = stream.playing;
+    loop {
+        for command in run_ctxt.commands.try_iter() {
+            match command {
+                Command::PlayStream => playing = true,
+                Command::PauseStream => playing = false,
+                Command::Terminate => return,
+            }
+        }
+        let timeout = if playing { period_ms } else { Threading::INFINITE };
+        let result = unsafe { Threading::WaitForSingleObjectEx(run_ctxt.pending_scheduled_event, timeout, false) };
+        if result == WAIT_OBJECT_0 || !playing {
+            continue;
+        }
+        unsafe {
+            let bytes = slice::from_raw_parts_mut(scratch.as_mut_ptr().cast::<u8>(), byte_count);
+            fill_equilibrium(bytes, sample_format);
+            let len = byte_count / sample_format.sample_size();
+            let mut data = Data::from_parts(scratch.as_mut_ptr().cast::<()>(), len, sample_format);
+            let elapsed = start.elapsed();
+            let now = StreamInstant::new(elapsed.as_secs(), elapsed.subsec_nanos());
+            let timestamp = OutputStreamTimestamp { callback: now, playback: now };
+            data_callback(&mut data, &OutputCallbackInfo { timestamp });
         }
     }
 }

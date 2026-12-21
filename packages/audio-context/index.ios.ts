@@ -1459,8 +1459,48 @@ export class AudioWorkletNode extends AudioNode {
 	}
 }
 
+const interruptibleContexts = new Set<WeakRef<AudioContext>>();
+let interruptionObservers: any[] | null = null;
+
+function forEachInterruptible(fn: (context: AudioContext) => void) {
+	for (const ref of interruptibleContexts) {
+		const context = ref.deref();
+		if (context) fn(context);
+		else interruptibleContexts.delete(ref);
+	}
+}
+
+function numberValue(value: any): number {
+	return typeof value === 'number' ? value : (value?.integerValue ?? 0);
+}
+
+function watchInterruptions(context: AudioContext): WeakRef<AudioContext> {
+	const ref = new WeakRef(context);
+	interruptibleContexts.add(ref);
+	if (!interruptionObservers) {
+		const center = NSNotificationCenter.defaultCenter;
+		const queue = NSOperationQueue.mainQueue;
+		interruptionObservers = [
+			center.addObserverForNameObjectQueueUsingBlock(AVAudioSessionInterruptionNotification, null, queue, (note) => {
+				const info = note.userInfo;
+				if (numberValue(info?.objectForKey(AVAudioSessionInterruptionTypeKey)) === AVAudioSessionInterruptionType.Began) {
+					forEachInterruptible((c) => c._interruption(true));
+				} else if (numberValue(info?.objectForKey(AVAudioSessionInterruptionOptionKey)) & AVAudioSessionInterruptionOptions.ShouldResume) {
+					forEachInterruptible((c) => c._interruption(false));
+				}
+			}),
+			// An interruption may end without a notification, or without ShouldResume; try again when the app is back.
+			center.addObserverForNameObjectQueueUsingBlock(UIApplicationDidBecomeActiveNotification, null, queue, () => {
+				forEachInterruptible((c) => c._interruption(false));
+			}),
+		];
+	}
+	return ref;
+}
+
 export class AudioContext extends BaseAudioContext {
 	private [native_]: NSCAudioContext;
+	private _interruptRef: WeakRef<AudioContext> | null = null;
 
 	private _destination: AudioDestinationNode | null = null;
 
@@ -1489,6 +1529,13 @@ export class AudioContext extends BaseAudioContext {
 			this._destination = null;
 		}
 		this._setState('running');
+		this._interruptRef = watchInterruptions(this);
+	}
+
+	protected _interruptOutput(began: boolean): Promise<boolean> {
+		const native = this.native;
+		if (!native) return Promise.resolve(false);
+		return new Promise((resolve) => (began ? native.suspendAsync(resolve) : native.resumeAsync(resolve)));
 	}
 
 	createMediaElementSource(mediaElement: MediaElementLike): MediaElementAudioSourceNode {
@@ -1620,12 +1667,13 @@ export class AudioContext extends BaseAudioContext {
 
 	resume(): Promise<void> {
 		if (this._state === 'closed') return Promise.reject(domError('InvalidStateError', 'AudioContext is closed'));
+		if (this._resumeBlockedByInterruption()) return Promise.reject(domError('InvalidStateError', 'AudioContext is interrupted'));
 		const native = this.native;
 		if (!native) return Promise.reject(new Error('AudioContext: native engine unavailable'));
 		return new Promise((resolve, reject) => {
 			native.resumeAsync((ok) => {
 				if (ok) {
-					this._setState('running');
+					this._resumed();
 					resolve();
 				} else {
 					reject(new Error('AudioContext.resume: engine failed to start'));
@@ -1641,7 +1689,7 @@ export class AudioContext extends BaseAudioContext {
 		return new Promise((resolve, reject) => {
 			native.suspendAsync((ok) => {
 				if (ok) {
-					this._setState('suspended');
+					this._suspended();
 					resolve();
 				} else {
 					reject(new Error('AudioContext.suspend: engine failed to pause'));
@@ -1663,6 +1711,7 @@ export class AudioContext extends BaseAudioContext {
 				this[native_] = null as any;
 				this._destination = null;
 				this._listener = null;
+				if (this._interruptRef) interruptibleContexts.delete(this._interruptRef);
 				this._setState('closed');
 				resolve();
 			};

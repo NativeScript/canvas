@@ -8,6 +8,7 @@ use napi::{Error, Result};
 
 mod buffer;
 mod context;
+mod interruption;
 mod node;
 mod param;
 mod suspend;

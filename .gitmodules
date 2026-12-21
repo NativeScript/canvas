@@ -2,3 +2,7 @@
 	path = packages/audio-context/src-native/android/audiocontext/src/main/cpp/third_party/oboe
 	url = https://github.com/google/oboe.git
 
+[submodule "crates/canvas-jolt/JoltPhysics"]
+	path = crates/canvas-jolt/JoltPhysics
+	url = https://github.com/jrouwe/JoltPhysics.git
+	shallow = true

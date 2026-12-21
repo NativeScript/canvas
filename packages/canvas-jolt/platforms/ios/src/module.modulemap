@@ -1,0 +1,4 @@
+module NSCCanvasJolt {
+    header "NSCCanvasJolt.h"
+    export *
+}

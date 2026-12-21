@@ -1,0 +1,14 @@
+[package]
+name = "canvas-rapier-wasm-bindgen-macro"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "A #[wasm_bindgen] that compiles the rapier.js raw layer natively: it strips the bindgen attributes and drops JS imports."
+
+[lib]
+proc-macro = true
+
+[dependencies]
+syn = { version = "2", features = ["full", "visit-mut"] }
+quote = "1"
+proc-macro2 = "1"

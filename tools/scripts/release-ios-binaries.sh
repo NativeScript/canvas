@@ -27,7 +27,7 @@ if ! gh release view "$TAG" -R "$REPO" > /dev/null 2>&1; then
 fi
 existing="$(gh release view "$TAG" -R "$REPO" --json assets -q '.assets[].name')"
 
-for pair in canvas:CanvasNative canvas-svg:CanvasSVG audio-context:AudioContextNative; do
+for pair in canvas:CanvasNative canvas-svg:CanvasSVG audio-context:AudioContextNative canvas-rapier3d:CanvasRapier3D canvas-rapier2d:CanvasRapier2D canvas-jolt:CanvasJolt; do
     pkg=${pair%%:*}
     fw=${pair##*:}
     dir="$ROOT/dist/packages/$pkg/platforms/ios/${fw}Binary"

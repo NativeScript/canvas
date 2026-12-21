@@ -1,0 +1,54 @@
+plugins {
+	id 'com.android.library'
+}
+
+// libcanvasrapier3dnativev8.so only: the V8 binding with the Rust engine (tools/scripts/build-physics-android.sh) linked in.
+android {
+	namespace 'org.nativescript.canvas.rapier3d'
+	compileSdk 34
+
+	defaultConfig {
+		minSdk 21
+		targetSdk 34
+
+		externalNativeBuild {
+			cmake {
+				cppFlags "-std=c++20"
+				arguments "-DANDROID_TOOLCHAIN=clang",
+					"-DANDROID_STL=c++_static",
+					"-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+			}
+		}
+		ndk {
+			def abis = (project.findProperty('canvasRapier3dAbis') ?: 'x86,x86_64,armeabi-v7a,arm64-v8a')
+				.toString().split(',').collect { it.trim() }.findAll { it }
+			abiFilters.clear()
+			abiFilters.addAll(abis)
+		}
+	}
+
+	buildTypes {
+		release {
+			minifyEnabled false
+		}
+	}
+	// Linked at build time only; the app ships its own.
+	packagingOptions {
+		jniLibs {
+			excludes += '**/libNativeScript.so'
+		}
+	}
+
+	compileOptions {
+		sourceCompatibility JavaVersion.VERSION_17
+		targetCompatibility JavaVersion.VERSION_17
+	}
+
+	externalNativeBuild {
+		cmake {
+			path "CMakeLists.txt"
+		}
+	}
+
+	ndkVersion "29.0.14206865"
+}

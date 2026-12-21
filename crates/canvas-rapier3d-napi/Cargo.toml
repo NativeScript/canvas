@@ -1,0 +1,29 @@
+[package]
+name = "canvas-rapier3d-napi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Node-API binding for @nativescript/canvas-rapier3d: the 3D rapier.js raw classes, for Node-API hosts (NativeScript Windows and Linux, Node)."
+build = "../canvas-rapier-napi/build.rs"
+
+[lib]
+path = "../canvas-rapier-napi/src/lib.rs"
+crate-type = ["cdylib"]
+
+[features]
+default = ["napi8", "dim3"]
+napi8 = ["napi/napi8"]
+# Hosts whose Node-API lacks type tags (NativeScript Windows on JavaScriptCore).
+napi7 = ["napi/napi7"]
+dim3 = []
+
+[lints]
+rust.unexpected_cfgs = { level = "allow", check-cfg = ['cfg(feature, values("dim2"))'] }
+
+[dependencies]
+napi = { version = "3.13.0", default-features = false, features = ["dyn-symbols"] }
+napi-derive = "3.6.9"
+canvasrapier = { package = "canvas-rapier3d-c", path = "../canvas-rapier3d-c" }
+
+[build-dependencies]
+napi-build = "2.5.0"

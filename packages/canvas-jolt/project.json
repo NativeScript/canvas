@@ -1,0 +1,97 @@
+{
+	"name": "canvas-jolt",
+	"$schema": "../../node_modules/nx/schemas/project-schema.json",
+	"projectType": "library",
+	"sourceRoot": "packages/canvas-jolt",
+	"tags": [],
+	"targets": {
+		"build": {
+			"executor": "@nx/js:tsc",
+			"options": {
+				"outputPath": "dist/packages/canvas-jolt",
+				"tsConfig": "packages/canvas-jolt/tsconfig.json",
+				"packageJson": "packages/canvas-jolt/package.json",
+				"main": "packages/canvas-jolt/index.ts",
+				"assets": [
+					"packages/canvas-jolt/*.md",
+					"packages/canvas-jolt/nativescript.config.ts",
+					"LICENSE",
+					{
+						"glob": "**/*",
+						"input": "packages/canvas-jolt/platforms/",
+						"output": "./platforms/"
+					},
+					{
+						"glob": "Package.swift",
+						"input": "nativescript-v8/",
+						"output": "./platforms/ios/NativeScriptV8/"
+					},
+					{
+						"glob": "**/*",
+						"input": "nativescript-v8/Headers/",
+						"output": "./platforms/ios/NativeScriptV8/Headers/",
+						"ignore": [
+							"**/.gitignore"
+						]
+					},
+					{
+						"glob": "**/*",
+						"input": "nativescript-v8/Sources/",
+						"output": "./platforms/ios/NativeScriptV8/Sources/"
+					}
+				],
+				"dependsOn": [
+					{
+						"target": "build.all",
+						"projects": "dependencies"
+					}
+				]
+			}
+		},
+		"build.all": {
+			"executor": "nx:run-commands",
+			"options": {
+				"commands": [
+					"node tools/scripts/build-finish.ts canvas-jolt"
+				],
+				"parallel": false
+			},
+			"outputs": [
+				"{workspaceRoot}/dist/packages/canvas-jolt"
+			],
+			"dependsOn": [
+				{
+					"target": "build.all",
+					"dependencies": true
+				},
+				{
+					"target": "build"
+				}
+			]
+		},
+		"focus": {
+			"executor": "nx:run-commands",
+			"options": {
+				"commands": [
+					"nx g @nativescript/plugin-tools:focus-packages canvas-jolt"
+				],
+				"parallel": false
+			}
+		},
+		"lint": {
+			"executor": "@nx/eslint:lint"
+		},
+		"build.native.ios.framework.release": {
+			"outputs": [
+				"{workspaceRoot}/dist/packages"
+			],
+			"options": {
+				"commands": [
+					"tools/scripts/build-physics-apple.sh canvas-jolt-c CanvasJolt canvas-jolt"
+				],
+				"parallel": false
+			},
+			"executor": "nx:run-commands"
+		}
+	}
+}

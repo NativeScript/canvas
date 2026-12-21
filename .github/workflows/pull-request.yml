@@ -1,8 +1,8 @@
 # CI for pushes and pull requests.
 #
 # All native artifacts (Android AARs + iOS/visionOS/tvOS xcframeworks for
-# canvas, canvas-svg and audio-context; the Windows and Linux x64/arm64
-# Node-API modules) are built by the reusable build-native.yml workflow. On
+# canvas, canvas-svg, audio-context, canvas-rapier3d, canvas-rapier2d and canvas-jolt; the Windows and
+# Linux x64/arm64 Node-API modules) are built by the reusable build-native.yml workflow. On
 # pushes to master (and manual dispatch) the npm job then packages everything
 # with those freshly built artifacts and publishes a `pr`-tagged prerelease of
 # each package.
@@ -84,7 +84,7 @@ jobs:
     env:
       NPM_TAG: pr
       # Space separated; must match the packages/<name> directories.
-      NPM_PACKAGES: audio-context canvas canvas-babylon canvas-chartjs canvas-gamepad canvas-media canvas-phaser canvas-phaser-ce canvas-pixi canvas-polyfill canvas-svg canvas-three
+      NPM_PACKAGES: audio-context canvas canvas-babylon canvas-chartjs canvas-gamepad canvas-media canvas-phaser canvas-phaser-ce canvas-pixi canvas-polyfill canvas-rapier3d canvas-rapier2d canvas-jolt canvas-svg canvas-three
     steps:
       - uses: actions/checkout@v4
 

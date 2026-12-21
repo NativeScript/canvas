@@ -1,0 +1,14 @@
+OTHER_LDFLAGS = $(inherited) -framework CanvasRapier3D
+
+// V8 14.9's headers use C++20 concepts/requires-clauses (e.g. v8-internal.h).
+CLANG_CXX_LANGUAGE_STANDARD = c++20
+
+// The V8 headers the NativeScriptV8 SwiftPM shim ships include each other by bare name, so
+// Headers/include goes on the path as well. Passed as -I flags (HEADER_SEARCH_PATHS can be dropped
+// by the CLI's xcconfig merge) and named apart from the other canvas plugins' so all are kept.
+// Two roots: an installed plugin, and this monorepo's demo apps.
+CANVAS_RAPIER3D_V8_HEADERS_NPM = $(SRCROOT)/../../node_modules/@nativescript/canvas-rapier3d/platforms/ios/NativeScriptV8/Headers
+CANVAS_RAPIER3D_V8_HEADERS_MONOREPO = $(SRCROOT)/../../../../nativescript-v8/Headers
+CANVAS_RAPIER3D_V8_HEADER_FLAGS = -I"$(CANVAS_RAPIER3D_V8_HEADERS_NPM)" -I"$(CANVAS_RAPIER3D_V8_HEADERS_NPM)/include" -I"$(CANVAS_RAPIER3D_V8_HEADERS_MONOREPO)" -I"$(CANVAS_RAPIER3D_V8_HEADERS_MONOREPO)/include"
+OTHER_CFLAGS = $(inherited) $(CANVAS_RAPIER3D_V8_HEADER_FLAGS)
+OTHER_CPLUSPLUSFLAGS = $(inherited) $(CANVAS_RAPIER3D_V8_HEADER_FLAGS)

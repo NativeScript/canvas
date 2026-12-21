@@ -1,0 +1,30 @@
+[package]
+name = "canvas-rapier3d"
+version = "0.19.3"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+description = "The rapier.js raw layer (../canvas-rapier/src, see its VENDORED.md) built for 3D, for @nativescript/canvas-rapier3d."
+
+[lib]
+path = "../canvas-rapier/src/lib.rs"
+
+[features]
+default = ["dim3"]
+dim3 = []
+
+[lints]
+rust.unexpected_cfgs = { level = "allow", check-cfg = ['cfg(feature, values("dim2"))'] }
+
+[dependencies]
+# simd-stable is the solver of the rapier3d-simd-compat build; parallel steps on up to four cores (see
+# canvas-rapier-c's `step` for calls that hand Rapier a JS function).
+rapier3d = { version = "0.30.1", features = ["serde-serialize", "debug-render", "profiler", "simd-stable", "parallel"] }
+parry3d = { version = "^0.25.3" }
+ref-cast = "1"
+wasm-bindgen = { package = "canvas-rapier-wasm-bindgen", path = "../canvas-rapier/shim/wasm-bindgen" }
+js-sys = { package = "canvas-rapier-js-sys", path = "../canvas-rapier/shim/js-sys" }
+nalgebra = "0.34"
+serde = { version = "1", features = ["derive", "rc"] }
+bincode = "1"
+palette = "0.7"

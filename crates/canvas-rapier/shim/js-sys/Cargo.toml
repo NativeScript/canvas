@@ -1,0 +1,9 @@
+[package]
+name = "canvas-rapier-js-sys"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The parts of js-sys the rapier.js raw layer uses, for native builds."
+
+[dependencies]
+wasm-bindgen = { package = "canvas-rapier-wasm-bindgen", path = "../wasm-bindgen" }

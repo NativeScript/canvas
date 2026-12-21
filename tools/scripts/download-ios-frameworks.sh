@@ -17,7 +17,7 @@ fi
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-for pair in canvas:CanvasNative canvas-svg:CanvasSVG audio-context:AudioContextNative; do
+for pair in canvas:CanvasNative canvas-svg:CanvasSVG audio-context:AudioContextNative canvas-rapier3d:CanvasRapier3D canvas-rapier2d:CanvasRapier2D canvas-jolt:CanvasJolt; do
     pkg=${pair%%:*}
     fw=${pair##*:}
     dest="$ROOT/packages/$pkg/platforms/ios/${fw}Binary"

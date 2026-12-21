@@ -12,8 +12,11 @@
 #   CRATE    canvas-napi (default: @nativescript/canvas, canvasnative.node), canvas-svg-napi
 #            (@nativescript/canvas-svg, canvassvg.node), audio-context-napi
 #            (@nativescript/audio-context, audiocontext.node), canvas-media-napi
-#            (@nativescript/canvas-media, canvasmedia.node) or canvas-gamepad-napi
-#            (@nativescript/canvas-gamepad, canvasgamepad.node)
+#            (@nativescript/canvas-media, canvasmedia.node), canvas-gamepad-napi
+#            (@nativescript/canvas-gamepad, canvasgamepad.node), canvas-rapier3d-napi
+#            (@nativescript/canvas-rapier3d, canvasrapier3d.node), canvas-rapier2d-napi
+#            (@nativescript/canvas-rapier2d, canvasrapier2d.node) or canvas-jolt-napi
+#            (@nativescript/canvas-jolt, canvasjolt.node)
 
 set -e
 
@@ -34,6 +37,9 @@ case "$CRATE" in
   audio-context-napi) PACKAGE="$ROOT/packages/audio-context"; NAME=audiocontext ;;
   canvas-media-napi) PACKAGE="$ROOT/packages/canvas-media"; NAME=canvasmedia ;;
   canvas-gamepad-napi) PACKAGE="$ROOT/packages/canvas-gamepad"; NAME=canvasgamepad ;;
+  canvas-rapier3d-napi) PACKAGE="$ROOT/packages/canvas-rapier3d"; NAME=canvasrapier3d ;;
+  canvas-rapier2d-napi) PACKAGE="$ROOT/packages/canvas-rapier2d"; NAME=canvasrapier2d ;;
+  canvas-jolt-napi) PACKAGE="$ROOT/packages/canvas-jolt"; NAME=canvasjolt ;;
   *)
     echo "unsupported crate: $CRATE"
     exit 1

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <PropertyGroup>
+    <_NSCanvasJoltArch Condition="'$(NSLibPlatform)' != ''">$(NSLibPlatform)</_NSCanvasJoltArch>
+    <_NSCanvasJoltArch Condition="'$(_NSCanvasJoltArch)' == '' and ('$(Platform)' == 'ARM64' or '$(Platform)' == 'arm64')">arm64</_NSCanvasJoltArch>
+    <!-- x64 when $(Platform) is unset/AnyCPU during evaluation. -->
+    <_NSCanvasJoltArch Condition="'$(_NSCanvasJoltArch)' == '' or '$(_NSCanvasJoltArch)' == 'x86_64'">x64</_NSCanvasJoltArch>
+    <_NSCanvasJoltDir>$(MSBuildThisFileDirectory)$(_NSCanvasJoltArch)\</_NSCanvasJoltDir>
+  </PropertyGroup>
+
+  <!-- An explicit Copy: with EnableMsixTooling, Content items do not reliably reach $(OutDir). -->
+  <Target Name="CopyNativeScriptCanvasJolt" AfterTargets="Build">
+    <ItemGroup>
+      <_NSCanvasJoltFiles Include="$(_NSCanvasJoltDir)*.node" />
+    </ItemGroup>
+    <Warning Text="[@nativescript/canvas-jolt] No native module for $(_NSCanvasJoltArch) in $(_NSCanvasJoltDir); build it with `make windows-jolt`." Condition="!Exists('$(_NSCanvasJoltDir)canvasjolt.node')" />
+    <Copy SourceFiles="@(_NSCanvasJoltFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

@@ -1,0 +1,97 @@
+{
+	"name": "canvas-rapier2d",
+	"$schema": "../../node_modules/nx/schemas/project-schema.json",
+	"projectType": "library",
+	"sourceRoot": "packages/canvas-rapier2d",
+	"tags": [],
+	"targets": {
+		"build": {
+			"executor": "@nx/js:tsc",
+			"options": {
+				"outputPath": "dist/packages/canvas-rapier2d",
+				"tsConfig": "packages/canvas-rapier2d/tsconfig.json",
+				"packageJson": "packages/canvas-rapier2d/package.json",
+				"main": "packages/canvas-rapier2d/index.ts",
+				"assets": [
+					"packages/canvas-rapier2d/*.md",
+					"packages/canvas-rapier2d/nativescript.config.ts",
+					"LICENSE",
+					{
+						"glob": "**/*",
+						"input": "packages/canvas-rapier2d/platforms/",
+						"output": "./platforms/"
+					},
+					{
+						"glob": "Package.swift",
+						"input": "nativescript-v8/",
+						"output": "./platforms/ios/NativeScriptV8/"
+					},
+					{
+						"glob": "**/*",
+						"input": "nativescript-v8/Headers/",
+						"output": "./platforms/ios/NativeScriptV8/Headers/",
+						"ignore": [
+							"**/.gitignore"
+						]
+					},
+					{
+						"glob": "**/*",
+						"input": "nativescript-v8/Sources/",
+						"output": "./platforms/ios/NativeScriptV8/Sources/"
+					}
+				],
+				"dependsOn": [
+					{
+						"target": "build.all",
+						"projects": "dependencies"
+					}
+				]
+			}
+		},
+		"build.all": {
+			"executor": "nx:run-commands",
+			"options": {
+				"commands": [
+					"node tools/scripts/build-finish.ts canvas-rapier2d"
+				],
+				"parallel": false
+			},
+			"outputs": [
+				"{workspaceRoot}/dist/packages/canvas-rapier2d"
+			],
+			"dependsOn": [
+				{
+					"target": "build.all",
+					"dependencies": true
+				},
+				{
+					"target": "build"
+				}
+			]
+		},
+		"focus": {
+			"executor": "nx:run-commands",
+			"options": {
+				"commands": [
+					"nx g @nativescript/plugin-tools:focus-packages canvas-rapier2d"
+				],
+				"parallel": false
+			}
+		},
+		"lint": {
+			"executor": "@nx/eslint:lint"
+		},
+		"build.native.ios.framework.release": {
+			"outputs": [
+				"{workspaceRoot}/dist/packages"
+			],
+			"options": {
+				"commands": [
+					"tools/scripts/build-physics-apple.sh canvas-rapier2d-c CanvasRapier2D canvas-rapier2d"
+				],
+				"parallel": false
+			},
+			"executor": "nx:run-commands"
+		}
+	}
+}

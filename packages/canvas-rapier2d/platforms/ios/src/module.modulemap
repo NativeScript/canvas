@@ -1,0 +1,4 @@
+module NSCCanvasRapier2D {
+    header "NSCCanvasRapier2D.h"
+    export *
+}

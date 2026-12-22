@@ -1,0 +1,42 @@
+{
+	"name": "@nativescript/canvas-rapier3d",
+	"version": "3.0.34-alpha.0",
+	"description": "Rapier 3D physics for NativeScript: the @dimforge/rapier3d API on a native engine, with no WebAssembly.",
+	"main": "index",
+	"typings": "index.d.ts",
+	"nativescript": {
+		"platforms": {
+			"ios": "6.0.0",
+			"android": "6.0.0",
+			"windows": "9.1.0",
+			"xbox": "0.1.0",
+			"linux": "0.1.0-alpha.2"
+		}
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/NativeScript/canvas.git"
+	},
+	"keywords": [
+		"NativeScript",
+		"rapier",
+		"rapier3d",
+		"physics",
+		"3d",
+		"iOS",
+		"Android",
+		"Windows",
+		"Linux"
+	],
+	"author": {
+		"name": "NativeScript",
+		"email": "oss@nativescript.org"
+	},
+	"bugs": {
+		"url": "https://github.com/NativeScript/canvas/issues"
+	},
+	"license": "Apache-2.0",
+	"homepage": "https://github.com/NativeScript/canvas",
+	"readmeFilename": "README.md",
+	"bootstrapper": "@nativescript/plugin-seed"
+}

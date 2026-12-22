@@ -1,0 +1,24 @@
+[package]
+name = "canvas-rapier2d-c"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "C ABI over the 2D rapier.js raw layer, for the V8 bindings of @nativescript/canvas-rapier2d (iOS, Android)."
+
+[lib]
+name = "canvasrapier2d"
+path = "../canvas-rapier-c/src/lib.rs"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = ["dim2"]
+dim2 = []
+
+[lints]
+rust.unexpected_cfgs = { level = "allow", check-cfg = ['cfg(feature, values("dim3"))'] }
+
+[dependencies]
+canvas-rapier = { package = "canvas-rapier2d", path = "../canvas-rapier2d" }
+wasm-bindgen = { package = "canvas-rapier-wasm-bindgen", path = "../canvas-rapier/shim/wasm-bindgen" }
+js-sys = { package = "canvas-rapier-js-sys", path = "../canvas-rapier/shim/js-sys" }
+rayon = "1.10"

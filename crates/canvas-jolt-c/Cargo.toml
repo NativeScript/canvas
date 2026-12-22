@@ -1,0 +1,13 @@
+[package]
+name = "canvas-jolt-c"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Jolt Physics with the JoltPhysics.js C glue, as one static library for the @nativescript/canvas-jolt bindings."
+
+[lib]
+name = "canvasjolt"
+crate-type = ["staticlib", "rlib"]
+
+[build-dependencies]
+cmake = "0.1.50"

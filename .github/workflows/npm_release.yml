@@ -15,8 +15,9 @@
 # entries but saves only into its own ref's scope, so nothing a release executes can
 # replace an entry that master's builds restore.
 #
-# iOS SwiftPM distribution: canvas, canvas-svg and audio-context reference two local
-# `path` SwiftPM packages shipped inside the npm package (see their nativescript.config.ts):
+# iOS SwiftPM distribution: canvas, canvas-svg, audio-context, canvas-rapier3d, canvas-rapier2d and canvas-jolt
+# reference two local `path` SwiftPM packages shipped inside the npm package (see their
+# nativescript.config.ts):
 #   * platforms/ios/NativeScriptV8: the header-only V8 shim (repo-root nativescript-v8/).
 #   * platforms/ios/<Framework>Binary: a binaryTarget for the plugin's xcframework. The
 #     frameworks are too large for npm, so tools/scripts/release-ios-binaries.sh uploads
@@ -95,7 +96,7 @@ jobs:
       id-token: write # required for npm Trusted Publishing (OIDC) + provenance
     env:
       # Single source of truth for the packages to publish (space separated).
-      PACKAGES: 'audio-context canvas canvas-babylon canvas-chartjs canvas-media canvas-phaser canvas-phaser-ce canvas-pixi canvas-polyfill canvas-svg canvas-three canvas-gamepad'
+      PACKAGES: 'audio-context canvas canvas-babylon canvas-chartjs canvas-media canvas-phaser canvas-phaser-ce canvas-pixi canvas-polyfill canvas-svg canvas-three canvas-gamepad canvas-rapier3d canvas-rapier2d canvas-jolt'
     steps:
       - uses: actions/checkout@v4
 
@@ -144,7 +145,7 @@ jobs:
       - name: Verify iOS SwiftPM shim in built packages
         run: |
           set -euo pipefail
-          for pkg in canvas canvas-svg audio-context; do
+          for pkg in canvas canvas-svg audio-context canvas-rapier3d canvas-rapier2d canvas-jolt; do
             dir="dist/packages/$pkg/platforms/ios/NativeScriptV8"
             # Check real files, not just the directories: Headers/ also holds
             # the committed inspector/ + libffi trees, so an `-e Headers` test
@@ -180,11 +181,17 @@ jobs:
             canvas-svg/platforms/android/canvassvg-release.aar \
             canvas-svg/platforms/ios/CanvasSVGBinary/CanvasSVG.xcframework/Info.plist \
             audio-context/platforms/android/audiocontext-release.aar \
-            audio-context/platforms/ios/AudioContextNativeBinary/AudioContextNative.xcframework/Info.plist; do
+            audio-context/platforms/ios/AudioContextNativeBinary/AudioContextNative.xcframework/Info.plist \
+            canvas-rapier3d/platforms/android/canvasrapier3d-release.aar \
+            canvas-rapier3d/platforms/ios/CanvasRapier3DBinary/CanvasRapier3D.xcframework/Info.plist \
+            canvas-rapier2d/platforms/android/canvasrapier2d-release.aar \
+            canvas-rapier2d/platforms/ios/CanvasRapier2DBinary/CanvasRapier2D.xcframework/Info.plist \
+            canvas-jolt/platforms/android/canvasjolt-release.aar \
+            canvas-jolt/platforms/ios/CanvasJoltBinary/CanvasJolt.xcframework/Info.plist; do
             [ -f "dist/packages/$f" ] || { echo "error: dist/packages/$f missing" >&2; exit 1; }
           done
           for arch in x64 arm64; do
-            for module in canvas/canvasnative canvas-svg/canvassvg audio-context/audiocontext canvas-media/canvasmedia canvas-gamepad/canvasgamepad; do
+            for module in canvas/canvasnative canvas-svg/canvassvg audio-context/audiocontext canvas-media/canvasmedia canvas-gamepad/canvasgamepad canvas-rapier3d/canvasrapier3d canvas-rapier2d/canvasrapier2d canvas-jolt/canvasjolt; do
               pkg=${module%%/*}
               name=${module##*/}
               for f in "$pkg/platforms/windows/$arch/$name.node" "$pkg/platforms/linux/lib/$arch/$name.node"; do
@@ -192,7 +199,7 @@ jobs:
               done
             done
           done
-          for module in canvas/canvasnative canvas-svg/canvassvg audio-context/audiocontext canvas-media/canvasmedia canvas-gamepad/canvasgamepad; do
+          for module in canvas/canvasnative canvas-svg/canvassvg audio-context/audiocontext canvas-media/canvasmedia canvas-gamepad/canvasgamepad canvas-rapier3d/canvasrapier3d canvas-rapier2d/canvasrapier2d canvas-jolt/canvasjolt; do
             f="${module%%/*}/platforms/xbox/x64/${module##*/}.node"
             [ -f "dist/packages/$f" ] || { echo "error: dist/packages/$f missing" >&2; exit 1; }
           done

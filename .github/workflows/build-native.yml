@@ -9,9 +9,17 @@
 #   audio-context-android  audiocontext-release.aar              packages/audio-context/platforms/android/
 #   audio-context-ios      AudioContextNative.xcframework        packages/audio-context/platforms/ios/AudioContextNativeBinary/
 #                          (tar.gz)
+#   canvas-rapier3d-       canvasrapier3d-release.aar            packages/canvas-rapier3d/platforms/android/
+#     android              (and canvas-rapier2d-android likewise)
+#   canvas-rapier3d-ios    CanvasRapier3D.xcframework (tar.gz)   packages/canvas-rapier3d/platforms/ios/CanvasRapier3DBinary/
+#                          (and canvas-rapier2d-ios likewise)
+#   canvas-jolt-android    canvasjolt-release.aar                packages/canvas-jolt/platforms/android/
+#   canvas-jolt-ios        CanvasJolt.xcframework (tar.gz)       packages/canvas-jolt/platforms/ios/CanvasJoltBinary/
 #   canvas-windows-<arch>  canvasnative.node + ANGLE + DXC DLLs  packages/canvas/platforms/windows/<arch>/
 #   <module>-windows-      canvassvg.node, audiocontext.node,    packages/<module>/platforms/windows/<arch>/
-#     <arch>               canvasmedia.node, canvasgamepad.node
+#     <arch>               canvasmedia.node, canvasgamepad.node,
+#                          canvasrapier3d.node, canvasrapier2d.node,
+#                          canvasjolt.node
 #   <package>-xbox-x64     the same modules built for Xbox       packages/<package>/platforms/xbox/x64/
 #                          (UWP), + ANGLE DLLs for canvas
 #   linux-<arch>           every package's .node                 packages/<package>/platforms/linux/lib/<arch>/
@@ -73,7 +81,7 @@ jobs:
           path: packages/canvas/platforms/android/canvas-release.aar
           inputs: >-
             Cargo.toml .cargo Makefile
-            crates :!crates/canvas-svg* :!crates/canvas-ios :!crates/*-napi/*
+            crates :!crates/canvas-svg* :!crates/canvas-ios :!crates/*-napi/* :!crates/canvas-rapier* :!crates/canvas-jolt*
             V8_RELEASE NATIVESCRIPT_IOS_RUNTIME_REF tools/scripts/download-v8.sh
             tools/scripts/build-android-v8-stub.sh tools/scripts/build-android.sh
             packages/canvas/src-native/canvas-android packages/canvas/platforms/ios/src/cpp
@@ -131,7 +139,7 @@ jobs:
           restore-only: 'true'
           inputs: >-
             Cargo.toml .cargo Makefile
-            crates :!crates/canvas-svg* :!crates/canvas-android :!crates/*-napi/*
+            crates :!crates/canvas-svg* :!crates/canvas-android :!crates/*-napi/* :!crates/canvas-rapier* :!crates/canvas-jolt*
             V8_RELEASE NATIVESCRIPT_IOS_RUNTIME_REF tools/scripts/download-v8.sh
             tools/scripts/canvas-build.sh packages/canvas/src-native/canvas-ios
       - uses: actions/upload-artifact@v4
@@ -147,7 +155,7 @@ jobs:
           restore-only: 'true'
           inputs: >-
             Cargo.toml .cargo Makefile
-            crates :!crates/canvas-2d :!crates/canvas-c :!crates/canvas-webgl :!crates/canvas-android :!crates/canvas-ios :!crates/*-napi/* :!crates/canvas-svg-android
+            crates :!crates/canvas-2d :!crates/canvas-c :!crates/canvas-webgl :!crates/canvas-android :!crates/canvas-ios :!crates/*-napi/* :!crates/canvas-svg-android :!crates/canvas-rapier* :!crates/canvas-jolt*
             tools/scripts/canvas-svg-build.sh packages/canvas-svg/src-native/ios
       - uses: actions/upload-artifact@v4
         if: steps.svg.outputs.cache-hit == 'true'
@@ -241,7 +249,7 @@ jobs:
           path: packages/canvas-svg/platforms/android/canvassvg-release.aar
           inputs: >-
             Cargo.toml .cargo Makefile
-            crates :!crates/canvas-2d :!crates/canvas-c :!crates/canvas-webgl :!crates/canvas-android :!crates/canvas-ios :!crates/*-napi/* :!crates/canvas-svg-ios
+            crates :!crates/canvas-2d :!crates/canvas-c :!crates/canvas-webgl :!crates/canvas-android :!crates/canvas-ios :!crates/*-napi/* :!crates/canvas-svg-ios :!crates/canvas-rapier* :!crates/canvas-jolt*
             V8_RELEASE NATIVESCRIPT_IOS_RUNTIME_REF tools/scripts/download-v8.sh
             tools/scripts/build-android-v8-stub.sh
             tools/scripts/build-svg-android.sh tools/scripts/copy-svg-android.sh
@@ -477,7 +485,7 @@ jobs:
           path: packages/canvas/platforms/${{ matrix.platform }}/${{ matrix.arch }}/
           inputs: >-
             Cargo.toml .cargo
-            crates :!crates/canvas-svg* :!crates/canvas-android :!crates/canvas-ios
+            crates :!crates/canvas-svg* :!crates/canvas-android :!crates/canvas-ios :!crates/canvas-rapier* :!crates/canvas-jolt*
             :!crates/audio-context-napi :!crates/canvas-media-napi :!crates/canvas-gamepad-napi
             tools/scripts/build-napi.sh tools/scripts/download-angle.sh tools/scripts/build-angle.ps1
             tools/scripts/download-dxc.sh tools/scripts/build-dxc.ps1
@@ -524,6 +532,125 @@ jobs:
           path: packages/canvas/platforms/${{ matrix.platform }}/${{ matrix.arch }}/
           if-no-files-found: error
 
+  # The physics plugins: their C ABI crate as a static library per ABI, linked into the plugin's
+  # V8 binding by its CMake. No Skia.
+  physics-android:
+    name: ${{ matrix.plugin.name }} Android
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin:
+          - name: canvas-rapier3d
+            lib: canvasrapier3d
+            crate: canvas-rapier3d-c
+            sources: crates/canvas-rapier crates/canvas-rapier-c crates/canvas-rapier3d crates/canvas-rapier3d-c
+          - name: canvas-rapier2d
+            lib: canvasrapier2d
+            crate: canvas-rapier2d-c
+            sources: crates/canvas-rapier crates/canvas-rapier-c crates/canvas-rapier2d crates/canvas-rapier2d-c
+          - name: canvas-jolt
+            lib: canvasjolt
+            crate: canvas-jolt-c
+            sources: crates/canvas-jolt crates/canvas-jolt-c
+    env:
+      AAR: packages/${{ matrix.plugin.name }}/platforms/android/${{ matrix.plugin.lib }}-release.aar
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/native-cache
+        id: aar
+        with:
+          name: ${{ matrix.plugin.name }}-android
+          path: ${{ env.AAR }}
+          inputs: >-
+            Cargo.toml .cargo ${{ matrix.plugin.sources }}
+            V8_RELEASE NATIVESCRIPT_IOS_RUNTIME_REF tools/scripts/download-v8.sh
+            tools/scripts/build-android-v8-stub.sh tools/scripts/build-physics-android.sh
+            packages/${{ matrix.plugin.name }}/src-native/android packages/${{ matrix.plugin.name }}/platforms/ios/src/cpp
+      # Jolt is a submodule (crates/canvas-jolt/JoltPhysics); the cache key covers its commit.
+      - name: Fetch Jolt
+        if: steps.aar.outputs.cache-hit != 'true' && matrix.plugin.name == 'canvas-jolt'
+        run: git submodule update --init --depth 1 crates/canvas-jolt/JoltPhysics
+      - uses: ./.github/actions/setup-android-native
+        if: steps.aar.outputs.cache-hit != 'true'
+      # The CMake borrows both from packages/canvas (see its CMakeLists.txt)
+      - name: Fetch V8 + NativeScript runtime headers
+        if: steps.aar.outputs.cache-hit != 'true'
+        run: ./tools/scripts/download-v8.sh
+      - name: Build libNativeScript.so stub for linking
+        if: steps.aar.outputs.cache-hit != 'true'
+        run: ./tools/scripts/build-android-v8-stub.sh
+      - name: Build Rust libraries
+        if: steps.aar.outputs.cache-hit != 'true'
+        run: |
+          for target in i686-linux-android x86_64-linux-android aarch64-linux-android armv7-linux-androideabi; do
+            ./tools/scripts/build-physics-android.sh ${{ matrix.plugin.crate }} "$target"
+          done
+      - name: Build ${{ matrix.plugin.lib }} AAR
+        if: steps.aar.outputs.cache-hit != 'true'
+        working-directory: packages/${{ matrix.plugin.name }}/src-native/android
+        run: ./gradlew :${{ matrix.plugin.lib }}:assembleRelease
+      - name: Copy AAR into platforms/android
+        if: steps.aar.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$(dirname "$AAR")"
+          cp packages/${{ matrix.plugin.name }}/src-native/android/${{ matrix.plugin.lib }}/build/outputs/aar/${{ matrix.plugin.lib }}-release.aar "$AAR"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.plugin.name }}-android
+          path: ${{ env.AAR }}
+          if-no-files-found: error
+
+  # Every Apple slice on one runner: build-physics-apple.sh builds a framework per platform and
+  # joins them.
+  physics-ios:
+    name: ${{ matrix.plugin.name }} xcframework
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin:
+          - name: canvas-rapier3d
+            framework: CanvasRapier3D
+            crate: canvas-rapier3d-c
+            sources: crates/canvas-rapier crates/canvas-rapier-c crates/canvas-rapier3d crates/canvas-rapier3d-c
+          - name: canvas-rapier2d
+            framework: CanvasRapier2D
+            crate: canvas-rapier2d-c
+            sources: crates/canvas-rapier crates/canvas-rapier-c crates/canvas-rapier2d crates/canvas-rapier2d-c
+          - name: canvas-jolt
+            framework: CanvasJolt
+            crate: canvas-jolt-c
+            sources: crates/canvas-jolt crates/canvas-jolt-c
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/native-cache
+        id: xcframework
+        with:
+          name: ${{ matrix.plugin.name }}-ios
+          path: ${{ matrix.plugin.name }}-ios.tar.gz
+          inputs: >-
+            Cargo.toml .cargo ${{ matrix.plugin.sources }}
+            tools/scripts/build-physics-apple.sh packages/${{ matrix.plugin.name }}/platforms/ios/src/cpp
+      # Jolt is a submodule (crates/canvas-jolt/JoltPhysics); the cache key covers its commit.
+      - name: Fetch Jolt
+        if: steps.xcframework.outputs.cache-hit != 'true' && matrix.plugin.name == 'canvas-jolt'
+        run: git submodule update --init --depth 1 crates/canvas-jolt/JoltPhysics
+      - uses: ./.github/actions/setup-apple-native
+        if: steps.xcframework.outputs.cache-hit != 'true'
+      - name: Build ${{ matrix.plugin.framework }}.xcframework
+        if: steps.xcframework.outputs.cache-hit != 'true'
+        run: ./tools/scripts/build-physics-apple.sh ${{ matrix.plugin.crate }} ${{ matrix.plugin.framework }} ${{ matrix.plugin.name }}
+      # tar keeps the Catalyst framework's symlinks and the file modes
+      - name: Pack xcframework
+        if: steps.xcframework.outputs.cache-hit != 'true'
+        run: tar -czf ${{ matrix.plugin.name }}-ios.tar.gz -C packages/${{ matrix.plugin.name }}/platforms/ios/${{ matrix.plugin.framework }}Binary ${{ matrix.plugin.framework }}.xcframework
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.plugin.name }}-ios
+          path: ${{ matrix.plugin.name }}-ios.tar.gz
+          if-no-files-found: error
+
   # The Node-API modules other than canvasnative.node: one entry per module.
   napi-windows:
     name: ${{ matrix.module.name }} ${{ matrix.os }} (${{ matrix.arch }})
@@ -555,6 +682,26 @@ jobs:
             crate: canvas-gamepad-napi
             file: canvasgamepad.node
             sources: crates/canvas-gamepad-napi
+          # Their suites transpile the upstream TS wrapper, so they install typescript.
+          - name: canvas-rapier3d
+            crate: canvas-rapier3d-napi
+            file: canvasrapier3d.node
+            addon-env: CANVAS_RAPIER3D_NAPI_ADDON
+            sources: crates/canvas-rapier crates/canvas-rapier-c crates/canvas-rapier-napi crates/canvas-rapier3d crates/canvas-rapier3d-c crates/canvas-rapier3d-napi
+            tests: crates/canvas-rapier-napi/__test__/rapier3d.test.mjs
+            typescript: true
+          - name: canvas-rapier2d
+            crate: canvas-rapier2d-napi
+            file: canvasrapier2d.node
+            addon-env: CANVAS_RAPIER2D_NAPI_ADDON
+            sources: crates/canvas-rapier crates/canvas-rapier-c crates/canvas-rapier-napi crates/canvas-rapier2d crates/canvas-rapier2d-c crates/canvas-rapier2d-napi
+            tests: crates/canvas-rapier-napi/__test__/rapier2d.test.mjs
+            typescript: true
+          - name: canvas-jolt
+            crate: canvas-jolt-napi
+            file: canvasjolt.node
+            addon-env: CANVAS_JOLT_NAPI_ADDON
+            sources: crates/canvas-jolt crates/canvas-jolt-c crates/canvas-jolt-napi
         slot: [windows-x64, windows-arm64, xbox-x64]
         # `build`: build-napi.sh's TARGET; Xbox skips the Skia cache, as in canvas-windows.
         include:
@@ -590,6 +737,10 @@ jobs:
           path: ${{ env.MODULE_DIR }}/${{ matrix.module.file }}
           inputs: >-
             Cargo.toml .cargo crates/vendor tools/scripts/build-napi.sh ${{ matrix.module.sources }}
+      # Jolt is a submodule (crates/canvas-jolt/JoltPhysics); the cache key covers its commit.
+      - name: Fetch Jolt
+        if: steps.cache.outputs.cache-hit != 'true' && matrix.module.name == 'canvas-jolt'
+        run: git submodule update --init --depth 1 crates/canvas-jolt/JoltPhysics
       - uses: ./.github/actions/setup-windows-native
         if: steps.cache.outputs.cache-hit != 'true'
         with:
@@ -618,7 +769,11 @@ jobs:
         timeout-minutes: 5
         run: |
           export ${{ matrix.module.addon-env }}="$(cygpath -w "$PWD/$MODULE_DIR/${{ matrix.module.file }}")"
-          node --expose-gc --test "crates/${{ matrix.module.crate }}/__test__/*.test.mjs"
+          if [ "${{ matrix.module.typescript }}" = true ]; then
+            npm install --prefix "$RUNNER_TEMP/ts" --no-save --no-audit --no-fund "typescript@$(node -p "require('./package.json').devDependencies.typescript")"
+            export NODE_PATH="$RUNNER_TEMP/ts/node_modules"
+          fi
+          node --expose-gc --test "${{ matrix.module.tests || format('crates/{0}/__test__/*.test.mjs', matrix.module.crate) }}"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.module.name }}-${{ matrix.slot }}
@@ -649,6 +804,10 @@ jobs:
             Cargo.toml .cargo
             crates :!crates/canvas-android :!crates/canvas-ios :!crates/canvas-svg-android :!crates/canvas-svg-ios
             tools/scripts/build-linux.sh
+      # Jolt is a submodule (crates/canvas-jolt/JoltPhysics); the cache key covers its commit.
+      - name: Fetch Jolt
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: git submodule update --init --depth 1 crates/canvas-jolt/JoltPhysics
       - uses: ./.github/actions/setup-linux-native
         if: steps.cache.outputs.cache-hit != 'true'
       - uses: ./.github/actions/skia-cache
@@ -676,11 +835,18 @@ jobs:
           CANVAS_NAPI_ADDON: ${{ github.workspace }}/packages/canvas/platforms/linux/lib/${{ matrix.arch }}/canvasnative.node
           CANVAS_SVG_NAPI_ADDON: ${{ github.workspace }}/packages/canvas-svg/platforms/linux/lib/${{ matrix.arch }}/canvassvg.node
           AUDIO_CONTEXT_NAPI_ADDON: ${{ github.workspace }}/packages/audio-context/platforms/linux/lib/${{ matrix.arch }}/audiocontext.node
+          CANVAS_RAPIER3D_NAPI_ADDON: ${{ github.workspace }}/packages/canvas-rapier3d/platforms/linux/lib/${{ matrix.arch }}/canvasrapier3d.node
+          CANVAS_RAPIER2D_NAPI_ADDON: ${{ github.workspace }}/packages/canvas-rapier2d/platforms/linux/lib/${{ matrix.arch }}/canvasrapier2d.node
+          CANVAS_JOLT_NAPI_ADDON: ${{ github.workspace }}/packages/canvas-jolt/platforms/linux/lib/${{ matrix.arch }}/canvasjolt.node
         timeout-minutes: 10
         run: |
           node --expose-gc --test "crates/canvas-napi/__test__/*.test.mjs"
           node --expose-gc --test "crates/canvas-svg-napi/__test__/*.test.mjs"
           node --expose-gc --test "crates/audio-context-napi/__test__/*.test.mjs"
+          node --expose-gc --test "crates/canvas-jolt-napi/__test__/*.test.mjs"
+          # The rapier suites transpile the upstream TS wrapper.
+          npm install --prefix "$RUNNER_TEMP/ts" --no-save --no-audit --no-fund "typescript@$(node -p "require('./package.json').devDependencies.typescript")"
+          NODE_PATH="$RUNNER_TEMP/ts/node_modules" node --expose-gc --test "crates/canvas-rapier-napi/__test__/*.test.mjs"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}

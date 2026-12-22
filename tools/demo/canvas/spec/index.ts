@@ -37,6 +37,9 @@ import { registerOffscreenCanvasSpec } from './offscreen';
 import { registerOffscreenWorkerSpec } from './offscreen-worker';
 import { registerHtmlInCanvasSpec } from './htmlincanvas';
 import { registerSvgSpec } from './svg';
+import { registerJoltSpec } from './jolt';
+import { registerRapier2DSpec } from './rapier2d';
+import { registerRapier3DSpec } from './rapier3d';
 
 declare const __WINDOWS__: boolean, __LINUX__: boolean;
 
@@ -60,6 +63,9 @@ export async function runSpecTests(group: SpecGroup = 'all') {
 	registerOffscreenWorkerSpec();
 	registerHtmlInCanvasSpec();
 	registerSvgSpec();
+	registerRapier3DSpec();
+	registerRapier2DSpec();
+	registerJoltSpec();
 	registerAudioSchedulingSpec();
 	registerAudioDecodeSpec();
 	registerAudioOfflineSuspendSpec();

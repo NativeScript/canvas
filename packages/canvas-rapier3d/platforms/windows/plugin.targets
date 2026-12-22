@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <PropertyGroup>
+    <_NSCanvasRapier3DArch Condition="'$(NSLibPlatform)' != ''">$(NSLibPlatform)</_NSCanvasRapier3DArch>
+    <_NSCanvasRapier3DArch Condition="'$(_NSCanvasRapier3DArch)' == '' and ('$(Platform)' == 'ARM64' or '$(Platform)' == 'arm64')">arm64</_NSCanvasRapier3DArch>
+    <!-- x64 when $(Platform) is unset/AnyCPU during evaluation. -->
+    <_NSCanvasRapier3DArch Condition="'$(_NSCanvasRapier3DArch)' == '' or '$(_NSCanvasRapier3DArch)' == 'x86_64'">x64</_NSCanvasRapier3DArch>
+    <_NSCanvasRapier3DDir>$(MSBuildThisFileDirectory)$(_NSCanvasRapier3DArch)\</_NSCanvasRapier3DDir>
+  </PropertyGroup>
+
+  <!-- An explicit Copy: with EnableMsixTooling, Content items do not reliably reach $(OutDir). -->
+  <Target Name="CopyNativeScriptCanvasRapier3D" AfterTargets="Build">
+    <ItemGroup>
+      <_NSCanvasRapier3DFiles Include="$(_NSCanvasRapier3DDir)*.node" />
+    </ItemGroup>
+    <Warning Text="[@nativescript/canvas-rapier3d] No native module for $(_NSCanvasRapier3DArch) in $(_NSCanvasRapier3DDir); build it with `make windows-rapier3d`." Condition="!Exists('$(_NSCanvasRapier3DDir)canvasrapier3d.node')" />
+    <Copy SourceFiles="@(_NSCanvasRapier3DFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

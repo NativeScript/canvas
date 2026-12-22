@@ -20,6 +20,17 @@ members = [
     "crates/canvas-gamepad-napi",
     "crates/canvas-svg-ios",
     "crates/canvas-svg-android",
+    "crates/canvas-rapier/shim/macro",
+    "crates/canvas-rapier/shim/wasm-bindgen",
+    "crates/canvas-rapier/shim/js-sys",
+    "crates/canvas-rapier2d",
+    "crates/canvas-rapier2d-c",
+    "crates/canvas-rapier2d-napi",
+    "crates/canvas-rapier3d",
+    "crates/canvas-rapier3d-c",
+    "crates/canvas-rapier3d-napi",
+    "crates/canvas-jolt-c",
+    "crates/canvas-jolt-napi",
 ]
 
 [profile.release]
@@ -58,6 +69,13 @@ panic = "unwind"
 opt-level = 3
 debug = "line-tables-only"
 strip = "none"
+
+# Physics plugins (canvas-rapier3d, canvas-rapier2d, canvas-jolt) on iOS and Android: `unwind` so a panic in the
+# engine becomes a JS exception, as it does in the wasm builds, and opt-level 3 for the solver.
+[profile.release-physics]
+inherits = "release"
+panic = "unwind"
+opt-level = 3
 
 # Aggressively size-optimize heavy utility crates
 [profile.release.package.regex]

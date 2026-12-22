@@ -1,0 +1,9 @@
+[package]
+name = "canvas-rapier-wasm-bindgen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The parts of wasm-bindgen the rapier.js raw layer uses, for native builds."
+
+[dependencies]
+canvas-rapier-wasm-bindgen-macro = { path = "../macro" }

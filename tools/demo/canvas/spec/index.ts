@@ -30,6 +30,7 @@ import { registerAudioGraphSpec } from './audio-graph';
 import { registerAudioApiSpec } from './audio-api';
 import { registerAudioDspSpec } from './audio-dsp';
 import { registerAudioNodesSpec } from './audio-nodes';
+import { registerAudioInterruptionSpec } from './audio-interruption';
 import { registerMediaSpec } from './media';
 import { registerLifecycleSpec } from './lifecycle';
 import { registerOffscreenCanvasSpec } from './offscreen';
@@ -68,6 +69,7 @@ export async function runSpecTests(group: SpecGroup = 'all') {
 	registerAudioDspSpec();
 	registerAudioNodesSpec();
 	registerAudioWorkletSpec();
+	registerAudioInterruptionSpec(group === 'audio.interruption.call');
 	if ((typeof __WINDOWS__ !== 'undefined' && __WINDOWS__) || (typeof __LINUX__ !== 'undefined' && __LINUX__)) {
 		registerAudioSpec();
 		registerMediaSpec();

@@ -1137,7 +1137,10 @@ abstract class NativeAudioContextBase extends BaseAudioContext {
 	}
 
 	protected _syncState() {
-		this._setState(this[native_].state);
+		const next = this[native_].state;
+		// An interruption owns the state until it ends.
+		if (this._stateBeforeInterruption && next !== 'closed') return;
+		this._setState(next);
 	}
 
 	get sampleRate(): number {
@@ -1314,7 +1317,28 @@ export class OfflineAudioContext extends NativeAudioContextBase {
 	}
 }
 
+const interruptibleContexts = new Set<WeakRef<AudioContext>>();
+let watchingInterruptions = false;
+
+function watchInterruptions(context: AudioContext): WeakRef<AudioContext> {
+	const ref = new WeakRef(context);
+	interruptibleContexts.add(ref);
+	if (!watchingInterruptions && typeof Native.watchAudioInterruptions === 'function') {
+		watchingInterruptions = true;
+		Native.watchAudioInterruptions((began: boolean) => {
+			for (const r of interruptibleContexts) {
+				const c = r.deref();
+				if (c) c._interruption(began);
+				else interruptibleContexts.delete(r);
+			}
+		});
+	}
+	return ref;
+}
+
 export class AudioContext extends NativeAudioContextBase {
+	private _interruptRef: WeakRef<AudioContext>;
+
 	constructor(options?: AudioContextOptions & { sinkId?: string }) {
 		super(
 			new Native.AudioContext({
@@ -1324,6 +1348,26 @@ export class AudioContext extends NativeAudioContextBase {
 				sinkId: options?.sinkId === 'default' ? '' : options?.sinkId,
 			}),
 		);
+		this._interruptRef = watchInterruptions(this);
+	}
+
+	protected _interruptOutput(began: boolean): Promise<boolean> {
+		if (began) return this[native_].suspend().then(() => true, () => false);
+		return this._restartOutput();
+	}
+
+	// The interrupted stream is gone: route through no device and back to build a new one.
+	private async _restartOutput(): Promise<boolean> {
+		const native = this[native_];
+		try {
+			const sink = native.sinkId;
+			await native.setSinkId('none');
+			await native.setSinkId(sink);
+			await native.resume();
+			return true;
+		} catch (e) {
+			return false;
+		}
 	}
 
 	get baseLatency(): number {
@@ -1349,15 +1393,23 @@ export class AudioContext extends NativeAudioContextBase {
 	}
 
 	resume(): Promise<void> {
+		if (this._state !== 'closed' && this._resumeBlockedByInterruption()) return Promise.reject(new Error('InvalidStateError: AudioContext is interrupted'));
+		if (this._stateBeforeInterruption) {
+			return this._restartOutput().then((ok) => {
+				if (!ok) throw new Error('InvalidStateError: AudioContext is interrupted');
+				this._resumed();
+			});
+		}
 		return this._changeState((native) => native.resume());
 	}
 
 	suspend(): Promise<void> {
-		return this._changeState((native) => native.suspend());
+		return this._changeState((native) => native.suspend()).then(() => this._suspended());
 	}
 
 	close(): Promise<void> {
 		if (this._state === 'closed') return Promise.resolve();
+		interruptibleContexts.delete(this._interruptRef);
 		return this._changeState((native) => native.close()).then(() => this._closeWorklet());
 	}
 

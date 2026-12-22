@@ -21,5 +21,9 @@ napi-derive = "3.6.9"
 web-audio-api = { version = "1.8.0", features = ["spec-compliant-worklet-inputs"] }
 base64 = "0.22.1"
 
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { workspace = true, features = ["Win32_Media_Audio", "Win32_System_Com"] }
+windows-core = "0.62"
+
 [build-dependencies]
 napi-build = "2.5.0"

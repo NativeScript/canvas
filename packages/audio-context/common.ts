@@ -4,7 +4,7 @@ export const native_ = Symbol('[[native]]');
 export const context_ = Symbol('[[context]]');
 export const nativeCtor_ = Symbol('[[nativeConstructor]]');
 
-export type AudioContextState = 'suspended' | 'running' | 'closed';
+export type AudioContextState = 'suspended' | 'running' | 'closed' | 'interrupted';
 
 export class AudioEventTarget extends Observable {
 	addEventListener(type: string, callback: any, thisArg?: any) {
@@ -89,8 +89,65 @@ export class BaseAudioContext extends AudioEventTarget {
 
 	protected _setState(next: AudioContextState) {
 		if (this._state === next) return;
+		if (next === 'closed') this._stateBeforeInterruption = null;
 		this._state = next;
 		this.dispatchEvent({ type: 'statechange', target: this });
+	}
+
+	// The spec's [[state before interruption]]; non-null while an interruption is in progress.
+	protected _stateBeforeInterruption: 'running' | 'suspended' | null = null;
+
+	/** @internal Pauses (began) or restarts output; resolves false if it could not restart. */
+	protected _interruptOutput(_began: boolean): Promise<boolean> {
+		return Promise.resolve(true);
+	}
+
+	/** @internal The platform reported an interruption starting or ending. Ending again retries a failed restart. */
+	_interruption(began: boolean) {
+		if (this._state === 'closed') return;
+		if (began) {
+			if (this._stateBeforeInterruption) return;
+			if (this._state === 'running') {
+				this._stateBeforeInterruption = 'running';
+				this._interruptOutput(true);
+				this._setState('interrupted');
+			} else {
+				// No statechange while suspended, so a call or lock screen is not exposed.
+				this._stateBeforeInterruption = 'suspended';
+			}
+			return;
+		}
+		if (this._stateBeforeInterruption === 'suspended') {
+			this._stateBeforeInterruption = null;
+		} else if (this._stateBeforeInterruption === 'running') {
+			this._interruptOutput(false).then((ok) => {
+				if (!ok || this._stateBeforeInterruption !== 'running' || this._state === 'closed') return;
+				this._stateBeforeInterruption = null;
+				this._setState('running');
+			});
+		}
+	}
+
+	/** @internal resume() on a context suspended during an interruption: true means reject with InvalidStateError. */
+	protected _resumeBlockedByInterruption(): boolean {
+		if (this._state !== 'suspended' || !this._stateBeforeInterruption) return false;
+		this._stateBeforeInterruption = 'running';
+		setTimeout(() => {
+			if (this._stateBeforeInterruption) this._setState('interrupted');
+		});
+		return true;
+	}
+
+	/** @internal Output restarted by resume(). */
+	protected _resumed() {
+		this._stateBeforeInterruption = null;
+		this._setState('running');
+	}
+
+	/** @internal Output paused by suspend(). */
+	protected _suspended() {
+		if (this._stateBeforeInterruption) this._stateBeforeInterruption = 'suspended';
+		this._setState('suspended');
 	}
 }
 

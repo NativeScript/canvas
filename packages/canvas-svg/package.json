@@ -1,6 +1,6 @@
 {
 	"name": "@nativescript/canvas-svg",
-	"version": "3.0.34",
+	"version": "3.0.35",
 	"description": "Add a plugin description",
 	"main": "index",
 	"typings": "index.d.ts",

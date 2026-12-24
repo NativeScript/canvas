@@ -24,7 +24,9 @@ for pair in canvas-android/canvas-release.aar:canvas \
             canvas-jolt-android/canvasjolt-release.aar:canvas-jolt; do
     src=${pair%%:*}
     need "$src"
-    cp "$ARTIFACTS/$src" "${pair##*:}/platforms/android/"
+    dest="${pair##*:}/platforms/android"
+    mkdir -p "$dest"
+    cp "$ARTIFACTS/$src" "$dest/"
 done
 
 # xcframeworks come tarred (upload-artifact drops file modes). Remove any local one first

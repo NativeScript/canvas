@@ -5,7 +5,12 @@ android {
 	}
     sourceSets {
         main {
-            jniLibs.srcDirs += ['jniLibs']
+            def pluginDir = buildscript.sourceFile?.parentFile
+            if (pluginDir != null) {
+                jniLibs.srcDirs += [new File(pluginDir, 'jniLibs')]
+            } else {
+                jniLibs.srcDirs += ['jniLibs']
+            }
         }
     }
 }

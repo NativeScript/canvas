@@ -124,6 +124,13 @@ module.exports = {
 					description: '@nativescript/canvas-gamepad: Build',
 				},
 			},
+			// @nativescript/canvas-webxr
+			'canvas-webxr': {
+				build: {
+					script: 'nx run canvas-webxr:build.all',
+					description: '@nativescript/canvas-webxr: Build',
+				},
+			},
 			// @nativescript/canvas-chartjs
 			'canvas-chartjs': {
 				build: {
@@ -200,6 +207,10 @@ module.exports = {
 			'canvas-gamepad': {
 				script: 'nx run canvas-gamepad:focus',
 				description: 'Focus on @nativescript/canvas-gamepad',
+			},
+			'canvas-webxr': {
+				script: 'nx run canvas-webxr:focus',
+				description: 'Focus on @nativescript/canvas-webxr',
 			},
 			'canvas-chartjs': {
 				script: 'nx run canvas-chartjs:focus',

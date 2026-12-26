@@ -33,6 +33,8 @@ windows-media: $(addsuffix _media_napi,$(ARCHS_WINDOWS))
 
 windows-gamepad: $(addsuffix _gamepad_napi,$(ARCHS_WINDOWS))
 
+windows-webxr: $(addsuffix _webxr_napi,$(ARCHS_WINDOWS))
+
 windows-rapier3d: $(addsuffix _rapier3d_napi,$(ARCHS_WINDOWS))
 
 windows-rapier2d: $(addsuffix _rapier2d_napi,$(ARCHS_WINDOWS))
@@ -46,6 +48,7 @@ xbox:
 	./tools/scripts/build-napi.sh xbox release-napi audio-context-napi
 	./tools/scripts/build-napi.sh xbox release-napi canvas-media-napi
 	./tools/scripts/build-napi.sh xbox release-napi canvas-gamepad-napi
+	./tools/scripts/build-napi.sh xbox release-napi canvas-webxr-napi
 	./tools/scripts/build-napi.sh xbox release-napi canvas-rapier3d-napi
 	./tools/scripts/build-napi.sh xbox release-napi canvas-rapier2d-napi
 	./tools/scripts/build-napi.sh xbox release-napi canvas-jolt-napi
@@ -181,6 +184,10 @@ $(addsuffix _media_napi,$(ARCHS_WINDOWS)): %_media_napi:
 .PHONY: windows-gamepad $(addsuffix _gamepad_napi,$(ARCHS_WINDOWS))
 $(addsuffix _gamepad_napi,$(ARCHS_WINDOWS)): %_gamepad_napi:
 	./tools/scripts/build-napi.sh $* release-napi canvas-gamepad-napi
+
+.PHONY: windows-webxr $(addsuffix _webxr_napi,$(ARCHS_WINDOWS))
+$(addsuffix _webxr_napi,$(ARCHS_WINDOWS)): %_webxr_napi:
+	./tools/scripts/build-napi.sh $* release-napi canvas-webxr-napi
 
 .PHONY: GENERATE_ANDROID
 GENERATE_ANDROID: $(ARCHS_ANDROID)

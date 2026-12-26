@@ -44,7 +44,7 @@ for triple in canvas-ios:canvas:CanvasNative \
     tar -xzf "$ARTIFACTS/$artifact/$artifact.tar.gz" -C "$dest"
 done
 
-MODULES="canvas/canvasnative canvas-svg/canvassvg audio-context/audiocontext canvas-media/canvasmedia canvas-gamepad/canvasgamepad canvas-rapier3d/canvasrapier3d canvas-rapier2d/canvasrapier2d canvas-jolt/canvasjolt"
+MODULES="canvas/canvasnative canvas-svg/canvassvg audio-context/audiocontext canvas-media/canvasmedia canvas-gamepad/canvasgamepad canvas-webxr/canvaswebxr canvas-rapier3d/canvasrapier3d canvas-rapier2d/canvasrapier2d canvas-jolt/canvasjolt"
 for arch in x64 arm64; do
     for module in $MODULES; do
         pkg=${module%%/*}

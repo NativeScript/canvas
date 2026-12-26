@@ -13,7 +13,8 @@
 #            (@nativescript/canvas-svg, canvassvg.node), audio-context-napi
 #            (@nativescript/audio-context, audiocontext.node), canvas-media-napi
 #            (@nativescript/canvas-media, canvasmedia.node), canvas-gamepad-napi
-#            (@nativescript/canvas-gamepad, canvasgamepad.node), canvas-rapier3d-napi
+#            (@nativescript/canvas-gamepad, canvasgamepad.node), canvas-webxr-napi
+#            (@nativescript/canvas-webxr, canvaswebxr.node), canvas-rapier3d-napi
 #            (@nativescript/canvas-rapier3d, canvasrapier3d.node), canvas-rapier2d-napi
 #            (@nativescript/canvas-rapier2d, canvasrapier2d.node) or canvas-jolt-napi
 #            (@nativescript/canvas-jolt, canvasjolt.node)
@@ -37,6 +38,7 @@ case "$CRATE" in
   audio-context-napi) PACKAGE="$ROOT/packages/audio-context"; NAME=audiocontext ;;
   canvas-media-napi) PACKAGE="$ROOT/packages/canvas-media"; NAME=canvasmedia ;;
   canvas-gamepad-napi) PACKAGE="$ROOT/packages/canvas-gamepad"; NAME=canvasgamepad ;;
+  canvas-webxr-napi) PACKAGE="$ROOT/packages/canvas-webxr"; NAME=canvaswebxr ;;
   canvas-rapier3d-napi) PACKAGE="$ROOT/packages/canvas-rapier3d"; NAME=canvasrapier3d ;;
   canvas-rapier2d-napi) PACKAGE="$ROOT/packages/canvas-rapier2d"; NAME=canvasrapier2d ;;
   canvas-jolt-napi) PACKAGE="$ROOT/packages/canvas-jolt"; NAME=canvasjolt ;;

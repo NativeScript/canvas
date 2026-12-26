@@ -27,6 +27,7 @@
 			"@nativescript/canvas-chartjs": ["packages/canvas-chartjs/index.d.ts"],
 			"@nativescript/canvas-media": ["packages/canvas-media/index.ts"],
 			"@nativescript/canvas-gamepad": ["packages/canvas-gamepad/index.ts"],
+			"@nativescript/canvas-webxr": ["packages/canvas-webxr/index.ts"],
 			"@nativescript/canvas-phaser": ["packages/canvas-phaser/index.ts"],
 			"@nativescript/canvas-phaser-ce": ["packages/canvas-phaser-ce/index.ts"],
 			"@nativescript/canvas-pixi": ["packages/canvas-pixi/index.ts"],

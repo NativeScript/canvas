@@ -1,6 +1,7 @@
 import { Device } from '@nativescript/core';
 import { GPU } from '@nativescript/canvas';
 import { gamepads } from './gamepad';
+import { getXRSystem } from './webxr';
 
 const gpu = new GPU();
 
@@ -31,5 +32,8 @@ export class Navigator {
 	}
 	getGamepads() {
 		return gamepads()?.getGamepads() ?? [];
+	}
+	get xr() {
+		return getXRSystem();
 	}
 }

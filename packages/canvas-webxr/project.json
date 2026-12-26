@@ -1,0 +1,70 @@
+{
+	"name": "canvas-webxr",
+	"$schema": "../../node_modules/nx/schemas/project-schema.json",
+	"sourceRoot": "packages/canvas-webxr",
+	"projectType": "library",
+	"generators": {},
+	"targets": {
+		"build": {
+			"options": {
+				"outputPath": "dist/packages/canvas-webxr",
+				"tsConfig": "packages/canvas-webxr/tsconfig.lib.json",
+				"packageJson": "packages/canvas-webxr/package.json",
+				"main": "packages/canvas-webxr/index.ts",
+				"assets": [
+					"packages/canvas-webxr/*.md",
+					{
+						"glob": "backend.d.ts",
+						"input": "packages/canvas-webxr/",
+						"output": "./"
+					},
+					"LICENSE",
+					{
+						"glob": "**/*",
+						"input": "packages/canvas-webxr/platforms/",
+						"output": "./platforms/"
+					},
+					{
+						"glob": "**/*.d.ts",
+						"input": "packages/canvas-webxr/typings/",
+						"output": "./typings"
+					}
+				]
+			},
+			"executor": "@nx/js:tsc",
+			"dependsOn": [
+				{
+					"target": "build.all",
+					"dependencies": true
+				}
+			]
+		},
+		"build.all": {
+			"outputs": ["{workspaceRoot}/dist/packages/canvas-webxr"],
+			"options": {
+				"commands": ["node tools/scripts/build-finish.ts canvas-webxr"],
+				"parallel": false
+			},
+			"executor": "nx:run-commands",
+			"dependsOn": [
+				{
+					"target": "build.all",
+					"dependencies": true
+				},
+				{
+					"target": "build"
+				}
+			]
+		},
+		"focus": {
+			"options": {
+				"commands": ["nx workspace-schematic focus-packages canvas-webxr"],
+				"parallel": false
+			},
+			"executor": "nx:run-commands"
+		},
+		"lint": {
+			"executor": "@nx/eslint:lint"
+		}
+	}
+}

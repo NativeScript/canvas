@@ -109,6 +109,8 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	/** Set while WEBGL_lose_context has the context lost. */
 	_lost = false;
 	_loseContext: WEBGL_lose_context | null = null;
+	protected _xrCompatibleOverride = false;
+	protected _xrFallbackError = 0;
 
 	/** @internal WEBGL_lose_context lost the context. */
 	_contextLost() {
@@ -303,12 +305,22 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	bindFramebuffer(target: number, framebuffer: WebGLFramebuffer): void {
+		const isOpaqueInactive = Boolean(framebuffer && (framebuffer as any).__xrOpaqueFramebuffer && !(framebuffer as any).__xrOpaqueActive);
+		if (isOpaqueInactive && !(framebuffer as any).__xrOpaqueNative) {
+			if (!this._xrFallbackError) {
+				this._xrFallbackError = this.INVALID_OPERATION;
+			}
+			return;
+		}
 		const commands = this._commands;
 		const id = framebuffer ? framebuffer._framebufferId : 0;
 		if (commands && id !== undefined) {
 			commands.u2(Op.BIND_FRAMEBUFFER, target, id);
 		} else {
 			this.native.bindFramebuffer(target, framebuffer ? framebuffer.native : 0);
+		}
+		if (isOpaqueInactive) {
+			return;
 		}
 		if (target === FRAMEBUFFER || target === DRAW_FRAMEBUFFER) {
 			this._drawFramebuffer = framebuffer ?? null;
@@ -563,8 +575,17 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		if (!frameBuffer) {
 			return;
 		}
+		if ((frameBuffer as any).__xrOpaqueFramebuffer && !(frameBuffer as any).__xrOpaqueNative) {
+			if (!this._xrFallbackError) {
+				this._xrFallbackError = this.INVALID_OPERATION;
+			}
+			return;
+		}
 		const value = frameBuffer.native;
 		this.native.deleteFramebuffer(value);
+		if ((frameBuffer as any).__xrOpaqueFramebuffer) {
+			return;
+		}
 		// Deleting a bound framebuffer unbinds it.
 		if (this._drawFramebuffer === frameBuffer) {
 			this._drawFramebuffer = null;
@@ -789,11 +810,151 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 
 	@profile
 	getContextAttributes(): any {
-		return this.native.getContextAttributes();
+		const attrs = this.native.getContextAttributes();
+		if (attrs && this._xrCompatibleOverride) {
+			attrs.xrCompatible = true;
+		}
+		return attrs;
+	}
+
+	makeXRCompatible(): Promise<void> {
+		if (this.isContextLost()) {
+			const err = typeof DOMException !== 'undefined' ? new DOMException('Cannot make a lost WebGL context XR-compatible', 'InvalidStateError') : Object.assign(new Error('Cannot make a lost WebGL context XR-compatible'), { name: 'InvalidStateError' });
+			return Promise.reject(err);
+		}
+		const native = this.native;
+		if (native && typeof native.setXRCompatible === 'function') {
+			native.setXRCompatible(true);
+		} else {
+			this._xrCompatibleOverride = true;
+		}
+		return Promise.resolve();
+	}
+
+	/** @internal */
+	__createXROpaqueFramebuffer(colorTexture: number = 0, depthTexture: number = 0, width: number = 1, height: number = 1, depth: boolean = true, stencil: boolean = false, antialias: boolean = false): WebGLFramebuffer | null {
+		const native = this.native;
+		let fb: WebGLFramebuffer | null = null;
+		let hasNativeOpaque = false;
+		if (native && typeof native.__createXROpaqueFramebuffer === 'function') {
+			hasNativeOpaque = true;
+			const nativeFbo = native.__createXROpaqueFramebuffer(colorTexture >>> 0, depthTexture >>> 0, Math.max(1, width >>> 0), Math.max(1, height >>> 0), Boolean(depth), Boolean(stencil), Boolean(antialias));
+			fb = nativeFbo ? new WebGLFramebuffer(nativeFbo) : null;
+		} else {
+			fb = this.createFramebuffer();
+		}
+		if (fb) {
+			(fb as any).__xrOpaqueFramebuffer = true;
+			(fb as any).__xrOpaqueActive = false;
+			(fb as any).__xrOpaqueNative = hasNativeOpaque;
+		}
+		return fb;
+	}
+
+	/** @internal */
+	__setXROpaqueFramebufferActive(framebuffer: WebGLFramebuffer | null, active: boolean): void {
+		if (!framebuffer) {
+			return;
+		}
+		flushWebGLCommands();
+		const isActive = Boolean(active);
+		(framebuffer as any).__xrOpaqueActive = isActive;
+		const native = this.native;
+		if (native && typeof native.__setXROpaqueFramebufferActive === 'function') {
+			native.__setXROpaqueFramebufferActive(framebuffer.native, isActive);
+		} else if (!isActive && native && typeof native.bindFramebuffer === 'function') {
+			const unbindDraw = this._drawFramebuffer === framebuffer;
+			const unbindRead = this._readFramebuffer === framebuffer;
+			if (unbindDraw && unbindRead) {
+				native.bindFramebuffer(FRAMEBUFFER, 0);
+			} else if (unbindDraw) {
+				native.bindFramebuffer(DRAW_FRAMEBUFFER, 0);
+			} else if (unbindRead) {
+				native.bindFramebuffer(READ_FRAMEBUFFER, 0);
+			}
+		}
+		if (!isActive) {
+			if (this._drawFramebuffer === framebuffer) {
+				this._drawFramebuffer = null;
+			}
+			if (this._readFramebuffer === framebuffer) {
+				this._readFramebuffer = null;
+			}
+		}
+	}
+
+	/** @internal */
+	__attachXRColorTexture(framebuffer: WebGLFramebuffer | null, glTexture: number): void {
+		if (!framebuffer) {
+			return;
+		}
+		flushWebGLCommands();
+		const native = this.native;
+		if (native && typeof native.__attachXRColorTexture === 'function') {
+			native.__attachXRColorTexture(framebuffer.native, glTexture >>> 0);
+		}
+	}
+
+	/** @internal */
+	__attachXRD3D11Texture(framebuffer: WebGLFramebuffer | null, d3d11TexturePtr: number): void {
+		if (!framebuffer || !(d3d11TexturePtr > 0)) {
+			return;
+		}
+		flushWebGLCommands();
+		const native = this.native;
+		if (native && typeof native.__attachXRD3D11Texture === 'function') {
+			native.__attachXRD3D11Texture(framebuffer.native, d3d11TexturePtr);
+		}
+	}
+
+	/** @internal */
+	__destroyXROpaqueFramebuffer(framebuffer: WebGLFramebuffer | null): void {
+		if (!framebuffer) {
+			return;
+		}
+		flushWebGLCommands();
+		(framebuffer as any).__xrOpaqueActive = false;
+		const native = this.native;
+		if (native && typeof native.__destroyXROpaqueFramebuffer === 'function') {
+			native.__destroyXROpaqueFramebuffer(framebuffer.native);
+		} else if (native && typeof native.deleteFramebuffer === 'function') {
+			native.deleteFramebuffer(framebuffer.native);
+		}
+		if (this._drawFramebuffer === framebuffer) {
+			this._drawFramebuffer = null;
+		}
+		if (this._readFramebuffer === framebuffer) {
+			this._readFramebuffer = null;
+		}
+	}
+
+	/** @internal */
+	__getXRGraphicsBinding(): Record<string, any> | null {
+		const native = this.native;
+		if (native && typeof native.__getXRGraphicsBinding === 'function') {
+			return native.__getXRGraphicsBinding() ?? null;
+		}
+		return null;
+	}
+
+	/** @internal */
+	__flushXR(): void {
+		flushWebGLCommands();
+		const native = this.native;
+		if (native && typeof native.__flushXR === 'function') {
+			native.__flushXR();
+		} else if (native && typeof native.flush === 'function') {
+			native.flush();
+		}
 	}
 
 	@profile
 	getError(): number {
+		if (this._xrFallbackError) {
+			const err = this._xrFallbackError;
+			this._xrFallbackError = 0;
+			return err;
+		}
 		return this.native.getError();
 	}
 

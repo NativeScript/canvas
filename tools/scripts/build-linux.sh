@@ -2,7 +2,8 @@
 # Builds the Linux Node-API modules into each package's platforms/linux/lib/<arch>/:
 # canvasnative.node (@nativescript/canvas), canvassvg.node (@nativescript/canvas-svg),
 # canvasmedia.node (@nativescript/canvas-media, GStreamer), canvasgamepad.node
-# (@nativescript/canvas-gamepad), audiocontext.node (@nativescript/audio-context), canvasrapier3d.node
+# (@nativescript/canvas-gamepad), canvaswebxr.node (@nativescript/canvas-webxr),
+# audiocontext.node (@nativescript/audio-context), canvasrapier3d.node
 # (@nativescript/canvas-rapier3d), canvasrapier2d.node (@nativescript/canvas-rapier2d) and canvasjolt.node (@nativescript/canvas-jolt).
 #
 # Needs the GTK 4 (>= 4.6), EGL/GLES, fontconfig, freetype and ALSA development files, or
@@ -13,8 +14,8 @@
 # Skia is built from source: ninja must be on PATH (or SKIA_NINJA_COMMAND set).
 #
 # Usage: tools/scripts/build-linux.sh [--debug] [crate...]
-#   crates: canvas-napi canvas-svg-napi canvas-media-napi canvas-gamepad-napi audio-context-napi
-#           canvas-rapier3d-napi canvas-rapier2d-napi canvas-jolt-napi (default: all)
+#   crates: canvas-napi canvas-svg-napi canvas-media-napi canvas-gamepad-napi canvas-webxr-napi
+#           audio-context-napi canvas-rapier3d-napi canvas-rapier2d-napi canvas-jolt-napi (default: all)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
@@ -25,7 +26,7 @@ if [ "${1:-}" = "--debug" ]; then
     shift
 fi
 CRATES=("$@")
-[ ${#CRATES[@]} -eq 0 ] && CRATES=(canvas-napi canvas-svg-napi canvas-media-napi canvas-gamepad-napi audio-context-napi canvas-rapier3d-napi canvas-rapier2d-napi canvas-jolt-napi)
+[ ${#CRATES[@]} -eq 0 ] && CRATES=(canvas-napi canvas-svg-napi canvas-media-napi canvas-gamepad-napi canvas-webxr-napi audio-context-napi canvas-rapier3d-napi canvas-rapier2d-napi canvas-jolt-napi)
 
 case "$(uname -m)" in
     x86_64) ARCH=x64; TRIPLE=x86_64-linux-gnu ;;
@@ -109,6 +110,7 @@ for CRATE in "${CRATES[@]}"; do
         canvas-svg-napi) PACKAGE=packages/canvas-svg; NAME=canvassvg ;;
         canvas-media-napi) PACKAGE=packages/canvas-media; NAME=canvasmedia ;;
         canvas-gamepad-napi) PACKAGE=packages/canvas-gamepad; NAME=canvasgamepad ;;
+        canvas-webxr-napi) PACKAGE=packages/canvas-webxr; NAME=canvaswebxr ;;
         audio-context-napi) PACKAGE=packages/audio-context; NAME=audiocontext ;;
         canvas-rapier3d-napi) PACKAGE=packages/canvas-rapier3d; NAME=canvasrapier3d ;;
         canvas-rapier2d-napi) PACKAGE=packages/canvas-rapier2d; NAME=canvasrapier2d ;;

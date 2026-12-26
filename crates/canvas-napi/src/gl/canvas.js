@@ -94,6 +94,17 @@
 			configurable: true,
 		});
 
+		if (typeof type.prototype.makeXRCompatible !== 'function') {
+			type.prototype.makeXRCompatible = function makeXRCompatible() {
+				if (this.isContextLost()) {
+					const err = typeof DOMException !== 'undefined' ? new DOMException('Cannot make a lost WebGL context XR-compatible', 'InvalidStateError') : Object.assign(new Error('Cannot make a lost WebGL context XR-compatible'), { name: 'InvalidStateError' });
+					return Promise.reject(err);
+				}
+				this.setXRCompatible(true);
+				return Promise.resolve();
+			};
+		}
+
 		const getExtension = type.prototype.getExtension;
 		if (LoseContext && typeof getExtension === 'function') {
 			/** One WEBGL_lose_context per context, so restoreContext still reaches it after a loss. */

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <PropertyGroup>
+    <_NSCanvasWebXRArch Condition="'$(NSLibPlatform)' != ''">$(NSLibPlatform)</_NSCanvasWebXRArch>
+    <_NSCanvasWebXRArch Condition="'$(_NSCanvasWebXRArch)' == '' and ('$(Platform)' == 'ARM64' or '$(Platform)' == 'arm64')">arm64</_NSCanvasWebXRArch>
+    <!-- x64 when $(Platform) is unset/AnyCPU during evaluation. -->
+    <_NSCanvasWebXRArch Condition="'$(_NSCanvasWebXRArch)' == '' or '$(_NSCanvasWebXRArch)' == 'x86_64'">x64</_NSCanvasWebXRArch>
+    <_NSCanvasWebXRDir>$(MSBuildThisFileDirectory)$(_NSCanvasWebXRArch)\</_NSCanvasWebXRDir>
+  </PropertyGroup>
+
+  <!-- An explicit Copy: with EnableMsixTooling, Content items do not reliably reach $(OutDir). -->
+  <Target Name="CopyNativeScriptCanvasWebXR" AfterTargets="Build">
+    <ItemGroup>
+      <_NSCanvasWebXRFiles Include="$(_NSCanvasWebXRDir)*.node" />
+    </ItemGroup>
+    <Warning Text="[@nativescript/canvas-webxr] No native module for $(_NSCanvasWebXRArch) in $(_NSCanvasWebXRDir); build it with `make windows-webxr`." Condition="!Exists('$(_NSCanvasWebXRDir)canvaswebxr.node')" />
+    <Copy SourceFiles="@(_NSCanvasWebXRFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

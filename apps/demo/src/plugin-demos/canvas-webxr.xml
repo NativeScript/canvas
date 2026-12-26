@@ -1,0 +1,31 @@
+<Page xmlns="http://schemas.nativescript.org/tns.xsd" xmlns:canvas="@nativescript/canvas" navigatingTo="navigatingTo" class="page" backgroundColor="#020617">
+	<Page.actionBar>
+		<ActionBar title="canvas-webxr" icon="" class="action-bar" backgroundColor="#0f172a" color="#f8fafc" />
+	</Page.actionBar>
+	<GridLayout rows="auto, auto, *, auto" unloaded="{{ unloaded }}" iosOverflowSafeArea="false" backgroundColor="#020617">
+		<!-- Top Telemetry HUD -->
+		<StackLayout row="0" padding="8 10 6 10" backgroundColor="#0f172a">
+			<GridLayout columns="auto, *" marginBottom="4">
+				<Label col="0" text="{{ nativeStatus }}" backgroundColor="{{ nativeBadgeColor }}" color="#ffffff" fontSize="12" fontWeight="bold" padding="3 8" borderRadius="4" marginRight="8" />
+				<Label col="1" text="{{ backendLine }}" color="#cbd5e1" fontSize="12" verticalAlignment="center" textWrap="true" />
+			</GridLayout>
+			<Label text="{{ sessionLine }}" color="#38bdf8" fontSize="12" fontWeight="bold" marginBottom="2" textWrap="true" />
+			<Label text="{{ poseLine }}" color="#94a3b8" fontSize="11" marginBottom="4" textWrap="true" />
+			<Label text="{{ eventLine }}" backgroundColor="{{ eventBadgeColor }}" color="#fef08a" fontSize="12" fontWeight="bold" padding="4 8" borderRadius="4" textWrap="true" />
+		</StackLayout>
+
+		<!-- Viewport Mode Banner -->
+		<Label row="1" text="{{ stereoHint }}" backgroundColor="{{ stereoHintBg }}" color="#e0f2fe" fontSize="11" fontWeight="bold" textAlignment="center" padding="4 8" />
+
+		<!-- Live WebGL2 + WebXR Canvas -->
+		<canvas:Canvas row="2" iosOverflowSafeArea="false" loaded="{{ canvasLoaded }}" layoutChanged="{{ canvasLayoutChanged }}" style="width:100%;height:100%;" />
+
+		<!-- Control Buttons -->
+		<GridLayout row="3" rows="auto, auto" columns="*, *" padding="8 10 12 10" backgroundColor="#0f172a">
+			<Button row="0" col="0" text="Inline XR" tap="{{ startInline }}" backgroundColor="#0284c7" color="#ffffff" fontWeight="bold" fontSize="13" margin="4" borderRadius="6" />
+			<Button row="0" col="1" text="Stereo VR" tap="{{ startStereoVR }}" backgroundColor="#7c3aed" color="#ffffff" fontWeight="bold" fontSize="13" margin="4" borderRadius="6" />
+			<Button row="1" col="0" text="Trigger Select" tap="{{ triggerSelect }}" backgroundColor="#d97706" color="#ffffff" fontWeight="bold" fontSize="13" margin="4" borderRadius="6" />
+			<Button row="1" col="1" text="End Session" tap="{{ endSession }}" backgroundColor="#dc2626" color="#ffffff" fontWeight="bold" fontSize="13" margin="4" borderRadius="6" />
+		</GridLayout>
+	</GridLayout>
+</Page>

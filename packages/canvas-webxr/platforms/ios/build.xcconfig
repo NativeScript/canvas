@@ -1,0 +1,3 @@
+NSC_WEBXR_COMMON_LDFLAGS = -weak_framework "ARKit" -framework "CoreMotion" -framework "CoreVideo" -framework "QuartzCore"
+OTHER_LDFLAGS = $(inherited) $(NSC_WEBXR_COMMON_LDFLAGS)
+OTHER_LDFLAGS[sdk=iphone*] = $(inherited) $(NSC_WEBXR_COMMON_LDFLAGS) -framework "OpenGLES"

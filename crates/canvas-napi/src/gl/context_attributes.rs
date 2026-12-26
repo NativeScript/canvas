@@ -39,3 +39,35 @@ impl ContextAttributes {
         }
     }
 }
+
+#[napi(object)]
+#[derive(Clone, Debug, Default)]
+pub struct XRGraphicsBinding {
+    #[napi(js_name = "d3d11DevicePtr")]
+    pub d3d11_device_ptr: Option<f64>,
+    #[napi(js_name = "eglDisplayPtr")]
+    pub egl_display_ptr: Option<f64>,
+    #[napi(js_name = "eglConfigPtr")]
+    pub egl_config_ptr: Option<f64>,
+    #[napi(js_name = "eglContextPtr")]
+    pub egl_context_ptr: Option<f64>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+}
+
+impl XRGraphicsBinding {
+    pub fn from_c(value: canvas_c::XRGraphicsBinding) -> Self {
+        let ptr_to_opt = |ptr: *mut std::ffi::c_void| {
+            let addr = ptr as usize;
+            (addr != 0).then_some(addr as u64 as f64)
+        };
+        Self {
+            d3d11_device_ptr: ptr_to_opt(value.d3d11_device),
+            egl_display_ptr: ptr_to_opt(value.egl_display),
+            egl_config_ptr: ptr_to_opt(value.egl_config),
+            egl_context_ptr: ptr_to_opt(value.egl_context),
+            width: (value.width > 0).then_some(value.width),
+            height: (value.height > 0).then_some(value.height),
+        }
+    }
+}

@@ -11,3 +11,4 @@ export * from './canvas-pixi';
 export * from './canvas-polyfill';
 export * from './canvas-svg';
 export * from './canvas-three';
+export * from './canvas-webxr';

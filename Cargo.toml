@@ -31,6 +31,9 @@ members = [
     "crates/canvas-rapier3d-napi",
     "crates/canvas-jolt-c",
     "crates/canvas-jolt-napi",
+    "crates/canvas-webxr",
+    "crates/canvas-webxr-napi",
+    "crates/canvas-webxr-android",
 ]
 
 [profile.release]
@@ -134,6 +137,10 @@ canvas-svg = { path = "./crates/canvas-svg" }
 canvas-svg-c = { path = "./crates/canvas-svg-c" }
 gl-bindings = { path = "./crates/gl-bindings" }
 canvas-c = { path = "./crates/canvas-c" }
+canvas-webxr = { path = "./crates/canvas-webxr" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+openxr = { version = "0.19", default-features = false, features = ["loaded"] }
 quick-xml = "0.34"
 skia-safe = { git = "https://github.com/triniwiz/rust-skia", rev = "d99add1c0c278f2c47c1e29ae406f8d3428073af", features = ["textlayout"] }
 itertools = "0.14.0"

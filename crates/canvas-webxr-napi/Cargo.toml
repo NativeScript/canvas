@@ -1,0 +1,24 @@
+[package]
+name = "canvas-webxr-napi"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Node-API binding for @nativescript/canvas-webxr: OpenXR, Inline, and opt-in Emulated WebXR runtimes on Windows and Linux."
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = ["napi8"]
+napi8 = ["napi/napi8"]
+# Hosts whose Node-API lacks type tags (NativeScript Windows on JavaScriptCore).
+napi7 = ["napi/napi7"]
+
+[dependencies]
+canvas-webxr = { workspace = true }
+serde_json = { workspace = true }
+napi = { version = "3.13.0", default-features = false, features = ["dyn-symbols"] }
+napi-derive = "3.6.9"
+
+[build-dependencies]
+napi-build = "2.5.0"

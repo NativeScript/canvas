@@ -1,0 +1,19 @@
+[package]
+name = "canvas-webxr-android"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Android JNI binding for @nativescript/canvas-webxr (libcanvaswebxr.so)."
+
+[lib]
+name = "canvaswebxr"
+crate-type = ["cdylib"]
+
+[dependencies]
+canvas-webxr = { workspace = true }
+jni = { workspace = true }
+log = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.14.1"

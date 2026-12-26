@@ -60,7 +60,12 @@ fn entry() -> Result<xr::Entry, XrError> {
         return Ok(entry.clone());
     }
     let unavailable = |error: String| XrError::not_supported(format!("No OpenXR runtime: {error}"));
-    let entry = unsafe { xr::Entry::load() }.map_err(|error| unavailable(error.to_string()))?;
+    // Distributions put the unversioned name in the development package.
+    #[cfg(target_os = "linux")]
+    let entry = unsafe { xr::Entry::load_from("libopenxr_loader.so.1".as_ref()) };
+    #[cfg(not(target_os = "linux"))]
+    let entry = unsafe { xr::Entry::load() };
+    let entry = entry.map_err(|error| unavailable(error.to_string()))?;
     #[cfg(target_os = "android")]
     {
         if !android::is_ready() {

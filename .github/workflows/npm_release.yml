@@ -96,7 +96,7 @@ jobs:
       id-token: write # required for npm Trusted Publishing (OIDC) + provenance
     env:
       # Single source of truth for the packages to publish (space separated).
-      PACKAGES: 'audio-context canvas canvas-babylon canvas-chartjs canvas-media canvas-phaser canvas-phaser-ce canvas-pixi canvas-polyfill canvas-svg canvas-three canvas-gamepad canvas-rapier3d canvas-rapier2d canvas-jolt'
+      PACKAGES: 'audio-context canvas canvas-babylon canvas-chartjs canvas-media canvas-phaser canvas-phaser-ce canvas-pixi canvas-polyfill canvas-svg canvas-three canvas-gamepad canvas-webxr canvas-rapier3d canvas-rapier2d canvas-jolt'
     steps:
       - uses: actions/checkout@v4
 
@@ -203,6 +203,8 @@ jobs:
             f="${module%%/*}/platforms/xbox/x64/${module##*/}.node"
             [ -f "dist/packages/$f" ] || { echo "error: dist/packages/$f missing" >&2; exit 1; }
           done
+          f=canvas-webxr/platforms/windows/x64/openxr_loader.dll
+          [ -f "dist/packages/$f" ] || { echo "error: dist/packages/$f missing" >&2; exit 1; }
           echo "ok: every package ships its native artifacts"
 
       # Before publishing, so a published package never points at a missing asset.

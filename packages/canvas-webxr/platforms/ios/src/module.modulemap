@@ -1,5 +1,4 @@
 module NSCCanvasWebXR {
-  umbrella header "NSCCanvasWebXRUmbrella.h"
-  export *
-  module * { export * }
+    header "NSCCanvasWebXR.h"
+    export *
 }

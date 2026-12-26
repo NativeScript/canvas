@@ -12,7 +12,8 @@ export { XRViewport, XRLayer, XRWebGLLayer } from './src/layer';
 export { XRFrame } from './src/frame';
 export { XRSession } from './src/session';
 export { XRSystem, InlineFallbackBackend } from './src/system';
-export { parseJsonChecked, normalizeRuntimeInfo, normalizeSessionInfo, normalizeSwapchainInfo, normalizeFrame, normalizeEvents, normalizeNumberArray } from './src/normalize';
+export { NativeBackend } from './src/native-backend';
+export type { NativeXRModule } from './src/native-module';
 
 import { XRSessionEvent, XRInputSourceEvent, XRInputSourcesChangeEvent, XRReferenceSpaceEvent } from './src/events';
 import { XRFrame } from './src/frame';

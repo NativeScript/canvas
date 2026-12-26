@@ -11,6 +11,7 @@ mod c2d;
 pub use c2d::*;
 
 pub mod webgpu;
+pub mod webxr;
 
 /* Utils */
 

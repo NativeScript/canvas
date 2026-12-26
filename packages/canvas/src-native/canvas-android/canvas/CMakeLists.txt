@@ -155,6 +155,8 @@ add_library(
 
         ${CPP_DIR}/webgl2/WebGL2RenderingContext.cpp
 
+        ${CPP_DIR}/webxr/WebXRImpl.cpp
+
         ${CPP_DIR}/webgpu/GPUAdapterInfoImpl.cpp
         ${CPP_DIR}/webgpu/GPUImpl.cpp
         ${CPP_DIR}/webgpu/GPUAdapterImpl.cpp

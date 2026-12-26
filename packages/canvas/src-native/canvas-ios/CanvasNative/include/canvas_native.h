@@ -6609,4 +6609,190 @@ void canvas_native_devtools_send(const char *text);
  */
 char *canvas_native_devtools_poll(void);
 
+typedef struct CanvasXRArFrame {
+  /**
+   * In the session's space, y up.
+   */
+  double position[3];
+  double orientation[4];
+  double projection[16];
+  /**
+   * Milliseconds.
+   */
+  double time;
+  /**
+   * Height of the origin above the floor; NaN until one is found.
+   */
+  double floor_offset;
+  /**
+   * 0 none, 1 orientation only, 2 full.
+   */
+  uint32_t tracking;
+} CanvasXRArFrame;
+
+/**
+ * The device's AR and motion sensors: ARKit and CoreMotion.
+ */
+typedef struct CanvasXRPlatform {
+  bool (*ar_supported)(void);
+  bool (*start_ar)(void);
+  void (*stop_ar)(void);
+  /**
+   * False while there is no camera image yet.
+   */
+  bool (*ar_frame)(uint32_t width,
+                   uint32_t height,
+                   double near_z,
+                   double far_z,
+                   struct CanvasXRArFrame *frame);
+  bool (*start_motion)(void);
+  void (*stop_motion)(void);
+  /**
+   * `orientation` turns device axes to a world with z up; `screen_angle` is in degrees.
+   */
+  bool (*motion)(double *orientation, double *screen_angle);
+} CanvasXRPlatform;
+
+void canvas_native_webgl_set_xr_compatible(bool compatible, struct WebGLState *state);
+
+uint32_t canvas_native_webgl_create_xr_framebuffer(uint32_t width,
+                                                   uint32_t height,
+                                                   bool depth,
+                                                   bool stencil,
+                                                   bool antialias,
+                                                   struct WebGLState *state);
+
+/**
+ * `active` lasts for one XR frame: JS can bind the framebuffer, which starts out cleared. Going
+ * inactive resolves it into the attached texture.
+ */
+void canvas_native_webgl_set_xr_framebuffer_active(uint32_t framebuffer,
+                                                   bool active,
+                                                   struct WebGLState *state);
+
+/**
+ * `texture` is a GL name of the runtime's, not a WebGL object id.
+ */
+void canvas_native_webgl_attach_xr_color_texture(uint32_t framebuffer,
+                                                 uint32_t texture,
+                                                 struct WebGLState *state);
+
+/**
+ * `canvas_native_webgl_attach_xr_color_texture` for an `ID3D11Texture2D`. Windows only.
+ */
+void canvas_native_webgl_attach_xr_d3d11_texture(uint32_t framebuffer,
+                                                 uint64_t texture,
+                                                 struct WebGLState *state);
+
+void canvas_native_webgl_destroy_xr_framebuffer(uint32_t framebuffer, struct WebGLState *state);
+
+/**
+ * Why the last call on this thread failed, once. Null if it didn't.
+ */
+char *canvas_native_webxr_take_error(void);
+
+void canvas_native_webxr_set_platform(struct CanvasXRPlatform platform);
+
+#if defined(TARGET_OS_ANDROID)
+void canvas_native_webxr_set_activity(void *vm, void *activity);
+#endif
+
+void canvas_native_webxr_set_screen_angle(double degrees);
+
+/**
+ * The backend, and on a second line the OpenXR runtime.
+ */
+char *canvas_native_webxr_runtime_info(void);
+
+void canvas_native_webxr_set_emulated(bool enabled);
+
+bool canvas_native_webxr_is_session_supported(uint32_t mode);
+
+uintptr_t canvas_native_webxr_request_session(uint32_t mode,
+                                              uint32_t required,
+                                              uint32_t optional,
+                                              double *out,
+                                              uintptr_t capacity);
+
+void canvas_native_webxr_end_session(uint32_t session);
+
+/**
+ * `inline_vertical_fov` is NaN for none.
+ */
+bool canvas_native_webxr_update_render_state(uint32_t session,
+                                             double depth_near,
+                                             double depth_far,
+                                             double inline_vertical_fov);
+
+double canvas_native_webxr_update_target_frame_rate(uint32_t session, double rate);
+
+uintptr_t canvas_native_webxr_bounds_geometry(uint32_t session, double *out, uintptr_t capacity);
+
+/**
+ * `context` is what the layer renders with. `out` takes the id, width and height.
+ */
+bool canvas_native_webxr_create_swapchain(uint32_t session,
+                                          uint32_t width,
+                                          uint32_t height,
+                                          struct WebGLState *context,
+                                          double *out);
+
+void canvas_native_webxr_destroy_swapchain(uint32_t session, uint32_t swapchain);
+
+/**
+ * Begins a frame and writes it as `canvas_webxr::packed` lays it out. If it didn't fit, get it
+ * with `canvas_native_webxr_read_frame`.
+ */
+uintptr_t canvas_native_webxr_begin_frame(uint32_t session, double *out, uintptr_t capacity);
+
+uintptr_t canvas_native_webxr_read_frame(double *out, uintptr_t capacity);
+
+void canvas_native_webxr_end_frame(uint32_t session, bool rendered);
+
+/**
+ * One profile per line.
+ */
+char *canvas_native_webxr_input_profiles(uint32_t session, uint32_t source);
+
+void canvas_native_webxr_set_inline_orientation(uint32_t session,
+                                                double x,
+                                                double y,
+                                                double z,
+                                                double w);
+
+/**
+ * `x` and `y` go from -1 to 1, right and up. `phase` is 0 down, 1 move, 2 up, 3 cancel.
+ */
+void canvas_native_webxr_touch(uint32_t session,
+                               int32_t pointer,
+                               uint32_t phase,
+                               double x,
+                               double y);
+
+/**
+ * `pose` is a position and an orientation, 7 values.
+ */
+bool canvas_native_webxr_emulated_set_viewer_pose(uint32_t session, const double *pose);
+
+/**
+ * `profiles` has one per line. 0 if it failed.
+ */
+uint32_t canvas_native_webxr_emulated_add_input_source(uint32_t session,
+                                                       uint32_t handedness,
+                                                       uint32_t target_ray_mode,
+                                                       const char *profiles,
+                                                       uintptr_t profiles_length);
+
+void canvas_native_webxr_emulated_remove_input_source(uint32_t session, uint32_t source);
+
+void canvas_native_webxr_emulated_trigger_select(uint32_t session, uint32_t source, bool cancelled);
+
+void canvas_native_webxr_emulated_trigger_squeeze(uint32_t session,
+                                                  uint32_t source,
+                                                  bool cancelled);
+
+void canvas_native_webxr_emulated_set_visibility(uint32_t session, uint32_t state);
+
+void canvas_native_webxr_emulated_trigger_reset(uint32_t session);
+
 #endif  /* CANVAS_C_H */

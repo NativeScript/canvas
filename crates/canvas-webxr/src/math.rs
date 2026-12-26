@@ -3,13 +3,13 @@ use crate::types::XrError;
 /// Normalize a quaternion `[x, y, z, w]`. Returns `InvalidStateError` if length is 0 or non-finite.
 pub fn normalize_quat(q: [f64; 4]) -> Result<[f64; 4], XrError> {
     if !q.iter().all(|v| v.is_finite()) {
-        return Err(XrError::invalid_state("Quaternion contains non-finite values"));
+        return Err(XrError::invalid_state(
+            "Quaternion contains non-finite values",
+        ));
     }
     let len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
     if len == 0.0 || !len.is_finite() {
-        return Err(XrError::invalid_state(
-            "Quaternion cannot have zero length",
-        ));
+        return Err(XrError::invalid_state("Quaternion cannot have zero length"));
     }
     Ok([q[0] / len, q[1] / len, q[2] / len, q[3] / len])
 }
@@ -143,8 +143,8 @@ impl RigidTransform {
             self.position[1] + rotated[1],
             self.position[2] + rotated[2],
         ];
-        let orientation =
-            normalize_quat(quat_mul(self.orientation, other.orientation)).unwrap_or([0.0, 0.0, 0.0, 1.0]);
+        let orientation = normalize_quat(quat_mul(self.orientation, other.orientation))
+            .unwrap_or([0.0, 0.0, 0.0, 1.0]);
         Self {
             position,
             orientation,

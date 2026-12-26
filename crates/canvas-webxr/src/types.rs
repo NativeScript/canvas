@@ -1,4 +1,3 @@
-use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
 
@@ -9,63 +8,31 @@ pub struct XrError {
 }
 
 impl XrError {
-    pub fn not_supported(msg: impl Into<String>) -> Self {
+    fn new(name: &'static str, message: impl Into<String>) -> Self {
         Self {
-            name: "NotSupportedError",
-            message: msg.into(),
+            name,
+            message: message.into(),
         }
     }
 
-    pub fn invalid_state(msg: impl Into<String>) -> Self {
-        Self {
-            name: "InvalidStateError",
-            message: msg.into(),
-        }
+    pub fn not_supported(message: impl Into<String>) -> Self {
+        Self::new("NotSupportedError", message)
     }
 
-    pub fn security(msg: impl Into<String>) -> Self {
-        Self {
-            name: "SecurityError",
-            message: msg.into(),
-        }
+    pub fn invalid_state(message: impl Into<String>) -> Self {
+        Self::new("InvalidStateError", message)
     }
 
-    pub fn type_error(msg: impl Into<String>) -> Self {
-        Self {
-            name: "TypeError",
-            message: msg.into(),
-        }
+    pub fn type_error(message: impl Into<String>) -> Self {
+        Self::new("TypeError", message)
     }
 
-    pub fn operation(msg: impl Into<String>) -> Self {
-        Self {
-            name: "OperationError",
-            message: msg.into(),
-        }
-    }
-
-    pub fn to_error_json(&self) -> String {
-        #[derive(Serialize)]
-        struct ErrBody<'a> {
-            name: &'a str,
-            message: &'a str,
-        }
-        #[derive(Serialize)]
-        struct ErrWrap<'a> {
-            error: ErrBody<'a>,
-        }
-        serde_json::to_string(&ErrWrap {
-            error: ErrBody {
-                name: self.name,
-                message: &self.message,
-            },
-        })
-        .unwrap_or_else(|_| {
-            r#"{"error":{"name":"OperationError","message":"serialization failed"}}"#.to_string()
-        })
+    pub fn operation(message: impl Into<String>) -> Self {
+        Self::new("OperationError", message)
     }
 }
 
+/// `Name: message`, which the JS side turns back into a DOMException.
 impl fmt::Display for XrError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.name, self.message)
@@ -74,315 +41,222 @@ impl fmt::Display for XrError {
 
 impl std::error::Error for XrError {}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum XrSessionMode {
-    #[serde(rename = "inline")]
-    Inline,
-    #[serde(rename = "immersive-vr")]
-    ImmersiveVr,
-    #[serde(rename = "immersive-ar")]
-    ImmersiveAr,
+/// An enum JS knows by its strings. It crosses as the discriminant: `CODES` in codec.ts lists the
+/// strings in the same order.
+macro_rules! js_enum {
+    ($name:ident { $($variant:ident = $text:literal),+ $(,)? }) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        #[repr(u8)]
+        pub enum $name { $($variant),+ }
+
+        impl $name {
+            const ALL: &'static [Self] = &[$(Self::$variant),+];
+
+            pub fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $text),+ }
+            }
+
+            pub fn code(self) -> f64 {
+                self as u8 as f64
+            }
+
+            pub fn from_code(code: u32) -> Result<Self, XrError> {
+                Self::ALL.get(code as usize).copied().ok_or_else(|| {
+                    XrError::type_error(format!(concat!("Invalid ", stringify!($name), " {}"), code))
+                })
+            }
+        }
+
+        impl FromStr for $name {
+            type Err = XrError;
+
+            fn from_str(text: &str) -> Result<Self, XrError> {
+                Self::ALL
+                    .iter()
+                    .copied()
+                    .find(|value| value.as_str() == text)
+                    .ok_or_else(|| {
+                        XrError::type_error(format!(concat!("Invalid ", stringify!($name), " '{}'"), text))
+                    })
+            }
+        }
+    };
 }
+
+js_enum!(XrSessionMode {
+    Inline = "inline",
+    ImmersiveVr = "immersive-vr",
+    ImmersiveAr = "immersive-ar",
+});
 
 impl XrSessionMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Inline => "inline",
-            Self::ImmersiveVr => "immersive-vr",
-            Self::ImmersiveAr => "immersive-ar",
-        }
-    }
-
     pub fn is_immersive(self) -> bool {
-        matches!(self, Self::ImmersiveVr | Self::ImmersiveAr)
+        self != Self::Inline
     }
 }
 
-impl FromStr for XrSessionMode {
-    type Err = XrError;
+js_enum!(XrReferenceSpaceType {
+    Viewer = "viewer",
+    Local = "local",
+    LocalFloor = "local-floor",
+    BoundedFloor = "bounded-floor",
+    Unbounded = "unbounded",
+});
 
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "inline" => Ok(Self::Inline),
-            "immersive-vr" => Ok(Self::ImmersiveVr),
-            "immersive-ar" => Ok(Self::ImmersiveAr),
-            other => Err(XrError::type_error(format!(
-                "Invalid XRSessionMode '{other}'"
-            ))),
+js_enum!(XrVisibilityState {
+    Visible = "visible",
+    VisibleBlurred = "visible-blurred",
+    Hidden = "hidden",
+});
+
+js_enum!(XrEye {
+    None = "none",
+    Left = "left",
+    Right = "right",
+});
+
+js_enum!(XrHandedness {
+    None = "none",
+    Left = "left",
+    Right = "right",
+});
+
+js_enum!(XrTargetRayMode {
+    Gaze = "gaze",
+    TrackedPointer = "tracked-pointer",
+    Screen = "screen",
+    TransientPointer = "transient-pointer",
+});
+
+js_enum!(XrEnvironmentBlendMode {
+    Opaque = "opaque",
+    AlphaBlend = "alpha-blend",
+    Additive = "additive",
+});
+
+js_enum!(XrInteractionMode {
+    ScreenSpace = "screen-space",
+    WorldSpace = "world-space",
+});
+
+js_enum!(XrEventKind {
+    VisibilityChange = "visibilitychange",
+    End = "end",
+    Reset = "reset",
+    FrameRateChange = "frameratechange",
+    SelectStart = "selectstart",
+    Select = "select",
+    SelectEnd = "selectend",
+    SqueezeStart = "squeezestart",
+    Squeeze = "squeeze",
+    SqueezeEnd = "squeezeend",
+});
+
+/// The features a session has, one bit per `XrReferenceSpaceType`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct XrFeatures(pub u32);
+
+impl XrFeatures {
+    pub const VIEWER: Self = Self::of(XrReferenceSpaceType::Viewer);
+    pub const LOCAL: Self = Self::of(XrReferenceSpaceType::Local);
+    pub const LOCAL_FLOOR: Self = Self::of(XrReferenceSpaceType::LocalFloor);
+    pub const BOUNDED_FLOOR: Self = Self::of(XrReferenceSpaceType::BoundedFloor);
+    pub const UNBOUNDED: Self = Self::of(XrReferenceSpaceType::Unbounded);
+
+    pub const fn of(space: XrReferenceSpaceType) -> Self {
+        Self(1 << space as u8)
+    }
+
+    pub const fn with(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct XrSessionInit {
+    pub mode: XrSessionMode,
+    pub required: XrFeatures,
+    pub optional: XrFeatures,
+}
+
+impl XrSessionInit {
+    pub fn new(mode: XrSessionMode) -> Self {
+        Self {
+            mode,
+            required: XrFeatures::default(),
+            optional: XrFeatures::default(),
         }
     }
-}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum XrReferenceSpaceType {
-    #[serde(rename = "viewer")]
-    Viewer,
-    #[serde(rename = "local")]
-    Local,
-    #[serde(rename = "local-floor")]
-    LocalFloor,
-    #[serde(rename = "bounded-floor")]
-    BoundedFloor,
-    #[serde(rename = "unbounded")]
-    Unbounded,
-}
-
-impl XrReferenceSpaceType {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Viewer => "viewer",
-            Self::Local => "local",
-            Self::LocalFloor => "local-floor",
-            Self::BoundedFloor => "bounded-floor",
-            Self::Unbounded => "unbounded",
+    /// The features to enable out of `supported`; an error if a required one is missing.
+    pub fn enable(&self, supported: XrFeatures) -> Result<XrFeatures, XrError> {
+        for &space in XrReferenceSpaceType::ALL {
+            let feature = XrFeatures::of(space);
+            if self.required.contains(feature) && !supported.contains(feature) {
+                return Err(XrError::not_supported(format!(
+                    "Required feature '{}' is not supported",
+                    space.as_str()
+                )));
+            }
         }
+        let mut enabled = XrFeatures::VIEWER;
+        if self.mode.is_immersive() {
+            enabled = enabled.with(XrFeatures::LOCAL);
+        }
+        Ok(XrFeatures(
+            (enabled.0 | self.required.0 | self.optional.0) & supported.0,
+        ))
     }
 }
 
-impl FromStr for XrReferenceSpaceType {
-    type Err = XrError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "viewer" => Ok(Self::Viewer),
-            "local" => Ok(Self::Local),
-            "local-floor" => Ok(Self::LocalFloor),
-            "bounded-floor" => Ok(Self::BoundedFloor),
-            "unbounded" => Ok(Self::Unbounded),
-            other => Err(XrError::type_error(format!(
-                "Invalid XRReferenceSpaceType '{other}'"
-            ))),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum XrVisibilityState {
-    #[serde(rename = "visible")]
-    Visible,
-    #[serde(rename = "visible-blurred")]
-    VisibleBlurred,
-    #[serde(rename = "hidden")]
-    Hidden,
-}
-
-impl XrVisibilityState {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Visible => "visible",
-            Self::VisibleBlurred => "visible-blurred",
-            Self::Hidden => "hidden",
-        }
-    }
-}
-
-impl FromStr for XrVisibilityState {
-    type Err = XrError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "visible" => Ok(Self::Visible),
-            "visible-blurred" => Ok(Self::VisibleBlurred),
-            "hidden" => Ok(Self::Hidden),
-            other => Err(XrError::type_error(format!(
-                "Invalid XRVisibilityState '{other}'"
-            ))),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum XrEye {
-    #[serde(rename = "none")]
-    None,
-    #[serde(rename = "left")]
-    Left,
-    #[serde(rename = "right")]
-    Right,
-}
-
-impl XrEye {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Left => "left",
-            Self::Right => "right",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum XrHandedness {
-    #[serde(rename = "none")]
-    None,
-    #[serde(rename = "left")]
-    Left,
-    #[serde(rename = "right")]
-    Right,
-}
-
-impl XrHandedness {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Left => "left",
-            Self::Right => "right",
-        }
-    }
-}
-
-impl FromStr for XrHandedness {
-    type Err = XrError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "none" => Ok(Self::None),
-            "left" => Ok(Self::Left),
-            "right" => Ok(Self::Right),
-            other => Err(XrError::type_error(format!(
-                "Invalid XRHandedness '{other}'"
-            ))),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum XrTargetRayMode {
-    #[serde(rename = "gaze")]
-    Gaze,
-    #[serde(rename = "tracked-pointer")]
-    TrackedPointer,
-    #[serde(rename = "screen")]
-    Screen,
-    #[serde(rename = "transient-pointer")]
-    TransientPointer,
-}
-
-impl XrTargetRayMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Gaze => "gaze",
-            Self::TrackedPointer => "tracked-pointer",
-            Self::Screen => "screen",
-            Self::TransientPointer => "transient-pointer",
-        }
-    }
-}
-
-impl FromStr for XrTargetRayMode {
-    type Err = XrError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "gaze" => Ok(Self::Gaze),
-            "tracked-pointer" => Ok(Self::TrackedPointer),
-            "screen" => Ok(Self::Screen),
-            "transient-pointer" => Ok(Self::TransientPointer),
-            other => Err(XrError::type_error(format!(
-                "Invalid XRTargetRayMode '{other}'"
-            ))),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum XrEnvironmentBlendMode {
-    #[serde(rename = "opaque")]
-    Opaque,
-    #[serde(rename = "alpha-blend")]
-    AlphaBlend,
-    #[serde(rename = "additive")]
-    Additive,
-}
-
-impl XrEnvironmentBlendMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Opaque => "opaque",
-            Self::AlphaBlend => "alpha-blend",
-            Self::Additive => "additive",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum XrInteractionMode {
-    #[serde(rename = "screen-space")]
-    ScreenSpace,
-    #[serde(rename = "world-space")]
-    WorldSpace,
-}
-
-impl XrInteractionMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ScreenSpace => "screen-space",
-            Self::WorldSpace => "world-space",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct XrGraphicsBinding {
-    pub d3d11_device_ptr: Option<u64>,
-    pub adapter_luid_low: Option<u32>,
-    pub adapter_luid_high: Option<i32>,
-    pub egl_display_ptr: Option<u64>,
-    pub egl_config_ptr: Option<u64>,
-    pub egl_context_ptr: Option<u64>,
-    pub width: Option<u32>,
-    pub height: Option<u32>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct XrRuntimeInfo {
-    pub backend: String,
-    pub openxr_available: bool,
-    pub openxr_runtime_name: Option<String>,
-    pub emulated: bool,
+    pub backend: &'static str,
+    pub openxr_runtime: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct XrSessionInfo {
     pub session_id: u32,
-    pub mode: String,
-    pub environment_blend_mode: String,
-    pub interaction_mode: String,
-    pub visibility_state: String,
-    pub enabled_features: Vec<String>,
+    pub environment_blend_mode: XrEnvironmentBlendMode,
+    pub interaction_mode: XrInteractionMode,
+    pub visibility_state: XrVisibilityState,
+    pub features: XrFeatures,
     pub recommended_width: u32,
     pub recommended_height: u32,
+    /// The layer is the canvas's own drawing buffer, which the platform composites, rather than a
+    /// swapchain.
+    pub renders_to_canvas: bool,
     pub frame_rate: Option<f64>,
-    pub supported_frame_rates: Option<Vec<f64>>,
+    pub supported_frame_rates: Vec<f64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct XrSwapchainInfo {
     pub swapchain_id: u32,
     pub width: u32,
     pub height: u32,
-    pub sample_count: u32,
-    pub color_texture: u32,
-    pub depth_texture: u32,
-    pub native_handle: f64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct XrVelocity {
+    pub linear: [f64; 3],
+    pub angular: [f64; 3],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct XrNativePose {
     pub position: [f64; 3],
     pub orientation: [f64; 4],
     pub emulated_position: bool,
-    pub linear_velocity: Option<[f64; 3]>,
-    pub angular_velocity: Option<[f64; 3]>,
+    pub velocity: Option<XrVelocity>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy)]
 pub struct XrNativeViewport {
     pub x: u32,
     pub y: u32,
@@ -390,10 +264,9 @@ pub struct XrNativeViewport {
     pub height: u32,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy)]
 pub struct XrNativeView {
-    pub eye: String,
+    pub eye: XrEye,
     pub position: [f64; 3],
     pub orientation: [f64; 4],
     pub projection_matrix: [f64; 16],
@@ -401,102 +274,122 @@ pub struct XrNativeView {
     pub recommended_viewport_scale: Option<f64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct XrNativeGamepadButton {
     pub pressed: bool,
     pub touched: bool,
     pub value: f64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+impl XrNativeGamepadButton {
+    pub fn analog(value: f64) -> Self {
+        Self {
+            pressed: value > 0.5,
+            touched: value > 0.05,
+            value,
+        }
+    }
+
+    pub fn digital(pressed: bool) -> Self {
+        Self {
+            pressed,
+            touched: pressed,
+            value: pressed as u8 as f64,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct XrNativeGamepad {
-    pub connected: bool,
     pub buttons: Vec<XrNativeGamepadButton>,
     pub axes: Vec<f64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// `profiles` are asked for once per id (`XrBackend::input_profiles`), so a source that changes
+/// them needs a new id.
+#[derive(Debug, Clone)]
 pub struct XrNativeInputSource {
     pub id: u32,
-    pub handedness: String,
-    pub target_ray_mode: String,
-    pub profiles: Vec<String>,
+    pub handedness: XrHandedness,
+    pub target_ray_mode: XrTargetRayMode,
     pub target_ray_pose: Option<XrNativePose>,
     pub grip_pose: Option<XrNativePose>,
     pub gamepad: Option<XrNativeGamepad>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct XrNativeFrame {
     pub predicted_display_time: f64,
     pub should_render: bool,
-    pub visibility_state: String,
+    pub visibility_state: XrVisibilityState,
     pub viewer_pose: Option<XrNativePose>,
     pub floor_offset_y: f64,
     pub views: Vec<XrNativeView>,
     pub input_sources: Vec<XrNativeInputSource>,
-    pub swapchain_image_index: Option<u32>,
+    /// GL name of the swapchain image to draw into; 0 if it isn't a GL texture.
     pub color_texture: u32,
-    pub color_texture_native_handle: u64,
+    /// `ID3D11Texture2D*` on Windows. A user-space address, so a double holds it exactly.
+    pub color_texture_d3d11: u64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+impl XrNativeFrame {
+    /// A frame with nothing to draw.
+    pub fn hidden(predicted_display_time: f64) -> Self {
+        Self {
+            predicted_display_time,
+            should_render: false,
+            visibility_state: XrVisibilityState::Hidden,
+            viewer_pose: None,
+            floor_offset_y: 0.0,
+            views: Vec::new(),
+            input_sources: Vec::new(),
+            color_texture: 0,
+            color_texture_d3d11: 0,
+        }
+    }
+}
+
+/// `value` depends on the kind: the new visibility state, the reference space type (or -1 for every
+/// one), the frame rate, or the input source id.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct XrNativeEvent {
-    pub kind: String,
-    pub visibility_state: Option<String>,
-    pub reference_space_type: Option<String>,
-    pub frame_rate: Option<f64>,
-    pub input_source_id: Option<u32>,
-    pub added: Option<Vec<u32>>,
-    pub removed: Option<Vec<u32>>,
+    pub kind: XrEventKind,
+    pub value: f64,
 }
 
 impl XrNativeEvent {
-    pub fn simple(kind: &str) -> Self {
+    pub fn end() -> Self {
         Self {
-            kind: kind.to_string(),
-            visibility_state: None,
-            reference_space_type: None,
-            frame_rate: None,
-            input_source_id: None,
-            added: None,
-            removed: None,
+            kind: XrEventKind::End,
+            value: 0.0,
         }
     }
 
     pub fn visibility_change(state: XrVisibilityState) -> Self {
-        let mut e = Self::simple("visibilitychange");
-        e.visibility_state = Some(state.as_str().to_string());
-        e
+        Self {
+            kind: XrEventKind::VisibilityChange,
+            value: state.code(),
+        }
     }
 
-    pub fn reset(space: Option<&str>) -> Self {
-        let mut e = Self::simple("reset");
-        e.reference_space_type = space.map(|s| s.to_string());
-        e
+    pub fn reset(space: Option<XrReferenceSpaceType>) -> Self {
+        Self {
+            kind: XrEventKind::Reset,
+            value: space.map_or(-1.0, XrReferenceSpaceType::code),
+        }
     }
 
     pub fn frame_rate_change(rate: f64) -> Self {
-        let mut e = Self::simple("frameratechange");
-        e.frame_rate = Some(rate);
-        e
+        Self {
+            kind: XrEventKind::FrameRateChange,
+            value: rate,
+        }
     }
 
-    pub fn input_sources_change(added: Vec<u32>, removed: Vec<u32>) -> Self {
-        let mut e = Self::simple("inputsourceschange");
-        e.added = Some(added);
-        e.removed = Some(removed);
-        e
-    }
-
-    pub fn input_action(kind: &str, source_id: u32) -> Self {
-        let mut e = Self::simple(kind);
-        e.input_source_id = Some(source_id);
-        e
+    pub fn input(kind: XrEventKind, source_id: u32) -> Self {
+        Self {
+            kind,
+            value: source_id as f64,
+        }
     }
 }

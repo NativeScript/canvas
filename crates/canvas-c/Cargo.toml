@@ -20,6 +20,7 @@ gl-bindings.workspace = true
 canvas-core = { workspace = true, features = ["2d"] }
 canvas-2d = { workspace = true, optional = true }
 canvas-webgl = { workspace = true, optional = true }
+canvas-webxr.workspace = true
 parking_lot.workspace = true
 rustc-hash.workspace = true
 smallvec = "1.13"

@@ -1842,93 +1842,30 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi(js_name = "__createXROpaqueFramebuffer")]
-    pub fn create_xr_opaque_framebuffer(
-        &self,
-        color_texture: Option<u32>,
-        depth_texture: Option<u32>,
-        width: Option<u32>,
-        height: Option<u32>,
-        depth: Option<bool>,
-        stencil: Option<bool>,
-        antialias: Option<bool>,
-    ) -> Option<web_g_l_framebuffer> {
-        let buffer = canvas_c::canvas_native_webgl_create_xr_opaque_framebuffer(
-            color_texture.unwrap_or(0),
-            depth_texture.unwrap_or(0),
-            width.unwrap_or(1),
-            height.unwrap_or(1),
-            depth.unwrap_or(true),
-            stencil.unwrap_or(false),
-            antialias.unwrap_or(false),
-            self.state,
-        );
+    pub fn create_xr_opaque_framebuffer(&self, width: u32, height: u32, depth: bool, stencil: bool, antialias: bool) -> Option<web_g_l_framebuffer> {
+        let buffer = canvas_c::canvas_native_webgl_create_xr_framebuffer(width, height, depth, stencil, antialias, self.state);
         (buffer != 0).then_some(web_g_l_framebuffer { buffer })
     }
 
     #[napi(js_name = "__setXROpaqueFramebufferActive")]
-    pub fn set_xr_opaque_framebuffer_active(
-        &self,
-        framebuffer: crate::gl::GLObject<web_g_l_framebuffer>,
-        Idl(active): Idl<bool>,
-    ) {
-        let id = framebuffer.name(|f| f.buffer);
-        if id != 0 {
-            canvas_c::canvas_native_webgl_set_xr_opaque_framebuffer_active(id, active, self.state);
-        }
+    pub fn set_xr_opaque_framebuffer_active(&self, framebuffer: ClassInstance<web_g_l_framebuffer>, active: bool) {
+        canvas_c::canvas_native_webgl_set_xr_framebuffer_active(framebuffer.buffer, active, self.state);
     }
 
     #[napi(js_name = "__attachXRColorTexture")]
-    pub fn attach_xr_color_texture(
-        &self,
-        framebuffer: crate::gl::GLObject<web_g_l_framebuffer>,
-        Idl(gl_texture): Idl<u32>,
-    ) {
-        let id = framebuffer.name(|f| f.buffer);
-        if id != 0 {
-            canvas_c::canvas_native_webgl_attach_xr_opaque_framebuffer_color_texture(
-                id,
-                gl_texture,
-                self.state,
-            );
-        }
+    pub fn attach_xr_color_texture(&self, framebuffer: ClassInstance<web_g_l_framebuffer>, texture: u32) {
+        canvas_c::canvas_native_webgl_attach_xr_color_texture(framebuffer.buffer, texture, self.state);
     }
 
+    /// `texture` is an `ID3D11Texture2D`; user-space addresses fit a double.
     #[napi(js_name = "__attachXRD3D11Texture")]
-    pub fn attach_xr_d3d11_texture(
-        &self,
-        framebuffer: crate::gl::GLObject<web_g_l_framebuffer>,
-        Idl(d3d11_tex_ptr): Idl<f64>,
-    ) {
-        let id = framebuffer.name(|f| f.buffer);
-        if id != 0 && d3d11_tex_ptr.is_finite() && d3d11_tex_ptr > 0.0 {
-            let ptr = d3d11_tex_ptr as u64 as usize;
-            let state = unsafe { &mut *self.state };
-            state.call_sync(|state| {
-                state.attach_xr_opaque_framebuffer_d3d11_texture(id, ptr);
-            });
-        }
+    pub fn attach_xr_d3d11_texture(&self, framebuffer: ClassInstance<web_g_l_framebuffer>, texture: f64) {
+        canvas_c::canvas_native_webgl_attach_xr_d3d11_texture(framebuffer.buffer, texture as u64, self.state);
     }
 
     #[napi(js_name = "__destroyXROpaqueFramebuffer")]
-    pub fn destroy_xr_opaque_framebuffer(
-        &self,
-        framebuffer: crate::gl::GLObject<web_g_l_framebuffer>,
-    ) {
-        let id = framebuffer.name(|f| f.buffer);
-        if id != 0 {
-            canvas_c::canvas_native_webgl_destroy_xr_opaque_framebuffer(id, self.state);
-        }
-    }
-
-    #[napi(js_name = "__flushXR")]
-    pub fn flush_xr(&self) {
-        canvas_c::canvas_native_webgl_flush_xr(self.state);
-    }
-
-    #[napi(js_name = "__getXRGraphicsBinding")]
-    pub fn get_xr_graphics_binding(&self) -> crate::gl::context_attributes::XRGraphicsBinding {
-        let binding = canvas_c::canvas_native_webgl_get_xr_graphics_binding(self.state);
-        crate::gl::context_attributes::XRGraphicsBinding::from_c(binding)
+    pub fn destroy_xr_opaque_framebuffer(&self, framebuffer: ClassInstance<web_g_l_framebuffer>) {
+        canvas_c::canvas_native_webgl_destroy_xr_framebuffer(framebuffer.buffer, self.state);
     }
     }
   };

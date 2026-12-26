@@ -93,7 +93,7 @@ fn set_current_binding(binding: Binding) {
     CURRENT_EGL_BINDING.with(|c| c.set(binding));
 }
 
-/// Clears this thread's cached EGL binding so external OpenXR calls cannot desync `make_current`.
+/// For after code outside this module may have changed what is current.
 pub fn invalidate_current_binding() {
     set_current_binding(UNBOUND);
 }
@@ -139,7 +139,6 @@ pub struct GLContextRaw {
     surface: RawSurface,
     context: RawContext,
     display: RawDisplay,
-    config: RawConfig,
     dimensions: Arc<RwLock<Dimensions>>,
 }
 
@@ -171,31 +170,6 @@ impl GLContextRaw {
             }
         }
         false
-    }
-
-    pub fn display_ptr(&self) -> *mut c_void {
-        match self.display {
-            RawDisplay::Egl(display) => display as *mut c_void,
-            _ => std::ptr::null_mut(),
-        }
-    }
-
-    pub fn config_ptr(&self) -> *mut c_void {
-        match self.config {
-            RawConfig::Egl(config) => config as *mut c_void,
-            _ => std::ptr::null_mut(),
-        }
-    }
-
-    pub fn context_ptr(&self) -> *mut c_void {
-        match self.context {
-            RawContext::Egl(context) => context as *mut c_void,
-            _ => std::ptr::null_mut(),
-        }
-    }
-
-    pub fn invalidate_current_binding(&self) {
-        invalidate_current_binding();
     }
 }
 
@@ -397,23 +371,15 @@ impl GLContext {
             .map(|display| display.raw_display())
             .unwrap_or_else(|| RawDisplay::Egl(std::ptr::null()));
 
-        let config = self
-            .0
-            .config
-            .as_ref()
-            .map(|config| config.raw_config())
-            .unwrap_or_else(|| RawConfig::Egl(std::ptr::null()));
-
         GLContextRaw {
             surface,
             context,
             display,
-            config,
             dimensions: Arc::clone(&self.0.dimensions),
         }
     }
 
-    pub fn display_ptr(&self) -> *mut c_void {
+    pub fn egl_display_ptr(&self) -> *mut c_void {
         self.0
             .display
             .as_ref()
@@ -424,7 +390,7 @@ impl GLContext {
             .unwrap_or(std::ptr::null_mut())
     }
 
-    pub fn config_ptr(&self) -> *mut c_void {
+    pub fn egl_config_ptr(&self) -> *mut c_void {
         self.0
             .config
             .as_ref()
@@ -435,7 +401,7 @@ impl GLContext {
             .unwrap_or(std::ptr::null_mut())
     }
 
-    pub fn context_ptr(&self) -> *mut c_void {
+    pub fn egl_context_ptr(&self) -> *mut c_void {
         self.0
             .context
             .as_ref()
@@ -446,9 +412,6 @@ impl GLContext {
             .unwrap_or(std::ptr::null_mut())
     }
 
-    pub fn invalidate_current_binding(&self) {
-        invalidate_current_binding();
-    }
     pub fn set_surface(
         &mut self,
         context_attrs: &mut ContextAttributes,

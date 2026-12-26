@@ -1,0 +1,3 @@
+# Fetched by tools/scripts/download-openxr.sh. Ignored here, not in the root .gitignore: the
+# build does not copy what the root one ignores.
+/platforms/windows/x64/

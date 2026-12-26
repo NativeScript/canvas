@@ -1,9 +1,18 @@
-import { InlineFallbackBackend, type XRBackend } from './common';
+import { Helpers } from '@nativescript/canvas/helpers';
+import { InlineFallbackBackend } from './src/system';
+import { NativeBackend } from './src/native-backend';
+import type { NativeXRModule } from './src/native-module';
+import type { XRBackend } from './src/types';
+import { platform } from './platform';
 
-/**
- * Default / Node fallback backend when no platform-specific bundle
- * (`.windows.ts`, `.linux.ts`, `.android.ts`, `.ios.ts`) is resolved.
- */
+/** Inline sessions only, in plain JS, with a canvas that has no WebXR runtime. */
 export function createBackend(): XRBackend {
-	return new InlineFallbackBackend();
+	let module: NativeXRModule | undefined;
+	try {
+		Helpers.initialize();
+		module = (globalThis as any).CanvasModule?.webxr;
+	} catch {
+		// No native canvas here.
+	}
+	return module ? new NativeBackend(module, platform) : new InlineFallbackBackend();
 }

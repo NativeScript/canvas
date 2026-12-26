@@ -10,40 +10,11 @@ const { outputFiles } = await build({
 	format: 'esm',
 	write: false,
 	platform: 'node',
+	define: { __APPLE__: 'false', __ANDROID__: 'false' },
 });
 const webxr = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].text).toString('base64'));
 
-const {
-	xr,
-	createXRSystem,
-	createDOMException,
-	mapNativeError,
-	InlineFallbackBackend,
-	loadNativeNapiBackend,
-	installWebXRGlobals,
-	__setXRBackendForTesting,
-	XRSystem,
-	XRSession,
-	XRFrame,
-	XRSpace,
-	XRReferenceSpace,
-	XRBoundedReferenceSpace,
-	XRRigidTransform,
-	XRPose,
-	XRViewerPose,
-	XRView,
-	XRViewport,
-	XRLayer,
-	XRWebGLLayer,
-	XRRenderState,
-	XRInputSource,
-	XRInputSourceArray,
-	XRSessionEvent,
-	XRInputSourceEvent,
-	XRInputSourcesChangeEvent,
-	XRReferenceSpaceEvent,
-	perspectiveFromVerticalFov,
-} = webxr;
+const { xr, createXRSystem, createDOMException, mapNativeError, InlineFallbackBackend, NativeBackend, installWebXRGlobals, __setXRBackendForTesting, XRSystem, XRSession, XRFrame, XRSpace, XRReferenceSpace, XRBoundedReferenceSpace, XRRigidTransform, XRPose, XRViewerPose, XRView, XRViewport, XRLayer, XRWebGLLayer, XRRenderState, XRInputSource, XRInputSourceArray, XRSessionEvent, XRInputSourceEvent, XRInputSourcesChangeEvent, XRReferenceSpaceEvent, perspectiveFromVerticalFov } = webxr;
 
 /**
  * Deterministic emulated XRBackend for comprehensive W3C WebXR testing.
@@ -67,9 +38,7 @@ function createMockEmulatedBackend(opts = {}) {
 		runtimeInfo() {
 			return {
 				backend: 'mock-emulated',
-				openxrAvailable: false,
-				openxrRuntimeName: null,
-				emulated: true,
+				runtimeName: null,
 			};
 		},
 
@@ -153,7 +122,7 @@ function createMockEmulatedBackend(opts = {}) {
 			return s ? s.bounds.slice() : null;
 		},
 
-		createSwapchain(sessionId, width, height, sampleCount) {
+		createSwapchain(sessionId, width, height) {
 			const id = nextSwapchainId++;
 			const s = sessions.get(sessionId);
 			if (s) {
@@ -165,10 +134,6 @@ function createMockEmulatedBackend(opts = {}) {
 				swapchainId: id,
 				width,
 				height,
-				sampleCount,
-				colorTexture: id + 1000,
-				depthTexture: id + 2000,
-				nativeHandle: id + 3000,
 			};
 			this.createdSwapchains.push({ sessionId, ...info });
 			return info;
@@ -237,13 +202,12 @@ function createMockEmulatedBackend(opts = {}) {
 				floorOffsetY: s.floorOffsetY,
 				views,
 				inputSources: s.inputSources.map((src) => ({ ...src })),
-				swapchainImageIndex: 0,
 				colorTexture: 1100,
 			};
 		},
 
-		endFrame(sessionId, swapchainId) {
-			this.endedFrames.push({ sessionId, swapchainId });
+		endFrame(sessionId, rendered) {
+			this.endedFrames.push({ sessionId, rendered });
 		},
 
 		pollEvents(sessionId) {
@@ -333,9 +297,9 @@ function createMockWebGLContext({ xrCompatible = true, lost = false, width = 800
 		getContextAttributes() {
 			return { alpha: true, antialias: true, depth: true, stencil: false, xrCompatible };
 		},
-		__createXROpaqueFramebuffer(colorTexture, depthTexture, w, h) {
-			const fbo = { id: fboCounter++, colorTexture, depthTexture, width: w, height: h, opaque: true, active: false };
-			log.push(['createFbo', fbo.id, colorTexture, w, h]);
+		__createXROpaqueFramebuffer(w, h, depth, stencil, antialias) {
+			const fbo = { id: fboCounter++, width: w, height: h, opaque: true, active: false };
+			log.push(['createFbo', fbo.id, w, h, depth, stencil, antialias]);
 			return fbo;
 		},
 		__setXROpaqueFramebufferActive(fbo, active) {
@@ -344,9 +308,6 @@ function createMockWebGLContext({ xrCompatible = true, lost = false, width = 800
 		},
 		__destroyXROpaqueFramebuffer(fbo) {
 			log.push(['destroyFbo', fbo.id]);
-		},
-		__flushXR() {
-			log.push(['flushXR']);
 		},
 	};
 }
@@ -396,14 +357,8 @@ test('createDOMException and mapNativeError produce standard DOMException names'
 
 test('XRRigidTransform defaults, validation, normalization, matrix, and inverse identity', () => {
 	const id = new XRRigidTransform();
-	assert.deepEqual(
-		[id.position.x, id.position.y, id.position.z, id.position.w],
-		[0, 0, 0, 1]
-	);
-	assert.deepEqual(
-		[id.orientation.x, id.orientation.y, id.orientation.z, id.orientation.w],
-		[0, 0, 0, 1]
-	);
+	assert.deepEqual([id.position.x, id.position.y, id.position.z, id.position.w], [0, 0, 0, 1]);
+	assert.deepEqual([id.orientation.x, id.orientation.y, id.orientation.z, id.orientation.w], [0, 0, 0, 1]);
 	assert.equal(id.matrix.length, 16);
 	assert.equal(id.matrix, id.matrix); // cached Float32Array
 	assert.equal(id.inverse.inverse, id);
@@ -415,7 +370,7 @@ test('XRRigidTransform defaults, validation, normalization, matrix, and inverse 
 	// zero quaternion -> InvalidStateError
 	assert.throws(
 		() => new XRRigidTransform({ x: 0, y: 0, z: 0, w: 1 }, { x: 0, y: 0, z: 0, w: 0 }),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 
 	// Normalization + column-major rotation (+90 deg around Z) + translation
@@ -455,7 +410,7 @@ test('InlineFallbackBackend only supports inline and never falsely claims immers
 
 	await assert.rejects(
 		() => system.requestSession('immersive-vr'),
-		(err) => err.name === 'NotSupportedError'
+		(err) => err.name === 'NotSupportedError',
 	);
 
 	// Multiple concurrent inline sessions allowed
@@ -477,7 +432,7 @@ test('XRSystem enforces max 1 active/pending immersive session and validates fea
 	// Unsupported required feature -> NotSupportedError
 	await assert.rejects(
 		() => system.requestSession('immersive-vr', { requiredFeatures: ['non-existent-feature'] }),
-		(err) => err.name === 'NotSupportedError'
+		(err) => err.name === 'NotSupportedError',
 	);
 
 	// Unsupported optional feature silently omitted
@@ -496,11 +451,11 @@ test('XRSystem enforces max 1 active/pending immersive session and validates fea
 	// Second concurrent immersive session rejected with InvalidStateError
 	await assert.rejects(
 		() => system.requestSession('immersive-vr'),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 	await assert.rejects(
 		() => system.requestSession('immersive-ar'),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 
 	// Concurrent inline session STILL allowed alongside immersive
@@ -544,19 +499,19 @@ test('updateRenderState validates inputs and defers updates atomically to next f
 	// InvalidStateError: inlineVerticalFieldOfView on immersive session
 	assert.throws(
 		() => vr.updateRenderState({ inlineVerticalFieldOfView: 1.0 }),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 
 	// InvalidStateError: cross-session baseLayer
 	assert.throws(
 		() => vr.updateRenderState({ baseLayer: inlineLayer }),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 
 	// NotSupportedError: both baseLayer and layers
 	assert.throws(
 		() => vr.updateRenderState({ baseLayer: vrLayer, layers: [vrLayer] }),
-		(err) => err.name === 'NotSupportedError'
+		(err) => err.name === 'NotSupportedError',
 	);
 
 	// Deferred application: NOT visible immediately
@@ -584,7 +539,7 @@ test('updateRenderState validates inputs and defers updates atomically to next f
 	// InvalidStateError on ended session
 	assert.throws(
 		() => vr.updateRenderState({ depthNear: 0.2 }),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 });
 
@@ -602,7 +557,7 @@ test('reference spaces enforce enabledFeatures, compose offsets, transform bound
 	await assert.rejects(() => session.requestReferenceSpace('invalid-space'), TypeError);
 	await assert.rejects(
 		() => session.requestReferenceSpace('unbounded'),
-		(err) => err.name === 'NotSupportedError'
+		(err) => err.name === 'NotSupportedError',
 	);
 
 	const localSpace = await session.requestReferenceSpace('local');
@@ -665,7 +620,7 @@ test('reference spaces enforce enabledFeatures, compose offsets, transform bound
 	await session.end();
 	await assert.rejects(
 		() => session.requestReferenceSpace('local'),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 });
 
@@ -694,11 +649,11 @@ test('XRFrame enforces active flag, cross-session check, visibility hidden, and 
 			// Cross-session space throws InvalidStateError
 			assert.throws(
 				() => frame.getViewerPose(otherSpace),
-				(err) => err.name === 'InvalidStateError'
+				(err) => err.name === 'InvalidStateError',
 			);
 			assert.throws(
 				() => frame.getPose(localSpace, otherSpace),
-				(err) => err.name === 'InvalidStateError'
+				(err) => err.name === 'InvalidStateError',
 			);
 
 			const pose = frame.getViewerPose(localSpace);
@@ -720,15 +675,15 @@ test('XRFrame enforces active flag, cross-session check, visibility hidden, and 
 	// Outside callback: active === false -> InvalidStateError
 	assert.throws(
 		() => leakedFrame.getViewerPose(localSpace),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 	assert.throws(
 		() => leakedFrame.getPose(localSpace, localSpace),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 	assert.throws(
 		() => layer.getViewport(leakedView),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 
 	// Next frame applies clamped 0.25 viewport scale to left eye only
@@ -776,7 +731,7 @@ test('XRWebGLLayer validates context/session, manages opaque FBO lifecycle, and 
 	const nonXrGl = createMockWebGLContext({ xrCompatible: false });
 	assert.throws(
 		() => new XRWebGLLayer(vr, nonXrGl),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 	const inlineLayer = new XRWebGLLayer(inline, nonXrGl);
 	assert.equal(inlineLayer.framebuffer, null);
@@ -787,7 +742,7 @@ test('XRWebGLLayer validates context/session, manages opaque FBO lifecycle, and 
 	const lostGl = createMockWebGLContext({ xrCompatible: true, lost: true });
 	assert.throws(
 		() => new XRWebGLLayer(vr, lostGl),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 
 	// Invalid framebufferScaleFactor rejected with TypeError
@@ -823,7 +778,7 @@ test('XRWebGLLayer validates context/session, manages opaque FBO lifecycle, and 
 	});
 	assert.equal(activeDuringCallback, true);
 	assert.equal(vrLayer.framebuffer.active, false);
-	assert.ok(gl.log.some((entry) => entry[0] === 'flushXR'));
+	assert.deepEqual(backend.endedFrames.at(-1), { sessionId: vr.__sessionId, rendered: true });
 
 	// Session end destroys swapchain & opaque FBO and sets native scale factor to 0
 	await vr.end();
@@ -834,7 +789,7 @@ test('XRWebGLLayer validates context/session, manages opaque FBO lifecycle, and 
 	// Creating layer on ended session -> InvalidStateError
 	assert.throws(
 		() => new XRWebGLLayer(vr, gl),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 
 	await inline.end();
@@ -867,7 +822,7 @@ test('inputSources, WebXR Gamepad shape, select/squeeze ordering, and non-animat
 			assert.ok(Math.abs(rayPose.transform.position.x - 0.3) < 1e-5);
 			assert.throws(
 				() => ev.frame.getViewerPose(localSpace),
-				(err) => err.name === 'InvalidStateError'
+				(err) => err.name === 'InvalidStateError',
 			);
 			actionLog.push(evType);
 		});
@@ -919,7 +874,7 @@ test('inputSources, WebXR Gamepad shape, select/squeeze ordering, and non-animat
 // 9. Target frame rate, cancelAnimationFrame, end idempotency, N-API adapter, globals
 // =============================================================================
 
-test('updateTargetFrameRate, cancelAnimationFrame, end idempotency, N-API adapter, and globals', async () => {
+test('updateTargetFrameRate, cancelAnimationFrame, end idempotency, NativeBackend, and globals', async () => {
 	const backend = createMockEmulatedBackend();
 	const system = createXRSystem(backend);
 	const session = await system.requestSession('immersive-vr');
@@ -930,7 +885,7 @@ test('updateTargetFrameRate, cancelAnimationFrame, end idempotency, N-API adapte
 	assert.equal(session.frameRate, 90);
 	await assert.rejects(
 		() => session.updateTargetFrameRate(144),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 	await session.updateTargetFrameRate(120);
 	assert.equal(session.frameRate, 120);
@@ -964,40 +919,34 @@ test('updateTargetFrameRate, cancelAnimationFrame, end idempotency, N-API adapte
 	assert.equal(p1, p2);
 	await p1;
 	assert.equal(endCount, 1);
-	assert.equal(session.requestAnimationFrame(() => {}), 0);
-
-	// loadNativeNapiBackend maps N-API functions & DOMException error strings
-	const mockAddon = {
-		xrRuntimeInfo: () => ({ backend: 'openxr', openxrAvailable: true, openxrRuntimeName: 'Monado', emulated: false }),
-		xrIsSessionSupported: (m) => m === 'inline' || m === 'immersive-vr',
-		xrRequestSession: (mode, req) => {
-			if (req.includes('bad')) throw new Error('NotSupportedError: bad feature');
-			return {
-				sessionId: 7,
-				mode,
-				environmentBlendMode: 'opaque',
-				interactionMode: 'world-space',
-				visibilityState: 'visible',
-				enabledFeatures: req,
-				recommendedWidth: 1800,
-				recommendedHeight: 1800,
-			};
-		},
-		xrEndSession: () => {},
-		xrUpdateRenderState: () => {},
-		xrCreateSwapchain: (_sid, w, h, s) => ({ swapchainId: 1, width: w, height: h, sampleCount: s, colorTexture: 11, depthTexture: 12, nativeHandle: 13 }),
-		xrDestroySwapchain: () => {},
-		xrBeginFrame: () => null,
-		xrEndFrame: () => {},
-		xrPollEvents: () => [],
-	};
-	const napiBackend = loadNativeNapiBackend(mockAddon);
-	assert.equal(napiBackend.runtimeInfo().openxrRuntimeName, 'Monado');
-	const napiSystem = createXRSystem(napiBackend);
-	await assert.rejects(
-		() => napiSystem.requestSession('immersive-vr', { requiredFeatures: ['bad'] }),
-		(err) => err.name === 'NotSupportedError'
+	assert.equal(
+		session.requestAnimationFrame(() => {}),
+		0,
 	);
+
+	// NativeBackend decodes sessions and maps native error strings to DOMExceptions
+	const nativeBackend = new NativeBackend({
+		runtimeInfo: () => 'openxr\nMonado',
+		isSessionSupported: (mode) => mode < 2,
+		requestSession: (_mode, required) => {
+			if (required & 0b1000) throw new Error('NotSupportedError: no bounds');
+			return new Float64Array([7, 0, 1, 0, required, 1800, 1700, 0, 90, 72, 90]);
+		},
+		endSession: () => {},
+	});
+	assert.deepEqual(nativeBackend.runtimeInfo(), { backend: 'openxr', runtimeName: 'Monado' });
+	const nativeSystem = createXRSystem(nativeBackend);
+	for (const feature of ['bounded-floor', 'not-a-feature']) {
+		await assert.rejects(
+			() => nativeSystem.requestSession('immersive-vr', { requiredFeatures: [feature] }),
+			(err) => err.name === 'NotSupportedError',
+		);
+	}
+	const nativeSession = await nativeSystem.requestSession('immersive-vr', { requiredFeatures: ['local-floor'], optionalFeatures: ['not-a-feature'] });
+	assert.deepEqual(nativeSession.enabledFeatures, ['viewer', 'local', 'local-floor']);
+	assert.equal(nativeSession.interactionMode, 'world-space');
+	assert.deepEqual(Array.from(nativeSession.supportedFrameRates), [72, 90]);
+	await nativeSession.end();
 
 	// __setXRBackendForTesting emits devicechange on singleton xr & installWebXRGlobals registers classes
 	let deviceChanged = 0;
@@ -1073,20 +1022,15 @@ test('XRRigidTransform falls back cleanly when global DOMPointReadOnly is unavai
 
 // =============================================================================
 // 11. Regression: queued rAF callbacks survive hidden (shouldRender=false) ticks,
-//     __attachXRColorTexture ordering, and graphicsBindingJson forwarding
+//     and __attachXRColorTexture ordering
 // =============================================================================
 
 test('queued rAF callbacks survive visibilityState === hidden (shouldRender === false) and fire when visible returns', async () => {
 	const baseBackend = createMockEmulatedBackend();
 	let hiddenTicks = 0;
-	let receivedBindingJson = null;
 
 	const backend = {
 		...baseBackend,
-		requestSession(mode, req, opt, graphicsBindingJson) {
-			receivedBindingJson = graphicsBindingJson;
-			return baseBackend.requestSession(mode, req, opt, graphicsBindingJson);
-		},
 		beginFrame(sessionId) {
 			const frame = baseBackend.beginFrame(sessionId);
 			if (!frame) return null;
@@ -1108,11 +1052,9 @@ test('queued rAF callbacks survive visibilityState === hidden (shouldRender === 
 	gl.__attachXRColorTexture = (fbo, tex) => {
 		gl.log.push(['attachColorTex', fbo.id, tex]);
 	};
-	gl.__getXRGraphicsBinding = () => ({ d3d11DevicePtr: 123456, eglDisplayPtr: 789012 });
 
 	const system = createXRSystem(backend);
-	const session = await system.requestSession('immersive-vr', { gl });
-	assert.equal(receivedBindingJson, JSON.stringify({ d3d11DevicePtr: 123456, eglDisplayPtr: 789012 }));
+	const session = await system.requestSession('immersive-vr');
 
 	const localSpace = await session.requestReferenceSpace('local');
 	const layer = new XRWebGLLayer(session, gl);
@@ -1164,10 +1106,7 @@ test('queued rAF callbacks survive visibilityState === hidden (shouldRender === 
 
 	// Restore visibility to visible — queued callback should fire automatically without re-registering rAF!
 	backend.setVisibility(session.__sessionId, 'visible');
-	await Promise.race([
-		callbackDone,
-		new Promise((_, reject) => setTimeout(() => reject(new Error('Queued rAF callback was dropped while hidden')), 3000)),
-	]);
+	await Promise.race([callbackDone, new Promise((_, reject) => setTimeout(() => reject(new Error('Queued rAF callback was dropped while hidden')), 3000))]);
 
 	assert.equal(callbackRan, true);
 	assert.equal(cancelledRan, false);
@@ -1294,7 +1233,7 @@ test('updateTargetFrameRate rejects with InvalidStateError when backend returns 
 	nextReturn = Number.NaN;
 	await assert.rejects(
 		() => session.updateTargetFrameRate(120),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 	assert.equal(session.frameRate, 90);
 	assert.deepEqual(rateEvents, []);
@@ -1303,7 +1242,7 @@ test('updateTargetFrameRate rejects with InvalidStateError when backend returns 
 	nextReturn = 0;
 	await assert.rejects(
 		() => session.updateTargetFrameRate(120),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 	assert.equal(session.frameRate, 90);
 	assert.deepEqual(rateEvents, []);
@@ -1312,7 +1251,7 @@ test('updateTargetFrameRate rejects with InvalidStateError when backend returns 
 	nextReturn = -60;
 	await assert.rejects(
 		() => session.updateTargetFrameRate(72),
-		(err) => err.name === 'InvalidStateError'
+		(err) => err.name === 'InvalidStateError',
 	);
 	assert.equal(session.frameRate, 90);
 	assert.deepEqual(rateEvents, []);
@@ -1380,7 +1319,7 @@ test('transient-pointer selectstart -> select -> selectend fires even when sourc
 	await session.end();
 });
 
-test('colorTextureNativeHandle attaches D3D11 texture before activating opaque FBO when colorTexture === 0', async () => {
+test('colorTextureD3D11 attaches D3D11 texture before activating opaque FBO when colorTexture === 0', async () => {
 	const baseBackend = createMockEmulatedBackend();
 	const backend = {
 		...baseBackend,
@@ -1390,7 +1329,7 @@ test('colorTextureNativeHandle attaches D3D11 texture before activating opaque F
 			return {
 				...frame,
 				colorTexture: 0,
-				colorTextureNativeHandle: 0x12345678,
+				colorTextureD3D11: 0x12345678,
 			};
 		},
 	};
@@ -1414,14 +1353,74 @@ test('colorTextureNativeHandle attaches D3D11 texture before activating opaque F
 	const glTexIdx = gl.log.findIndex((e) => e[0] === 'attachColorTex');
 	const activeIdx = gl.log.findIndex((e) => e[0] === 'setActive' && e[2] === true);
 	assert.equal(glTexIdx, -1, 'should not attach GL color texture when colorTexture === 0');
-	assert.ok(d3dIdx !== -1, 'expected __attachXRD3D11Texture to be called with colorTextureNativeHandle');
+	assert.ok(d3dIdx !== -1, 'expected __attachXRD3D11Texture to be called with colorTextureD3D11');
 	assert.ok(activeIdx !== -1, 'expected __setXROpaqueFramebufferActive(true) to be called');
 	assert.ok(d3dIdx < activeIdx, `expected attachD3D11Tex (${d3dIdx}) before setActive (${activeIdx})`);
 
-	// Also verify normalizeFrame handles both camelCase and snake_case
-	const { normalizeFrame } = webxr;
-	assert.equal(normalizeFrame({ colorTexture: 0, colorTextureNativeHandle: 42 }).colorTextureNativeHandle, 42);
-	assert.equal(normalizeFrame({ color_texture: 0, color_texture_native_handle: 99 }).colorTextureNativeHandle, 99);
+	await session.end();
+});
 
+test('rAF callbacks wait out frames the runtime has nothing for', async () => {
+	const base = createMockEmulatedBackend();
+	let empty = 3;
+	const backend = { ...base, beginFrame: (sessionId) => (empty-- > 0 ? null : base.beginFrame(sessionId)) };
+	const session = await createXRSystem(backend).requestSession('immersive-vr');
+	const { frame } = await nextFrame(session);
+	assert.ok(frame instanceof XRFrame);
+	assert.ok(empty <= 0);
+	await session.end();
+});
+
+test('an AR layer that is the canvas has no framebuffer, follows its size, and forwards touches', async () => {
+	const base = createMockEmulatedBackend();
+	const touches = [];
+	const cameras = [];
+	const backend = {
+		...base,
+		requestSession: (...args) => ({ ...base.requestSession(...args), rendersToCanvas: true }),
+		touch: (sessionId, ...touch) => touches.push(touch),
+		showCamera: (canvas) => cameras.push(canvas),
+	};
+	const session = await createXRSystem(backend).requestSession('immersive-ar');
+	const listeners = new Map();
+	const canvas = {
+		clientWidth: 200,
+		clientHeight: 100,
+		addEventListener: (type, listener) => listeners.set(type, listener),
+		removeEventListener: (type, listener) => listeners.get(type) === listener && listeners.delete(type),
+	};
+	const gl = Object.assign(createMockWebGLContext({ width: 400, height: 200 }), { canvas });
+	const layer = new XRWebGLLayer(session, gl);
+	assert.equal(layer.framebuffer, null);
+	assert.deepEqual(cameras, [canvas]);
+
+	gl.drawingBufferWidth = 200;
+	gl.drawingBufferHeight = 400;
+	assert.equal(layer.framebufferWidth, 200);
+	session.updateRenderState({ baseLayer: layer });
+	await nextFrame(session);
+	const sizes = backend.createdSwapchains.map(({ width, height }) => [width, height]);
+	assert.deepEqual(sizes, [
+		[400, 200],
+		[200, 400],
+	]);
+
+	listeners.get('pointerdown')({ pointerId: 3, clientX: 150, clientY: 25 });
+	listeners.get('pointerup')({ pointerId: 3, clientX: 100, clientY: 50 });
+	assert.deepEqual(touches, [
+		[3, 0, 0.5, 0.5],
+		[3, 2, 0, 0],
+	]);
+	await session.end();
+	assert.equal(listeners.size, 0);
+});
+
+test('bounded-floor is refused while no bounds are set up', async () => {
+	const backend = { ...createMockEmulatedBackend(), getBoundsGeometry: () => null };
+	const session = await createXRSystem(backend).requestSession('immersive-vr', { optionalFeatures: ['bounded-floor'] });
+	await assert.rejects(
+		() => session.requestReferenceSpace('bounded-floor'),
+		(err) => err.name === 'NotSupportedError',
+	);
 	await session.end();
 });

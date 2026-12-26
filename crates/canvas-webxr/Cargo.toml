@@ -3,13 +3,13 @@ name = "canvas-webxr"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Shared Rust WebXR core: W3C WebXR domain types, math, Inline backend, OpenXR dynamic backend, and opt-in Emulated XR backend."
+description = "The WebXR runtime shared by canvas-webxr-c and canvas-webxr-napi"
 
 [dependencies]
-log = { workspace = true }
 parking_lot = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
 
 [target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))'.dependencies]
 openxr = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-context = "0.1"

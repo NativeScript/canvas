@@ -10,9 +10,6 @@ export type XRInteractionMode = 'screen-space' | 'world-space';
 export interface XRSessionInit {
 	requiredFeatures?: string[];
 	optionalFeatures?: string[];
-	graphicsBinding?: string | Record<string, any> | null;
-	graphicsBindingJson?: string | null;
-	gl?: XRWebGLRenderingContextLike | null;
 }
 
 export interface XRRenderStateInit {
@@ -75,13 +72,11 @@ export interface XRWebGLRenderingContextLike {
 	isContextLost?(): boolean;
 	getContextAttributes?(): XRWebGLContextAttributesLike | null;
 	makeXRCompatible?(): Promise<void>;
-	__createXROpaqueFramebuffer?(colorTexture: number, depthTexture: number, width: number, height: number, depth?: boolean, stencil?: boolean, antialias?: boolean): any;
+	__createXROpaqueFramebuffer?(width: number, height: number, depth: boolean, stencil: boolean, antialias: boolean): any;
 	__setXROpaqueFramebufferActive?(framebuffer: any, active: boolean): void;
-	__attachXRColorTexture?(framebuffer: any, glTexture: number): void;
-	__attachXRD3D11Texture?(framebuffer: any, nativeHandle: number): void;
+	__attachXRColorTexture?(framebuffer: any, texture: number): void;
+	__attachXRD3D11Texture?(framebuffer: any, texture: number): void;
 	__destroyXROpaqueFramebuffer?(framebuffer: any): void;
-	__flushXR?(): void;
-	__getXRGraphicsBinding?(): Record<string, any> | null;
 	[key: string]: any;
 }
 
@@ -104,13 +99,10 @@ export interface XRGamepad {
 
 export type XRFrameRequestCallback = (time: number, frame: any) => void;
 
-// --- Native / Backend Contract (matching crates/canvas-webxr, N-API, JNI, iOS) ---
-
 export interface XRRuntimeInfo {
 	backend: string;
-	openxrAvailable: boolean;
-	openxrRuntimeName?: string | null;
-	emulated: boolean;
+	/** The OpenXR runtime's, when there is one. */
+	runtimeName: string | null;
 }
 
 export interface XRSessionInfo {
@@ -122,6 +114,8 @@ export interface XRSessionInfo {
 	enabledFeatures: string[];
 	recommendedWidth: number;
 	recommendedHeight: number;
+	/** The layer is the canvas itself, over the camera, and has no framebuffer of its own. */
+	rendersToCanvas?: boolean;
 	frameRate?: number | null;
 	supportedFrameRates?: number[] | null;
 }
@@ -130,10 +124,6 @@ export interface XRSwapchainInfo {
 	swapchainId: number;
 	width: number;
 	height: number;
-	sampleCount: number;
-	colorTexture: number;
-	depthTexture: number;
-	nativeHandle: number;
 }
 
 export interface XRNativePose {
@@ -190,12 +180,13 @@ export interface XRNativeFrame {
 	floorOffsetY: number;
 	views: XRNativeView[];
 	inputSources: XRNativeInputSource[];
-	swapchainImageIndex?: number | null;
+	/** The runtime's GL name for the image to draw into; 0 for none. */
 	colorTexture: number;
-	colorTextureNativeHandle?: number;
+	/** Windows: an `ID3D11Texture2D` instead. */
+	colorTextureD3D11?: number;
 }
 
-export type XRNativeEventKind = 'visibilitychange' | 'end' | 'reset' | 'frameratechange' | 'inputsourceschange' | 'selectstart' | 'select' | 'selectend' | 'squeezestart' | 'squeeze' | 'squeezeend' | 'devicechange';
+export type XRNativeEventKind = 'visibilitychange' | 'end' | 'reset' | 'frameratechange' | 'selectstart' | 'select' | 'selectend' | 'squeezestart' | 'squeeze' | 'squeezeend';
 
 export interface XRNativeEvent {
 	kind: XRNativeEventKind;
@@ -203,26 +194,29 @@ export interface XRNativeEvent {
 	referenceSpaceType?: XRReferenceSpaceType | null;
 	frameRate?: number | null;
 	inputSourceId?: number | null;
-	added?: number[] | null;
-	removed?: number[] | null;
 }
 
 export interface XRBackend {
 	runtimeInfo(): XRRuntimeInfo;
 	setEmulated?(enabled: boolean): void;
 	isSessionSupported(mode: XRSessionMode): boolean;
-	requestSession(mode: XRSessionMode, requiredFeatures: string[], optionalFeatures: string[], graphicsBindingJson?: string | null): XRSessionInfo;
+	requestSession(mode: XRSessionMode, requiredFeatures: string[], optionalFeatures: string[]): XRSessionInfo;
 	endSession(sessionId: number): void;
 	updateRenderState(sessionId: number, depthNear: number, depthFar: number, inlineVerticalFov: number | null): void;
 	updateTargetFrameRate?(sessionId: number, rate: number): number;
 	getBoundsGeometry?(sessionId: number): number[] | null;
-	createSwapchain(sessionId: number, width: number, height: number, sampleCount: number, depth: boolean, stencil: boolean, alpha: boolean): XRSwapchainInfo;
+	/** `context` is what renders into it. */
+	createSwapchain(sessionId: number, width: number, height: number, context: XRWebGLRenderingContextLike): XRSwapchainInfo;
 	destroySwapchain(sessionId: number, swapchainId: number): void;
+	/** Null when there is no frame to draw now: ask again. */
 	beginFrame(sessionId: number): XRNativeFrame | null;
-	endFrame(sessionId: number, swapchainId: number): void;
+	endFrame(sessionId: number, rendered: boolean): void;
 	pollEvents(sessionId: number): XRNativeEvent[];
 	setInlineOrientation?(sessionId: number, x: number, y: number, z: number, w: number): void;
-	// Emulated testing helpers (only active when backend supports emulation)
+	/** `x` and `y` go from -1 to 1, right and up. `phase` is 0 down, 1 move, 2 up, 3 cancel. */
+	touch?(sessionId: number, pointer: number, phase: number, x: number, y: number): void;
+	/** Shows the AR camera under `canvas`. */
+	showCamera?(canvas: any): void;
 	emulatedSetViewerPose?(sessionId: number, pos: number[], ori: number[]): void;
 	emulatedAddInputSource?(sessionId: number, handedness: XRHandedness, targetRayMode: XRTargetRayMode, profiles: string[]): number;
 	emulatedRemoveInputSource?(sessionId: number, sourceId: number): void;

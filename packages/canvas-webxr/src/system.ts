@@ -18,21 +18,15 @@ interface InlineSessionState {
 
 const INLINE_SUPPORTED_FEATURES = new Set(['viewer', 'local']);
 
-/**
- * Pure TypeScript inline-only fallback backend.
- * Always supports `'inline'` with `'viewer'` and `'local'` reference spaces.
- * Never claims `'immersive-vr'` or `'immersive-ar'` support.
- */
+/** Inline sessions without native code. */
 export class InlineFallbackBackend implements XRBackend {
 	private _nextSessionId = 1;
 	private _sessions = new Map<number, InlineSessionState>();
 
 	runtimeInfo(): XRRuntimeInfo {
 		return {
-			backend: 'inline-ts',
-			openxrAvailable: false,
-			openxrRuntimeName: null,
-			emulated: false,
+			backend: 'inline',
+			runtimeName: null,
 		};
 	}
 
@@ -100,16 +94,8 @@ export class InlineFallbackBackend implements XRBackend {
 		return null;
 	}
 
-	createSwapchain(_sessionId: number, width: number, height: number, sampleCount: number): XRSwapchainInfo {
-		return {
-			swapchainId: 0,
-			width,
-			height,
-			sampleCount,
-			colorTexture: 0,
-			depthTexture: 0,
-			nativeHandle: 0,
-		};
+	createSwapchain(_sessionId: number, width: number, height: number): XRSwapchainInfo {
+		return { swapchainId: 0, width, height };
 	}
 
 	destroySwapchain(): void {
@@ -143,7 +129,6 @@ export class InlineFallbackBackend implements XRBackend {
 				},
 			],
 			inputSources: [],
-			swapchainImageIndex: null,
 			colorTexture: 0,
 		};
 	}
@@ -247,27 +232,13 @@ export class XRSystem extends XREventTarget {
 		const requiredFeatures = Array.from(requiredSet);
 		const optionalFeatures = Array.from(optionalSet);
 
-		let graphicsBindingJson: string | null = null;
-		if (typeof options?.graphicsBindingJson === 'string' && options.graphicsBindingJson.trim().length > 0) {
-			graphicsBindingJson = options.graphicsBindingJson;
-		} else if (typeof options?.graphicsBinding === 'string' && options.graphicsBinding.trim().length > 0) {
-			graphicsBindingJson = options.graphicsBinding;
-		} else if (options?.graphicsBinding && typeof options.graphicsBinding === 'object') {
-			graphicsBindingJson = JSON.stringify(options.graphicsBinding);
-		} else if (options?.gl && typeof options.gl.__getXRGraphicsBinding === 'function') {
-			const binding = options.gl.__getXRGraphicsBinding();
-			if (binding && typeof binding === 'object') {
-				graphicsBindingJson = JSON.stringify(binding);
-			}
-		}
-
 		if (isImmersive) {
 			this._immersivePending = true;
 		}
 
 		return Promise.resolve().then(() => {
 			try {
-				const sessionInfo = this._backend.requestSession(mode, requiredFeatures, optionalFeatures, graphicsBindingJson);
+				const sessionInfo = this._backend.requestSession(mode, requiredFeatures, optionalFeatures);
 				// Verify every required feature was actually enabled by the backend
 				const enabledSet = new Set(sessionInfo.enabledFeatures ?? []);
 				for (const req of requiredFeatures) {

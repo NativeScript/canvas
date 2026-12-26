@@ -82,6 +82,7 @@ export function handleContextOptions(type: CanvasContextType, contextAttributes)
 		setIfDefined('preserveDrawingBuffer', contextAttributes.preserveDrawingBuffer);
 		setIfDefined('stencil', contextAttributes.stencil);
 		setIfDefined('desynchronized', contextAttributes.desynchronized);
+		setIfDefined('xrCompatible', contextAttributes.xrCompatible);
 		return glOptions;
 	}
 	return null;

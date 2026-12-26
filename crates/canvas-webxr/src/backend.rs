@@ -1,20 +1,16 @@
+use crate::graphics::XrGraphicsBinding;
 use crate::types::{
-    XrError, XrGraphicsBinding, XrNativeEvent, XrNativeFrame, XrSessionInfo, XrSessionMode,
+    XrError, XrNativeEvent, XrNativeFrame, XrSessionInfo, XrSessionInit, XrSessionMode,
     XrSwapchainInfo,
 };
 
 pub trait XrBackend: Send {
-    fn name(&self) -> &'static str;
-
     fn is_session_supported(&mut self, mode: XrSessionMode) -> bool;
 
     fn request_session(
         &mut self,
         session_id: u32,
-        mode: XrSessionMode,
-        required_features: &[String],
-        optional_features: &[String],
-        graphics_binding: Option<&XrGraphicsBinding>,
+        init: &XrSessionInit,
     ) -> Result<XrSessionInfo, XrError>;
 
     fn end_session(&mut self, session_id: u32);
@@ -27,30 +23,42 @@ pub trait XrBackend: Send {
         inline_vertical_fov: Option<f64>,
     ) -> Result<(), XrError>;
 
-    fn update_target_frame_rate(&mut self, session_id: u32, rate: f64) -> Result<f64, XrError>;
+    /// The rate now in effect.
+    fn update_target_frame_rate(&mut self, _session_id: u32, _rate: f64) -> Result<f64, XrError> {
+        Err(XrError::not_supported(
+            "The frame rate of this session cannot be changed",
+        ))
+    }
 
-    fn get_bounds_geometry(&self, session_id: u32) -> Option<Vec<f64>>;
+    /// x, y, z, w per vertex, clockwise.
+    fn bounds_geometry(&self, _session_id: u32) -> Option<Vec<f64>> {
+        None
+    }
 
-    #[allow(clippy::too_many_arguments)]
+    /// `binding` is the WebGL context the layer belongs to.
     fn create_swapchain(
         &mut self,
         session_id: u32,
         swapchain_id: u32,
         width: u32,
         height: u32,
-        sample_count: u32,
-        depth: bool,
-        stencil: bool,
-        alpha: bool,
+        binding: Option<XrGraphicsBinding>,
     ) -> Result<XrSwapchainInfo, XrError>;
 
-    fn destroy_swapchain(&mut self, session_id: u32, swapchain_id: u32);
+    fn destroy_swapchain(&mut self, _session_id: u32, _swapchain_id: u32) {}
 
+    /// None when there is no frame to run now; JS asks again later. Otherwise `end_frame` follows.
     fn begin_frame(&mut self, session_id: u32) -> Option<XrNativeFrame>;
 
-    fn end_frame(&mut self, session_id: u32, swapchain_id: u32);
+    /// `rendered` is false if JS drew nothing.
+    fn end_frame(&mut self, _session_id: u32, _rendered: bool) {}
 
-    fn poll_events(&mut self, session_id: u32) -> Vec<XrNativeEvent>;
+    /// Appends what happened since the last call.
+    fn poll_events(&mut self, session_id: u32, events: &mut Vec<XrNativeEvent>);
 
-    fn set_inline_orientation(&mut self, session_id: u32, quat: [f64; 4]);
+    fn input_profiles(&self, _session_id: u32, _source_id: u32) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn set_inline_orientation(&mut self, _session_id: u32, _orientation: [f64; 4]) {}
 }

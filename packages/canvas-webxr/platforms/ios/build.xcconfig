@@ -1,3 +1,5 @@
-NSC_WEBXR_COMMON_LDFLAGS = -weak_framework "ARKit" -framework "CoreMotion" -framework "CoreVideo" -framework "QuartzCore"
-OTHER_LDFLAGS = $(inherited) $(NSC_WEBXR_COMMON_LDFLAGS)
-OTHER_LDFLAGS[sdk=iphone*] = $(inherited) $(NSC_WEBXR_COMMON_LDFLAGS) -framework "OpenGLES"
+OTHER_LDFLAGS[sdk=iphone*] = $(inherited) -framework ARKit -framework SceneKit -framework CoreMotion
+OTHER_LDFLAGS[sdk=xr*] = $(inherited) -framework CoreMotion
+OTHER_LDFLAGS[sdk=macosx*] = $(inherited) -framework CoreMotion
+
+CLANG_CXX_LANGUAGE_STANDARD = c++20

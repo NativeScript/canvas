@@ -32,22 +32,40 @@ export function isXRSessionInstance(value: unknown): value is any {
 	return Boolean(value && typeof value === 'object' && sessionInstances.has(value as object));
 }
 
+const TOUCH_PHASES = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'];
+
+/** Feeds the canvas's pointers to the runtime, which makes `screen` input sources of them. */
+function forwardTouches(session: any, canvas: any): (() => void) | null {
+	if (!session.__backend.touch || typeof canvas?.addEventListener !== 'function') {
+		return null;
+	}
+	const listeners = TOUCH_PHASES.map((type, phase) => {
+		const listener = (event: any) => {
+			const x = (event.clientX / (canvas.clientWidth || 1)) * 2 - 1;
+			const y = 1 - (event.clientY / (canvas.clientHeight || 1)) * 2;
+			session.__backend.touch(session.__sessionId, event.pointerId, phase, x, y);
+		};
+		canvas.addEventListener(type, listener);
+		return { type, listener };
+	});
+	return () => listeners.forEach(({ type, listener }) => canvas.removeEventListener(type, listener));
+}
+
 export class XRWebGLLayer extends XRLayer implements XRWebGLLayerLike {
 	/** @internal */
 	readonly __session: any;
 	/** @internal */
 	readonly __context: XRWebGLRenderingContextLike;
 	/** @internal */
-	readonly __swapchainId: number | null;
-	/** @internal */
-	private _swapchainInfo: XRSwapchainInfo | null = null;
+	__swapchainId: number | null = null;
+	private _width = 0;
+	private _height = 0;
 	private _destroyed = false;
+	private _stopTouches: (() => void) | null = null;
 
 	readonly antialias: boolean;
 	readonly ignoreDepthValues: boolean;
 	readonly framebuffer: any;
-	readonly framebufferWidth: number;
-	readonly framebufferHeight: number;
 	private _fixedFoveation: number | null = 0;
 
 	constructor(session: any, context: XRWebGLRenderingContextLike, layerInit?: XRWebGLLayerInit) {
@@ -83,7 +101,6 @@ export class XRWebGLLayer extends XRLayer implements XRWebGLLayerLike {
 		const antialias = layerInit?.antialias !== undefined ? Boolean(layerInit.antialias) : true;
 		const depth = layerInit?.depth !== undefined ? Boolean(layerInit.depth) : true;
 		const stencil = layerInit?.stencil !== undefined ? Boolean(layerInit.stencil) : false;
-		const alpha = layerInit?.alpha !== undefined ? Boolean(layerInit.alpha) : true;
 		const ignoreDepthValues = layerInit?.ignoreDepthValues !== undefined ? Boolean(layerInit.ignoreDepthValues) : !depth;
 
 		this.__session = session;
@@ -91,38 +108,48 @@ export class XRWebGLLayer extends XRLayer implements XRWebGLLayerLike {
 		this.antialias = antialias;
 		this.ignoreDepthValues = ignoreDepthValues;
 
-		if (!isImmersive) {
-			this.__swapchainId = null;
+		if (session.__rendersToCanvas) {
 			this.framebuffer = null;
-			this.framebufferWidth = Math.max(1, Math.trunc(context.drawingBufferWidth || context.canvas?.width || 300));
-			this.framebufferHeight = Math.max(1, Math.trunc(context.drawingBufferHeight || context.canvas?.height || 150));
+			this.__syncSize();
+			this._stopTouches = forwardTouches(session, context.canvas);
+			if (isImmersive) {
+				session.__backend.showCamera?.(context.canvas);
+			}
 		} else {
 			const targetW = Math.max(1, Math.round((session.__recommendedWidth || 1920) * scaleFactor));
 			const targetH = Math.max(1, Math.round((session.__recommendedHeight || 1080) * scaleFactor));
-			const sampleCount = antialias ? 4 : 1;
-			const swapchain: XRSwapchainInfo = session.__backend.createSwapchain(session.__sessionId, targetW, targetH, sampleCount, depth, stencil, alpha);
-			this._swapchainInfo = swapchain;
+			const swapchain: XRSwapchainInfo = session.__backend.createSwapchain(session.__sessionId, targetW, targetH, context);
 			this.__swapchainId = swapchain.swapchainId;
-			this.framebufferWidth = swapchain.width;
-			this.framebufferHeight = swapchain.height;
-
-			if (typeof context.__createXROpaqueFramebuffer === 'function') {
-				this.framebuffer = context.__createXROpaqueFramebuffer(swapchain.colorTexture, swapchain.depthTexture, swapchain.width, swapchain.height, depth, stencil, antialias);
-			} else {
-				this.framebuffer = {
-					__xrOpaqueFramebuffer: true,
-					__swapchainId: swapchain.swapchainId,
-					__colorTexture: swapchain.colorTexture,
-					__depthTexture: swapchain.depthTexture,
-					__width: swapchain.width,
-					__height: swapchain.height,
-					__active: false,
-				};
+			this._width = swapchain.width;
+			this._height = swapchain.height;
+			this.framebuffer = context.__createXROpaqueFramebuffer?.(swapchain.width, swapchain.height, depth, stencil, antialias) ?? null;
+			if (!this.framebuffer) {
+				session.__backend.destroySwapchain(session.__sessionId, swapchain.swapchainId);
+				throw createDOMException('Could not create the framebuffer of an XRWebGLLayer', 'OperationError');
 			}
+		}
+		session.__registerLayer(this);
+	}
 
-			if (typeof session.__registerLayer === 'function') {
-				session.__registerLayer(this);
-			}
+	get framebufferWidth(): number {
+		return this.__session.__rendersToCanvas ? Math.max(1, this.__context.drawingBufferWidth || this.__context.canvas?.width || 300) : this._width;
+	}
+
+	get framebufferHeight(): number {
+		return this.__session.__rendersToCanvas ? Math.max(1, this.__context.drawingBufferHeight || this.__context.canvas?.height || 150) : this._height;
+	}
+
+	/** @internal Tells the runtime the canvas's size, which its projection and viewport depend on. */
+	__syncSize(): void {
+		const width = this.framebufferWidth;
+		const height = this.framebufferHeight;
+		if (this._destroyed || !this.__session.__rendersToCanvas || (width === this._width && height === this._height)) {
+			return;
+		}
+		this._width = width;
+		this._height = height;
+		if (this.__session.__mode !== 'inline') {
+			this.__swapchainId = this.__session.__backend.createSwapchain(this.__session.__sessionId, width, height, this.__context).swapchainId;
 		}
 	}
 
@@ -143,45 +170,23 @@ export class XRWebGLLayer extends XRLayer implements XRWebGLLayerLike {
 	}
 
 	/** @internal */
-	__attachColorTexture(colorTexture: number): void {
-		if (this.framebuffer === null || this._destroyed || !(colorTexture > 0)) {
-			return;
-		}
-		if (typeof this.__context.__attachXRColorTexture === 'function') {
-			this.__context.__attachXRColorTexture(this.framebuffer, colorTexture);
-		} else if (this.framebuffer && typeof this.framebuffer === 'object') {
-			this.framebuffer.__colorTexture = colorTexture;
+	__attachColorTexture(texture: number): void {
+		if (this.framebuffer && !this._destroyed) {
+			this.__context.__attachXRColorTexture?.(this.framebuffer, texture);
 		}
 	}
 
 	/** @internal */
-	__attachD3D11Texture(nativeHandle: number): void {
-		if (this.framebuffer === null || this._destroyed || !(nativeHandle > 0)) {
-			return;
-		}
-		if (typeof this.__context.__attachXRD3D11Texture === 'function') {
-			this.__context.__attachXRD3D11Texture(this.framebuffer, nativeHandle);
-		} else if (this.framebuffer && typeof this.framebuffer === 'object') {
-			this.framebuffer.__colorTextureNativeHandle = nativeHandle;
+	__attachD3D11Texture(texture: number): void {
+		if (this.framebuffer && !this._destroyed) {
+			this.__context.__attachXRD3D11Texture?.(this.framebuffer, texture);
 		}
 	}
 
 	/** @internal */
 	__setActive(active: boolean): void {
-		if (this.framebuffer === null || this._destroyed) {
-			return;
-		}
-		if (typeof this.__context.__setXROpaqueFramebufferActive === 'function') {
-			this.__context.__setXROpaqueFramebufferActive(this.framebuffer, active);
-		} else if (this.framebuffer && typeof this.framebuffer === 'object') {
-			this.framebuffer.__active = active;
-		}
-	}
-
-	/** @internal */
-	__flush(): void {
-		if (typeof this.__context.__flushXR === 'function') {
-			this.__context.__flushXR();
+		if (this.framebuffer && !this._destroyed) {
+			this.__context.__setXROpaqueFramebufferActive?.(this.framebuffer, active);
 		}
 	}
 
@@ -190,21 +195,21 @@ export class XRWebGLLayer extends XRLayer implements XRWebGLLayerLike {
 		if (this._destroyed) return;
 		this.__setActive(false);
 		this._destroyed = true;
-		if (this.framebuffer !== null && typeof this.__context.__destroyXROpaqueFramebuffer === 'function') {
+		this._stopTouches?.();
+		if (this.framebuffer) {
 			try {
-				this.__context.__destroyXROpaqueFramebuffer(this.framebuffer);
+				this.__context.__destroyXROpaqueFramebuffer?.(this.framebuffer);
 			} catch {
 				// Ignore cleanup errors on lost contexts
 			}
 		}
-		if (this.__swapchainId !== null && this.__session?.__backend) {
+		if (this.__swapchainId !== null) {
 			try {
 				this.__session.__backend.destroySwapchain(this.__session.__sessionId, this.__swapchainId);
 			} catch {
 				// Ignore cleanup errors if session already ended natively
 			}
 		}
-		this._swapchainInfo = null;
 	}
 
 	getViewport(view: XRView): XRViewport | null {

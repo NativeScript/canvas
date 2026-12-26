@@ -525,7 +525,11 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true' && matrix.platform == 'windows' && matrix.arch == 'x64'
         env:
           CANVAS_NAPI_ADDON: ${{ github.workspace }}\packages\canvas\platforms\windows\x64\canvasnative.node
-        run: node --expose-gc --test "crates/canvas-napi/__test__/*.test.mjs"
+        shell: bash
+        run: |
+          # The WebXR suites transpile the plugin's TS.
+          npm install --prefix "$RUNNER_TEMP/ts" --no-save --no-audit --no-fund "typescript@$(node -p "require('./package.json').devDependencies.typescript")"
+          NODE_PATH="$RUNNER_TEMP/ts/node_modules" node --expose-gc --test "crates/canvas-napi/__test__/*.test.mjs"
       - uses: actions/upload-artifact@v4
         with:
           name: canvas-${{ matrix.platform }}-${{ matrix.arch }}
@@ -840,13 +844,14 @@ jobs:
           CANVAS_JOLT_NAPI_ADDON: ${{ github.workspace }}/packages/canvas-jolt/platforms/linux/lib/${{ matrix.arch }}/canvasjolt.node
         timeout-minutes: 10
         run: |
+          # The WebXR suites transpile the plugin's TS, the rapier ones the upstream wrapper.
+          npm install --prefix "$RUNNER_TEMP/ts" --no-save --no-audit --no-fund "typescript@$(node -p "require('./package.json').devDependencies.typescript")"
+          export NODE_PATH="$RUNNER_TEMP/ts/node_modules"
           node --expose-gc --test "crates/canvas-napi/__test__/*.test.mjs"
           node --expose-gc --test "crates/canvas-svg-napi/__test__/*.test.mjs"
           node --expose-gc --test "crates/audio-context-napi/__test__/*.test.mjs"
           node --expose-gc --test "crates/canvas-jolt-napi/__test__/*.test.mjs"
-          # The rapier suites transpile the upstream TS wrapper.
-          npm install --prefix "$RUNNER_TEMP/ts" --no-save --no-audit --no-fund "typescript@$(node -p "require('./package.json').devDependencies.typescript")"
-          NODE_PATH="$RUNNER_TEMP/ts/node_modules" node --expose-gc --test "crates/canvas-rapier-napi/__test__/*.test.mjs"
+          node --expose-gc --test "crates/canvas-rapier-napi/__test__/*.test.mjs"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-${{ matrix.arch }}

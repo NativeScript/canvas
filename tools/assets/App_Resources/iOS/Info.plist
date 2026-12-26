@@ -55,5 +55,7 @@
 		<key>NSAllowsArbitraryLoadsInWebContent</key>
 		<true/> -->
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>AR sessions draw over the camera.</string>
 </dict>
 </plist>

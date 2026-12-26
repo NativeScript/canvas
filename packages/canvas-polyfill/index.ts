@@ -206,27 +206,8 @@ try {
 	}
 } catch (_e) {}
 
+// Without the package `navigator.xr` stays undefined: pages test for `'xr' in navigator`.
 try {
 	// @ts-ignore
-	const canvasWebXR = require('@nativescript/canvas-webxr');
-	defineGlobalIfAbsent('XRSystem', canvasWebXR.XRSystem);
-	defineGlobalIfAbsent('XRSession', canvasWebXR.XRSession);
-	defineGlobalIfAbsent('XRRenderState', canvasWebXR.XRRenderState);
-	defineGlobalIfAbsent('XRFrame', canvasWebXR.XRFrame);
-	defineGlobalIfAbsent('XRSpace', canvasWebXR.XRSpace);
-	defineGlobalIfAbsent('XRReferenceSpace', canvasWebXR.XRReferenceSpace);
-	defineGlobalIfAbsent('XRBoundedReferenceSpace', canvasWebXR.XRBoundedReferenceSpace);
-	defineGlobalIfAbsent('XRRigidTransform', canvasWebXR.XRRigidTransform);
-	defineGlobalIfAbsent('XRPose', canvasWebXR.XRPose);
-	defineGlobalIfAbsent('XRViewerPose', canvasWebXR.XRViewerPose);
-	defineGlobalIfAbsent('XRView', canvasWebXR.XRView);
-	defineGlobalIfAbsent('XRViewport', canvasWebXR.XRViewport);
-	defineGlobalIfAbsent('XRLayer', canvasWebXR.XRLayer);
-	defineGlobalIfAbsent('XRWebGLLayer', canvasWebXR.XRWebGLLayer);
-	defineGlobalIfAbsent('XRInputSource', canvasWebXR.XRInputSource);
-	defineGlobalIfAbsent('XRInputSourceArray', canvasWebXR.XRInputSourceArray);
-	defineGlobalIfAbsent('XRSessionEvent', canvasWebXR.XRSessionEvent);
-	defineGlobalIfAbsent('XRInputSourceEvent', canvasWebXR.XRInputSourceEvent);
-	defineGlobalIfAbsent('XRInputSourcesChangeEvent', canvasWebXR.XRInputSourcesChangeEvent);
-	defineGlobalIfAbsent('XRReferenceSpaceEvent', canvasWebXR.XRReferenceSpaceEvent);
+	require('@nativescript/canvas-webxr').installWebXRGlobals();
 } catch (_e) {}

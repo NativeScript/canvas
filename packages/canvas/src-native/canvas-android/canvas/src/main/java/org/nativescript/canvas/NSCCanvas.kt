@@ -1338,6 +1338,10 @@ class NSCCanvas : FrameLayout {
 		@FastNative
 		external fun nativeDetach2DSurface(context: Long)
 
+		/** OpenXR wants the Activity. */
+		@JvmStatic
+		external fun nativeInitWebXR(activity: android.app.Activity)
+
 		@JvmStatic
 		external fun nativeOffscreenSurfaceCreate(width: Int, height: Int, density: Float, ppi: Float, direction: Int, colorSpace: Int): Long
 

@@ -59,6 +59,7 @@ fn main() {
             "OES_fbo_render_mipmap",
             "GL_EXT_texture_format_BGRA8888",
             "GL_ANGLE_instanced_arrays",
+            "GL_EXT_multisampled_render_to_texture",
         ],
     )
     .write_bindings(GlobalGenerator, &mut file)

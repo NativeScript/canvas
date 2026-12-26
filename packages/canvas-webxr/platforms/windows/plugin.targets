@@ -8,12 +8,14 @@
     <_NSCanvasWebXRDir>$(MSBuildThisFileDirectory)$(_NSCanvasWebXRArch)\</_NSCanvasWebXRDir>
   </PropertyGroup>
 
-  <!-- An explicit Copy: with EnableMsixTooling, Content items do not reliably reach $(OutDir). -->
+  <!-- The OpenXR loader, which canvasnative.node opens. Khronos has no arm64 build of it: inline
+       sessions only there. An explicit Copy: with EnableMsixTooling, Content items do not
+       reliably reach $(OutDir). -->
   <Target Name="CopyNativeScriptCanvasWebXR" AfterTargets="Build">
     <ItemGroup>
-      <_NSCanvasWebXRFiles Include="$(_NSCanvasWebXRDir)*.node" />
+      <_NSCanvasWebXRFiles Include="$(_NSCanvasWebXRDir)*.dll" />
     </ItemGroup>
-    <Warning Text="[@nativescript/canvas-webxr] No native module for $(_NSCanvasWebXRArch) in $(_NSCanvasWebXRDir); build it with `make windows-webxr`." Condition="!Exists('$(_NSCanvasWebXRDir)canvaswebxr.node')" />
+    <Warning Text="[@nativescript/canvas-webxr] No OpenXR loader in $(_NSCanvasWebXRDir); fetch it with tools/scripts/download-openxr.sh." Condition="'$(_NSCanvasWebXRArch)' == 'x64' and !Exists('$(_NSCanvasWebXRDir)openxr_loader.dll')" />
     <Copy SourceFiles="@(_NSCanvasWebXRFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
   </Target>
 </Project>

@@ -29,6 +29,8 @@ export class XRSession extends XREventTarget {
 	/** @internal */
 	readonly __recommendedHeight: number;
 	/** @internal */
+	readonly __rendersToCanvas: boolean;
+	/** @internal */
 	__ended = false;
 
 	private _visibilityState: XRVisibilityState;
@@ -64,6 +66,7 @@ export class XRSession extends XREventTarget {
 		this.__mode = info.mode;
 		this.__recommendedWidth = info.recommendedWidth || 1280;
 		this.__recommendedHeight = info.recommendedHeight || 720;
+		this.__rendersToCanvas = info.mode === 'inline' || Boolean(info.rendersToCanvas);
 		this._onSessionEnded = onSessionEnded ?? null;
 
 		this._visibilityState = info.visibilityState ?? 'visible';
@@ -350,8 +353,11 @@ export class XRSession extends XREventTarget {
 
 		let space: XRReferenceSpace;
 		if (type === 'bounded-floor') {
-			const rawBounds = typeof this.__backend.getBoundsGeometry === 'function' ? this.__backend.getBoundsGeometry(this.__sessionId) : null;
-			space = new XRBoundedReferenceSpace(this, parseBoundsGeometry(rawBounds));
+			const bounds = parseBoundsGeometry(this.__backend.getBoundsGeometry?.(this.__sessionId));
+			if (bounds.length === 0) {
+				return Promise.reject(createDOMException('No bounds are set up', 'NotSupportedError'));
+			}
+			space = new XRBoundedReferenceSpace(this, bounds);
 		} else {
 			space = new XRReferenceSpace(this, type);
 		}
@@ -530,6 +536,9 @@ export class XRSession extends XREventTarget {
 			this._pendingViewportScales.clear();
 		}
 
+		const baseLayer = this._renderState.baseLayer instanceof XRWebGLLayer ? this._renderState.baseLayer : null;
+		baseLayer?.__syncSize();
+
 		// 3. Begin native frame & poll events
 		let nativeFrame: XRNativeFrame | null = null;
 		let nativeEvents: XRNativeEvent[] = [];
@@ -572,7 +581,7 @@ export class XRSession extends XREventTarget {
 		if (shouldEnd || this.__ended) {
 			if (nativeFrame) {
 				try {
-					this.__backend.endFrame(this.__sessionId, 0);
+					this.__backend.endFrame(this.__sessionId, false);
 				} catch {
 					// ignore
 				}
@@ -587,8 +596,6 @@ export class XRSession extends XREventTarget {
 		// Per W3C WebXR spec, when shouldRender is false (e.g. visibilityState === 'hidden'),
 		// keep active callbacks queued, complete the native frame cycle, and reschedule
 		// so they fire cleanly once rendering resumes.
-		const baseLayer = this._renderState.baseLayer instanceof XRWebGLLayer ? this._renderState.baseLayer : null;
-
 		if (nativeFrame && nativeFrame.shouldRender) {
 			const pendingCallbacks = this._rafQueue;
 			this._rafQueue = [];
@@ -599,8 +606,8 @@ export class XRSession extends XREventTarget {
 				if (baseLayer) {
 					if (nativeFrame.colorTexture > 0) {
 						baseLayer.__attachColorTexture(nativeFrame.colorTexture);
-					} else if (nativeFrame.colorTextureNativeHandle && nativeFrame.colorTextureNativeHandle > 0) {
-						baseLayer.__attachD3D11Texture(nativeFrame.colorTextureNativeHandle);
+					} else if (nativeFrame.colorTextureD3D11) {
+						baseLayer.__attachD3D11Texture(nativeFrame.colorTextureD3D11);
 					}
 				}
 				baseLayer?.__setActive(true);
@@ -620,31 +627,30 @@ export class XRSession extends XREventTarget {
 				} finally {
 					frame.__active = false;
 					frame.__animationFrame = false;
-					baseLayer?.__flush();
 					baseLayer?.__setActive(false);
 					try {
-						this.__backend.endFrame(this.__sessionId, baseLayer?.__swapchainId ?? 0);
+						this.__backend.endFrame(this.__sessionId, baseLayer !== null);
 					} catch (err) {
 						console.error(err);
 					}
 				}
 			} else {
 				try {
-					this.__backend.endFrame(this.__sessionId, 0);
+					this.__backend.endFrame(this.__sessionId, false);
 				} catch {
 					// ignore
 				}
 			}
-		} else if (nativeFrame) {
-			// Preserve non-cancelled callbacks while hidden / not rendering
-			this._rafQueue = this._rafQueue.filter((c) => !c.cancelled);
-			try {
-				this.__backend.endFrame(this.__sessionId, 0);
-			} catch {
-				// ignore
-			}
 		} else {
-			this._rafQueue = [];
+			// Hidden, or no frame yet (the runtime has no layer to show, or tracking is starting).
+			this._rafQueue = this._rafQueue.filter((c) => !c.cancelled);
+			if (nativeFrame) {
+				try {
+					this.__backend.endFrame(this.__sessionId, false);
+				} catch {
+					// ignore
+				}
+			}
 		}
 
 		// 6. Continue scheduling if more callbacks were registered during frame or remain pending

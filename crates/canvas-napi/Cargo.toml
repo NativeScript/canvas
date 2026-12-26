@@ -24,6 +24,7 @@ canvas-c = { workspace = true, features = ["2d", "webgl", "gl"] }
 canvas-core = { workspace = true, features = ["2d", "gl"] }
 canvas-2d = { workspace = true, features = ["gl"] }
 canvas-webgl.workspace = true
+canvas-webxr.workspace = true
 gl-bindings.workspace = true
 parking_lot.workspace = true
 rustc-hash.workspace = true

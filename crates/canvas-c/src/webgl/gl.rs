@@ -5790,48 +5790,16 @@ pub extern "C" fn canvas_native_webgl_viewport(
     })
 }
 
-/* WebXR hooks */
-
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct XRGraphicsBinding {
-    pub egl_display: *mut c_void,
-    pub egl_config: *mut c_void,
-    pub egl_context: *mut c_void,
-    pub d3d11_device: *mut c_void,
-    pub width: u32,
-    pub height: u32,
-}
-
-impl Default for XRGraphicsBinding {
-    fn default() -> Self {
-        Self {
-            egl_display: std::ptr::null_mut(),
-            egl_config: std::ptr::null_mut(),
-            egl_context: std::ptr::null_mut(),
-            d3d11_device: std::ptr::null_mut(),
-            width: 0,
-            height: 0,
-        }
-    }
-}
+/* WebXR */
 
 #[no_mangle]
-pub extern "C" fn canvas_native_webgl_set_xr_compatible(
-    compatible: bool,
-    state: *mut WebGLState,
-) {
-    if state.is_null() {
-        return;
-    }
+pub extern "C" fn canvas_native_webgl_set_xr_compatible(compatible: bool, state: *mut WebGLState) {
     let state = unsafe { &*state };
-    state.call_sync(|state| state.set_xr_compatible(compatible));
+    state.call(move |state| state.set_xr_compatible(compatible));
 }
 
 #[no_mangle]
-pub extern "C" fn canvas_native_webgl_create_xr_opaque_framebuffer(
-    color_texture: u32,
-    depth_texture: u32,
+pub extern "C" fn canvas_native_webgl_create_xr_framebuffer(
     width: u32,
     height: u32,
     depth: bool,
@@ -5839,119 +5807,55 @@ pub extern "C" fn canvas_native_webgl_create_xr_opaque_framebuffer(
     antialias: bool,
     state: *mut WebGLState,
 ) -> u32 {
-    if state.is_null() {
-        return 0;
-    }
-    let state = unsafe { &*state };
-    state.call_sync(|state| {
-        state.create_xr_opaque_framebuffer_with_textures(
-            color_texture,
-            depth_texture,
-            width,
-            height,
-            depth,
-            stencil,
-            antialias,
-        )
-    })
+    let options = canvas_webgl::xr::XrFramebufferOptions {
+        width,
+        height,
+        depth,
+        stencil,
+        antialias,
+    };
+    unsafe { &*state }.create_object(move |id, state| state.create_xr_framebuffer(id, options))
 }
 
+/// `active` lasts for one XR frame: JS can bind the framebuffer, which starts out cleared. Going
+/// inactive resolves it into the attached texture.
 #[no_mangle]
-pub extern "C" fn canvas_native_webgl_set_xr_opaque_framebuffer_active(
+pub extern "C" fn canvas_native_webgl_set_xr_framebuffer_active(
     framebuffer: u32,
     active: bool,
     state: *mut WebGLState,
 ) {
-    if state.is_null() || framebuffer == 0 {
-        return;
-    }
-    let state = unsafe { &*state };
-    state.call_sync(|state| state.set_xr_opaque_framebuffer_active(framebuffer, active));
+    unsafe { &*state }.call(move |state| state.set_xr_framebuffer_active(framebuffer, active));
 }
 
+/// `texture` is a GL name of the runtime's, not a WebGL object id.
 #[no_mangle]
-pub extern "C" fn canvas_native_webgl_attach_xr_opaque_framebuffer_color_texture(
+pub extern "C" fn canvas_native_webgl_attach_xr_color_texture(
     framebuffer: u32,
-    gl_texture: u32,
+    texture: u32,
     state: *mut WebGLState,
 ) {
-    if state.is_null() || framebuffer == 0 {
-        return;
-    }
-    let state = unsafe { &*state };
-    state.call_sync(|state| {
-        state.attach_xr_opaque_framebuffer_color_texture(framebuffer, gl_texture)
-    });
+    unsafe { &*state }.call(move |state| state.attach_xr_color_texture(framebuffer, texture));
+}
+
+/// `canvas_native_webgl_attach_xr_color_texture` for an `ID3D11Texture2D`. Windows only.
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_attach_xr_d3d11_texture(
+    framebuffer: u32,
+    texture: u64,
+    state: *mut WebGLState,
+) {
+    #[cfg(target_os = "windows")]
+    unsafe { &*state }
+        .call(move |state| state.attach_xr_d3d11_texture(framebuffer, texture as usize));
+    #[cfg(not(target_os = "windows"))]
+    let _ = (framebuffer, texture, state);
 }
 
 #[no_mangle]
-pub extern "C" fn canvas_native_webgl_destroy_xr_opaque_framebuffer(
+pub extern "C" fn canvas_native_webgl_destroy_xr_framebuffer(
     framebuffer: u32,
     state: *mut WebGLState,
 ) {
-    if state.is_null() || framebuffer == 0 {
-        return;
-    }
-    let state = unsafe { &*state };
-    state.call_sync(|state| state.destroy_xr_opaque_framebuffer(framebuffer));
-}
-
-#[no_mangle]
-pub extern "C" fn canvas_native_webgl_flush_xr(state: *mut WebGLState) {
-    if state.is_null() {
-        return;
-    }
-    let state = unsafe { &*state };
-    state.call_sync(|state| canvas_webgl::webgl::canvas_native_webgl_flush(state));
-}
-
-#[no_mangle]
-pub extern "C" fn canvas_native_webgl_get_xr_graphics_binding(
-    state: *mut WebGLState,
-) -> XRGraphicsBinding {
-    if state.is_null() {
-        return XRGraphicsBinding::default();
-    }
-    let state = unsafe { &*state };
-    state.sync(|state| {
-        let (width, height) = state.get_dimensions();
-        let gl = state.gl_context();
-        #[cfg(target_os = "windows")]
-        let binding = XRGraphicsBinding {
-            egl_display: gl.egl_display_ptr(),
-            egl_config: gl.egl_config_ptr(),
-            egl_context: gl.egl_context_ptr(),
-            d3d11_device: gl.angle_d3d11_device_ptr(),
-            width: width.max(0) as u32,
-            height: height.max(0) as u32,
-        };
-        #[cfg(target_os = "linux")]
-        let binding = XRGraphicsBinding {
-            egl_display: gl.egl_display_ptr(),
-            egl_config: gl.egl_config_ptr(),
-            egl_context: gl.egl_context_ptr(),
-            d3d11_device: std::ptr::null_mut(),
-            width: width.max(0) as u32,
-            height: height.max(0) as u32,
-        };
-        #[cfg(target_os = "android")]
-        let binding = XRGraphicsBinding {
-            egl_display: gl.display_ptr(),
-            egl_config: gl.config_ptr(),
-            egl_context: gl.context_ptr(),
-            d3d11_device: std::ptr::null_mut(),
-            width: width.max(0) as u32,
-            height: height.max(0) as u32,
-        };
-        #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android")))]
-        let binding = {
-            let _ = gl;
-            XRGraphicsBinding {
-                width: width.max(0) as u32,
-                height: height.max(0) as u32,
-                ..XRGraphicsBinding::default()
-            }
-        };
-        binding
-    })
+    unsafe { &*state }.call(move |state| state.destroy_xr_framebuffer(framebuffer));
 }

@@ -13,21 +13,11 @@
 				"main": "packages/canvas-webxr/index.ts",
 				"assets": [
 					"packages/canvas-webxr/*.md",
-					{
-						"glob": "backend.d.ts",
-						"input": "packages/canvas-webxr/",
-						"output": "./"
-					},
 					"LICENSE",
 					{
 						"glob": "**/*",
 						"input": "packages/canvas-webxr/platforms/",
 						"output": "./platforms/"
-					},
-					{
-						"glob": "**/*.d.ts",
-						"input": "packages/canvas-webxr/typings/",
-						"output": "./typings"
 					}
 				]
 			},

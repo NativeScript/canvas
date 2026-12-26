@@ -1,9 +1,22 @@
+//! The WebXR runtime behind packages/canvas-webxr: sessions, frames and input, over whichever
+//! device the platform has. canvas-webxr-c (iOS, Android) and canvas-webxr-napi (Windows, Linux)
+//! expose it.
+
 pub mod backend;
+pub mod device;
 pub mod emulated;
+pub mod graphics;
 pub mod inline;
 pub mod math;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
 pub mod openxr_backend;
+#[cfg(target_os = "linux")]
+mod openxr_egl;
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
+mod openxr_input;
+mod orientation;
+pub mod packed;
+mod screen_input;
 pub mod types;
 
 use std::collections::HashMap;
@@ -12,33 +25,42 @@ use std::sync::OnceLock;
 use parking_lot::Mutex;
 
 use crate::backend::XrBackend;
+use crate::device::DeviceArBackend;
 use crate::emulated::EmulatedXrBackend;
+use crate::graphics::XrGraphicsBinding;
 use crate::inline::InlineBackend;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
 use crate::openxr_backend::OpenXrBackend;
 use crate::types::{
-    XrError, XrGraphicsBinding, XrHandedness, XrNativeEvent, XrNativeFrame, XrRuntimeInfo,
-    XrSessionInfo, XrSessionMode, XrSwapchainInfo, XrTargetRayMode, XrVisibilityState,
+    XrError, XrNativeEvent, XrNativeFrame, XrRuntimeInfo, XrSessionInfo, XrSessionInit,
+    XrSessionMode, XrSwapchainInfo,
 };
 
+#[cfg(target_os = "android")]
+pub use orientation::set_screen_angle;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum SessionOwner {
+enum Owner {
     Inline,
+    DeviceAr,
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
     OpenXr,
     Emulated,
 }
 
 pub struct XrRuntimeManager {
-    emulated_enabled: bool,
+    emulate: bool,
     next_session_id: u32,
     next_swapchain_id: u32,
-    active_immersive_session: Option<u32>,
-    session_owners: HashMap<u32, SessionOwner>,
+    owners: HashMap<u32, Owner>,
     inline: InlineBackend,
-    emulated: EmulatedXrBackend,
+    device_ar: DeviceArBackend,
+    pub emulated: EmulatedXrBackend,
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
     openxr: OpenXrBackend,
+    /// The last frame, packed.
+    frame: Vec<f64>,
+    events: Vec<XrNativeEvent>,
 }
 
 impl Default for XrRuntimeManager {
@@ -49,150 +71,96 @@ impl Default for XrRuntimeManager {
 
 impl XrRuntimeManager {
     pub fn new() -> Self {
-        let emulated_enabled = std::env::var("NSC_WEBXR_EMULATED")
-            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-            .unwrap_or(false);
-
+        let emulate = std::env::var("NSC_WEBXR_EMULATED")
+            .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
         Self {
-            emulated_enabled,
+            emulate,
             next_session_id: 1,
             next_swapchain_id: 1,
-            active_immersive_session: None,
-            session_owners: HashMap::new(),
-            inline: InlineBackend::new(),
-            emulated: EmulatedXrBackend::new(),
+            owners: HashMap::new(),
+            inline: Default::default(),
+            device_ar: Default::default(),
+            emulated: Default::default(),
             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
-            openxr: OpenXrBackend::new(),
+            openxr: Default::default(),
+            frame: Vec::new(),
+            events: Vec::new(),
         }
     }
 
     pub fn set_emulated(&mut self, enabled: bool) {
-        self.emulated_enabled = enabled;
-    }
-
-    pub fn is_emulated(&self) -> bool {
-        self.emulated_enabled
+        self.emulate = enabled;
     }
 
     pub fn runtime_info(&mut self) -> XrRuntimeInfo {
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
-        let (openxr_available, openxr_runtime_name) = {
-            let probe = self.openxr.probe();
-            (probe.available, probe.runtime_name)
-        };
-
+        let openxr_runtime = self.openxr.runtime_name();
         #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android")))]
-        let (openxr_available, openxr_runtime_name): (bool, Option<String>) = (false, None);
-
-        let backend = if self.emulated_enabled {
-            "emulated"
-        } else if openxr_available {
-            "openxr"
-        } else {
-            "inline"
-        };
-
+        let openxr_runtime = None;
         XrRuntimeInfo {
-            backend: backend.to_string(),
-            openxr_available,
-            openxr_runtime_name,
-            emulated: self.emulated_enabled,
+            backend: match self.owner_for(XrSessionMode::ImmersiveAr) {
+                Some(Owner::Emulated) => "emulated",
+                Some(Owner::DeviceAr) => "arkit",
+                _ if openxr_runtime.is_some() => "openxr",
+                _ => "inline",
+            },
+            openxr_runtime,
         }
+    }
+
+    fn backend(&mut self, owner: Owner) -> &mut dyn XrBackend {
+        match owner {
+            Owner::Inline => &mut self.inline,
+            Owner::DeviceAr => &mut self.device_ar,
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
+            Owner::OpenXr => &mut self.openxr,
+            Owner::Emulated => &mut self.emulated,
+        }
+    }
+
+    fn owner_for(&mut self, mode: XrSessionMode) -> Option<Owner> {
+        if self.emulate {
+            return Some(Owner::Emulated);
+        }
+        [
+            Owner::Inline,
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
+            Owner::OpenXr,
+            Owner::DeviceAr,
+        ]
+        .into_iter()
+        .find(|&owner| self.backend(owner).is_session_supported(mode))
+    }
+
+    fn owner_of(&mut self, session_id: u32) -> Result<&mut dyn XrBackend, XrError> {
+        let owner = *self
+            .owners
+            .get(&session_id)
+            .ok_or_else(|| XrError::invalid_state("The XRSession has ended"))?;
+        Ok(self.backend(owner))
     }
 
     pub fn is_session_supported(&mut self, mode: XrSessionMode) -> bool {
-        if self.emulated_enabled {
-            return self.emulated.is_session_supported(mode);
-        }
-        match mode {
-            XrSessionMode::Inline => self.inline.is_session_supported(mode),
-            XrSessionMode::ImmersiveVr | XrSessionMode::ImmersiveAr => {
-                #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
-                {
-                    self.openxr.is_session_supported(mode)
-                }
-                #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android")))]
-                {
-                    false
-                }
-            }
-        }
+        self.owner_for(mode).is_some()
     }
 
-    pub fn request_session(
-        &mut self,
-        mode: XrSessionMode,
-        required_features: &[String],
-        optional_features: &[String],
-        graphics_binding: Option<&XrGraphicsBinding>,
-    ) -> Result<XrSessionInfo, XrError> {
-        if mode.is_immersive() && self.active_immersive_session.is_some() {
-            return Err(XrError::invalid_state(
-                "An active immersive XRSession already exists",
-            ));
-        }
-
+    pub fn request_session(&mut self, init: &XrSessionInit) -> Result<XrSessionInfo, XrError> {
+        let owner = self.owner_for(init.mode).ok_or_else(|| {
+            XrError::not_supported(format!(
+                "'{}' sessions are not supported",
+                init.mode.as_str()
+            ))
+        })?;
         let session_id = self.next_session_id;
-        self.next_session_id = self.next_session_id.wrapping_add(1).max(1);
-
-        let (owner, info) = if self.emulated_enabled {
-            let info = self.emulated.request_session(
-                session_id,
-                mode,
-                required_features,
-                optional_features,
-                graphics_binding,
-            )?;
-            (SessionOwner::Emulated, info)
-        } else if mode == XrSessionMode::Inline {
-            let info = self.inline.request_session(
-                session_id,
-                mode,
-                required_features,
-                optional_features,
-                graphics_binding,
-            )?;
-            (SessionOwner::Inline, info)
-        } else {
-            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
-            {
-                let info = self.openxr.request_session(
-                    session_id,
-                    mode,
-                    required_features,
-                    optional_features,
-                    graphics_binding,
-                )?;
-                (SessionOwner::OpenXr, info)
-            }
-            #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "android")))]
-            {
-                return Err(XrError::not_supported(format!(
-                    "Immersive mode '{}' is not supported on this platform",
-                    mode.as_str()
-                )));
-            }
-        };
-
-        self.session_owners.insert(session_id, owner);
-        if mode.is_immersive() {
-            self.active_immersive_session = Some(session_id);
-        }
+        let info = self.backend(owner).request_session(session_id, init)?;
+        self.next_session_id += 1;
+        self.owners.insert(session_id, owner);
         Ok(info)
     }
 
     pub fn end_session(&mut self, session_id: u32) {
-        if self.active_immersive_session == Some(session_id) {
-            self.active_immersive_session = None;
-        }
-        let Some(owner) = self.session_owners.remove(&session_id) else {
-            return;
-        };
-        match owner {
-            SessionOwner::Inline => self.inline.end_session(session_id),
-            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
-            SessionOwner::OpenXr => self.openxr.end_session(session_id),
-            SessionOwner::Emulated => self.emulated.end_session(session_id),
+        if let Some(owner) = self.owners.remove(&session_id) {
+            self.backend(owner).end_session(session_id);
         }
     }
 
@@ -203,218 +171,112 @@ impl XrRuntimeManager {
         depth_far: f64,
         inline_vertical_fov: Option<f64>,
     ) -> Result<(), XrError> {
-        let Some(&owner) = self.session_owners.get(&session_id) else {
-            return Err(XrError::invalid_state("XRSession not found or already ended"));
-        };
-        match owner {
-            SessionOwner::Inline => {
-                self.inline
-                    .update_render_state(session_id, depth_near, depth_far, inline_vertical_fov)
-            }
-            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
-            SessionOwner::OpenXr => {
-                self.openxr
-                    .update_render_state(session_id, depth_near, depth_far, inline_vertical_fov)
-            }
-            SessionOwner::Emulated => {
-                self.emulated
-                    .update_render_state(session_id, depth_near, depth_far, inline_vertical_fov)
-            }
-        }
+        self.owner_of(session_id)?.update_render_state(
+            session_id,
+            depth_near,
+            depth_far,
+            inline_vertical_fov,
+        )
     }
 
     pub fn update_target_frame_rate(&mut self, session_id: u32, rate: f64) -> Result<f64, XrError> {
-        let Some(&owner) = self.session_owners.get(&session_id) else {
-            return Err(XrError::invalid_state("XRSession not found or already ended"));
-        };
-        match owner {
-            SessionOwner::Inline => self.inline.update_target_frame_rate(session_id, rate),
-            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
-            SessionOwner::OpenXr => self.openxr.update_target_frame_rate(session_id, rate),
-            SessionOwner::Emulated => self.emulated.update_target_frame_rate(session_id, rate),
-        }
+        self.owner_of(session_id)?
+            .update_target_frame_rate(session_id, rate)
     }
 
-    pub fn get_bounds_geometry(&self, session_id: u32) -> Option<Vec<f64>> {
-        let &owner = self.session_owners.get(&session_id)?;
-        match owner {
-            SessionOwner::Inline => self.inline.get_bounds_geometry(session_id),
-            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
-            SessionOwner::OpenXr => self.openxr.get_bounds_geometry(session_id),
-            SessionOwner::Emulated => self.emulated.get_bounds_geometry(session_id),
-        }
+    pub fn bounds_geometry(&mut self, session_id: u32) -> Option<Vec<f64>> {
+        self.owner_of(session_id).ok()?.bounds_geometry(session_id)
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn create_swapchain(
         &mut self,
         session_id: u32,
         width: u32,
         height: u32,
-        sample_count: u32,
-        depth: bool,
-        stencil: bool,
-        alpha: bool,
+        binding: Option<XrGraphicsBinding>,
     ) -> Result<XrSwapchainInfo, XrError> {
-        let Some(&owner) = self.session_owners.get(&session_id) else {
-            return Err(XrError::invalid_state("XRSession not found or already ended"));
-        };
-        let swapchain_id = self.next_swapchain_id;
-        self.next_swapchain_id = self.next_swapchain_id.wrapping_add(1).max(1);
-        match owner {
-            SessionOwner::Inline => self.inline.create_swapchain(
-                session_id,
-                swapchain_id,
-                width,
-                height,
-                sample_count,
-                depth,
-                stencil,
-                alpha,
-            ),
-            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
-            SessionOwner::OpenXr => self.openxr.create_swapchain(
-                session_id,
-                swapchain_id,
-                width,
-                height,
-                sample_count,
-                depth,
-                stencil,
-                alpha,
-            ),
-            SessionOwner::Emulated => self.emulated.create_swapchain(
-                session_id,
-                swapchain_id,
-                width,
-                height,
-                sample_count,
-                depth,
-                stencil,
-                alpha,
-            ),
-        }
+        let id = self.next_swapchain_id;
+        let info = self
+            .owner_of(session_id)?
+            .create_swapchain(session_id, id, width, height, binding)?;
+        self.next_swapchain_id += 1;
+        Ok(info)
     }
 
     pub fn destroy_swapchain(&mut self, session_id: u32, swapchain_id: u32) {
-        let Some(&owner) = self.session_owners.get(&session_id) else {
-            return;
-        };
-        match owner {
-            SessionOwner::Inline => self.inline.destroy_swapchain(session_id, swapchain_id),
-            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
-            SessionOwner::OpenXr => self.openxr.destroy_swapchain(session_id, swapchain_id),
-            SessionOwner::Emulated => self.emulated.destroy_swapchain(session_id, swapchain_id),
+        if let Ok(backend) = self.owner_of(session_id) {
+            backend.destroy_swapchain(session_id, swapchain_id);
         }
     }
 
     pub fn begin_frame(&mut self, session_id: u32) -> Option<XrNativeFrame> {
-        let &owner = self.session_owners.get(&session_id)?;
-        match owner {
-            SessionOwner::Inline => self.inline.begin_frame(session_id),
-            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
-            SessionOwner::OpenXr => self.openxr.begin_frame(session_id),
-            SessionOwner::Emulated => self.emulated.begin_frame(session_id),
-        }
-    }
-
-    pub fn end_frame(&mut self, session_id: u32, swapchain_id: u32) {
-        let Some(&owner) = self.session_owners.get(&session_id) else {
-            return;
-        };
-        match owner {
-            SessionOwner::Inline => self.inline.end_frame(session_id, swapchain_id),
-            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
-            SessionOwner::OpenXr => self.openxr.end_frame(session_id, swapchain_id),
-            SessionOwner::Emulated => self.emulated.end_frame(session_id, swapchain_id),
-        }
+        self.owner_of(session_id).ok()?.begin_frame(session_id)
     }
 
     pub fn poll_events(&mut self, session_id: u32) -> Vec<XrNativeEvent> {
-        let Some(&owner) = self.session_owners.get(&session_id) else {
-            return Vec::new();
-        };
-        match owner {
-            SessionOwner::Inline => self.inline.poll_events(session_id),
-            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
-            SessionOwner::OpenXr => self.openxr.poll_events(session_id),
-            SessionOwner::Emulated => self.emulated.poll_events(session_id),
+        let mut events = Vec::new();
+        if let Ok(backend) = self.owner_of(session_id) {
+            backend.poll_events(session_id, &mut events);
+        }
+        events
+    }
+
+    /// `begin_frame` and `poll_events`, packed. `packed_frame` has it until the next call.
+    pub fn begin_frame_packed(&mut self, session_id: u32) -> &[f64] {
+        let frame = self.begin_frame(session_id);
+        let mut events = std::mem::take(&mut self.events);
+        events.clear();
+        if let Ok(backend) = self.owner_of(session_id) {
+            backend.poll_events(session_id, &mut events);
+        }
+        packed::pack_frame(&mut self.frame, frame.as_ref(), &events);
+        self.events = events;
+        &self.frame
+    }
+
+    pub fn packed_frame(&self) -> &[f64] {
+        &self.frame
+    }
+
+    pub fn end_frame(&mut self, session_id: u32, rendered: bool) {
+        if let Ok(backend) = self.owner_of(session_id) {
+            backend.end_frame(session_id, rendered);
         }
     }
 
-    pub fn set_inline_orientation(&mut self, session_id: u32, quat: [f64; 4]) {
-        let Some(&owner) = self.session_owners.get(&session_id) else {
-            return;
-        };
-        match owner {
-            SessionOwner::Inline => self.inline.set_inline_orientation(session_id, quat),
-            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
-            SessionOwner::OpenXr => self.openxr.set_inline_orientation(session_id, quat),
-            SessionOwner::Emulated => self.emulated.set_inline_orientation(session_id, quat),
+    pub fn input_profiles(&mut self, session_id: u32, source_id: u32) -> Vec<String> {
+        match self.owner_of(session_id) {
+            Ok(backend) => backend.input_profiles(session_id, source_id),
+            Err(_) => Vec::new(),
         }
     }
 
-    // --- Emulated test mutation helpers ---
-
-    pub fn emulated_set_viewer_pose(
-        &mut self,
-        session_id: u32,
-        pos: [f64; 3],
-        ori: [f64; 4],
-    ) -> Result<(), XrError> {
-        self.emulated.set_viewer_pose(session_id, pos, ori)
+    pub fn set_inline_orientation(&mut self, session_id: u32, orientation: [f64; 4]) {
+        if let Ok(backend) = self.owner_of(session_id) {
+            backend.set_inline_orientation(session_id, orientation);
+        }
     }
 
-    pub fn emulated_add_input_source(
-        &mut self,
-        session_id: u32,
-        handedness: XrHandedness,
-        target_ray_mode: XrTargetRayMode,
-        profiles: Vec<String>,
-    ) -> Result<u32, XrError> {
-        self.emulated
-            .add_input_source(session_id, handedness, target_ray_mode, profiles)
-    }
-
-    pub fn emulated_remove_input_source(&mut self, session_id: u32, source_id: u32) {
-        self.emulated.remove_input_source(session_id, source_id);
-    }
-
-    pub fn emulated_trigger_select(&mut self, session_id: u32, source_id: u32, cancelled: bool) {
-        self.emulated.trigger_select(session_id, source_id, cancelled);
-    }
-
-    pub fn emulated_trigger_squeeze(&mut self, session_id: u32, source_id: u32, cancelled: bool) {
-        self.emulated
-            .trigger_squeeze(session_id, source_id, cancelled);
-    }
-
-    pub fn emulated_set_visibility(&mut self, session_id: u32, state: XrVisibilityState) {
-        self.emulated.set_visibility(session_id, state);
-    }
-
-    pub fn emulated_trigger_reset(&mut self, session_id: u32) {
-        self.emulated.trigger_reset(session_id);
-    }
-
-    #[cfg(target_os = "android")]
-    pub fn init_android_loader(&mut self, vm: *mut std::ffi::c_void, activity: *mut std::ffi::c_void) -> bool {
-        let ok = openxr_backend::init_android_loader(vm, activity);
-        self.openxr.invalidate_probe();
-        ok
+    /// See `ScreenInput::touch`.
+    pub fn touch(&mut self, session_id: u32, pointer: i32, phase: u32, x: f64, y: f64) {
+        match self.owners.get(&session_id) {
+            Some(Owner::Inline) => self.inline.touch(session_id, pointer, phase, x, y),
+            Some(Owner::DeviceAr) => self.device_ar.touch(session_id, pointer, phase, x, y),
+            _ => {}
+        }
     }
 }
 
-static RUNTIME: OnceLock<Mutex<XrRuntimeManager>> = OnceLock::new();
-
 pub fn runtime() -> &'static Mutex<XrRuntimeManager> {
-    RUNTIME.get_or_init(|| Mutex::new(XrRuntimeManager::new()))
+    static RUNTIME: OnceLock<Mutex<XrRuntimeManager>> = OnceLock::new();
+    RUNTIME.get_or_init(Default::default)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::math::{perspective_asymmetric, perspective_symmetric, RigidTransform};
+    use crate::types::*;
     use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
     fn approx(a: f64, b: f64, eps: f64) -> bool {
@@ -474,141 +336,178 @@ mod tests {
         assert!(approx(z_far_clip / w_far_clip, 1.0, 1e-9));
     }
 
-    #[test]
-    fn default_production_mode_inline_only_without_hmd() {
-        let mut mgr = XrRuntimeManager::new();
-        mgr.set_emulated(false);
-        assert!(!mgr.is_emulated());
-        assert!(mgr.is_session_supported(XrSessionMode::Inline));
-
-        let s1 = mgr
-            .request_session(XrSessionMode::Inline, &[], &["local".into()], None)
-            .unwrap();
-        assert_eq!(s1.mode, "inline");
-        assert_eq!(s1.environment_blend_mode, "opaque");
-        assert_eq!(s1.interaction_mode, "screen-space");
-        assert!(s1.enabled_features.contains(&"viewer".to_string()));
-        assert!(s1.enabled_features.contains(&"local".to_string()));
-
-        // Multiple concurrent inline sessions are allowed
-        let s2 = mgr
-            .request_session(XrSessionMode::Inline, &[], &[], None)
-            .unwrap();
-        assert_ne!(s1.session_id, s2.session_id);
-
-        // Orientation update works
-        let q = [0.0, 0.70710678, 0.0, 0.70710678];
-        mgr.set_inline_orientation(s1.session_id, q);
-        let frame = mgr.begin_frame(s1.session_id).unwrap();
-        assert!(frame.should_render);
-        assert_eq!(frame.views.len(), 1);
-        assert_eq!(frame.views[0].eye, "none");
-        let pose = frame.viewer_pose.unwrap();
-        assert!(approx(pose.orientation[1], q[1], 1e-5));
-
-        // Unsupported required feature on inline rejects with NotSupportedError
-        let err = mgr
-            .request_session(XrSessionMode::Inline, &["bounded-floor".into()], &[], None)
-            .unwrap_err();
-        assert_eq!(err.name, "NotSupportedError");
-
-        mgr.end_session(s1.session_id);
-        mgr.end_session(s2.session_id);
+    fn init(mode: XrSessionMode, required: XrFeatures, optional: XrFeatures) -> XrSessionInit {
+        XrSessionInit {
+            mode,
+            required,
+            optional,
+        }
     }
 
     #[test]
-    fn emulated_vr_ar_stereo_bounds_inputs_and_concurrency() {
-        let mut mgr = XrRuntimeManager::new();
-        mgr.set_emulated(true);
-        assert!(mgr.is_session_supported(XrSessionMode::ImmersiveVr));
-        assert!(mgr.is_session_supported(XrSessionMode::ImmersiveAr));
+    fn only_inline_sessions_without_a_device() {
+        let mut xr = XrRuntimeManager::new();
+        xr.set_emulated(false);
+        assert!(xr.is_session_supported(XrSessionMode::Inline));
 
-        let vr = mgr
-            .request_session(
-                XrSessionMode::ImmersiveVr,
-                &["local-floor".into(), "bounded-floor".into()],
-                &["unbounded".into(), "nonexistent-feature".into()],
-                None,
-            )
+        let none = XrFeatures::default();
+        let first = xr
+            .request_session(&init(XrSessionMode::Inline, none, XrFeatures::LOCAL))
             .unwrap();
-        assert_eq!(vr.environment_blend_mode, "opaque");
-        assert_eq!(vr.interaction_mode, "world-space");
-        assert_eq!(vr.frame_rate, Some(90.0));
-        assert_eq!(vr.supported_frame_rates, Some(vec![72.0, 90.0, 120.0]));
+        assert_eq!(first.environment_blend_mode, XrEnvironmentBlendMode::Opaque);
+        assert_eq!(first.interaction_mode, XrInteractionMode::ScreenSpace);
+        assert_eq!(first.features, XrFeatures::VIEWER.with(XrFeatures::LOCAL));
+        assert!(first.renders_to_canvas);
 
-        // Max 1 active immersive session enforced
-        let dup = mgr
-            .request_session(XrSessionMode::ImmersiveAr, &[], &[], None)
+        let second = xr
+            .request_session(&XrSessionInit::new(XrSessionMode::Inline))
+            .unwrap();
+        assert_ne!(first.session_id, second.session_id);
+        assert_eq!(second.features, XrFeatures::VIEWER);
+
+        let q = [0.0, 0.70710678, 0.0, 0.70710678];
+        xr.set_inline_orientation(first.session_id, q);
+        let frame = xr.begin_frame(first.session_id).unwrap();
+        assert!(frame.should_render);
+        assert_eq!(frame.views.len(), 1);
+        assert_eq!(frame.views[0].eye, XrEye::None);
+        assert!(approx(
+            frame.viewer_pose.unwrap().orientation[1],
+            q[1],
+            1e-5
+        ));
+
+        let error = xr
+            .request_session(&init(
+                XrSessionMode::Inline,
+                XrFeatures::BOUNDED_FLOOR,
+                none,
+            ))
             .unwrap_err();
-        assert_eq!(dup.name, "InvalidStateError");
+        assert_eq!(error.name, "NotSupportedError");
 
-        // Bounds geometry is 4 clockwise corners * 4 coords = 16 floats
-        let bounds = mgr.get_bounds_geometry(vr.session_id).unwrap();
-        assert_eq!(bounds.len(), 16);
+        xr.end_session(first.session_id);
+        assert!(xr.begin_frame(first.session_id).is_none());
+        assert!(xr.begin_frame(second.session_id).is_some());
+    }
 
-        // Swapchain & stereo views
-        let sc = mgr
-            .create_swapchain(vr.session_id, 2048, 1024, 1, true, false, true)
+    fn emulated(mode: XrSessionMode, required: XrFeatures) -> (XrRuntimeManager, XrSessionInfo) {
+        let mut xr = XrRuntimeManager::new();
+        xr.set_emulated(true);
+        let info = xr
+            .request_session(&init(mode, required, XrFeatures::default()))
             .unwrap();
-        assert_eq!(sc.width, 2048);
+        (xr, info)
+    }
 
-        mgr.emulated_set_viewer_pose(vr.session_id, [1.0, 0.2, -0.5], [0.0, 0.0, 0.0, 1.0])
+    #[test]
+    fn an_emulated_headset_has_two_views_and_bounds() {
+        let (mut xr, info) = emulated(XrSessionMode::ImmersiveVr, XrFeatures::BOUNDED_FLOOR);
+        let id = info.session_id;
+        assert_eq!(info.environment_blend_mode, XrEnvironmentBlendMode::Opaque);
+        assert_eq!(info.interaction_mode, XrInteractionMode::WorldSpace);
+        assert_eq!(info.frame_rate, Some(90.0));
+        assert_eq!(info.supported_frame_rates, [72.0, 90.0, 120.0]);
+        assert!(info.features.contains(XrFeatures::LOCAL));
+        assert!(!info.features.contains(XrFeatures::UNBOUNDED));
+        assert_eq!(xr.bounds_geometry(id).unwrap().len(), 16);
+
+        assert_eq!(
+            xr.create_swapchain(id, 2048, 1024, None).unwrap().width,
+            2048
+        );
+        xr.emulated
+            .set_viewer_pose(id, [1.0, 0.2, -0.5], [0.0, 0.0, 0.0, 1.0])
             .unwrap();
-        let src_id = mgr
-            .emulated_add_input_source(
-                vr.session_id,
+        let frame = xr.begin_frame(id).unwrap();
+        assert_eq!(frame.views.len(), 2);
+        assert_eq!(
+            [frame.views[0].eye, frame.views[1].eye],
+            [XrEye::Left, XrEye::Right]
+        );
+        let ipd = frame.views[1].position[0] - frame.views[0].position[0];
+        assert!(approx(ipd, 0.064, 1e-6));
+        assert_eq!(frame.views[1].viewport.x, 1024);
+
+        xr.emulated.set_visibility(id, XrVisibilityState::Hidden);
+        let hidden = xr.begin_frame(id).unwrap();
+        assert!(!hidden.should_render);
+        assert!(hidden.viewer_pose.is_none());
+    }
+
+    #[test]
+    fn emulated_input_reports_its_events_and_profiles() {
+        let (mut xr, info) = emulated(XrSessionMode::ImmersiveAr, XrFeatures::default());
+        let id = info.session_id;
+        assert_eq!(
+            info.environment_blend_mode,
+            XrEnvironmentBlendMode::AlphaBlend
+        );
+        let source = xr
+            .emulated
+            .add_input_source(
+                id,
                 XrHandedness::Right,
                 XrTargetRayMode::TrackedPointer,
                 vec!["oculus-touch-v3".into()],
             )
             .unwrap();
-        mgr.emulated_trigger_select(vr.session_id, src_id, false);
-        mgr.emulated_trigger_squeeze(vr.session_id, src_id, true);
+        xr.emulated.trigger_select(id, source, false);
+        xr.emulated.trigger_squeeze(id, source, true);
 
-        let frame = mgr.begin_frame(vr.session_id).unwrap();
-        assert!(frame.should_render);
-        assert_eq!(frame.views.len(), 2);
-        assert_eq!(frame.views[0].eye, "left");
-        assert_eq!(frame.views[1].eye, "right");
-        assert!(approx(frame.views[1].position[0] - frame.views[0].position[0], 0.064, 1e-6));
+        let frame = xr.begin_frame(id).unwrap();
         assert_eq!(frame.input_sources.len(), 1);
-        assert_eq!(frame.input_sources[0].handedness, "right");
+        assert_eq!(frame.input_sources[0].handedness, XrHandedness::Right);
         assert!(frame.input_sources[0].gamepad.is_some());
-        mgr.end_frame(vr.session_id, sc.swapchain_id);
+        assert_eq!(xr.input_profiles(id, source), ["oculus-touch-v3"]);
 
-        let events = mgr.poll_events(vr.session_id);
-        let kinds: Vec<&str> = events.iter().map(|e| e.kind.as_str()).collect();
+        use XrEventKind::*;
+        let kinds: Vec<_> = xr.poll_events(id).iter().map(|event| event.kind).collect();
         assert_eq!(
             kinds,
-            vec![
-                "inputsourceschange",
-                "selectstart",
-                "select",
-                "selectend",
-                "squeezestart",
-                "squeezeend"
-            ]
+            [SelectStart, Select, SelectEnd, SqueezeStart, SqueezeEnd]
         );
 
-        // Frame rate change
-        let applied = mgr.update_target_frame_rate(vr.session_id, 120.0).unwrap();
-        assert_eq!(applied, 120.0);
-        let ev2 = mgr.poll_events(vr.session_id);
-        assert_eq!(ev2.len(), 1);
-        assert_eq!(ev2[0].kind, "frameratechange");
+        assert_eq!(xr.update_target_frame_rate(id, 120.0), Ok(120.0));
+        assert_eq!(
+            xr.poll_events(id),
+            [XrNativeEvent::frame_rate_change(120.0)]
+        );
+        assert!(xr.update_target_frame_rate(id, 61.0).is_err());
+    }
 
-        // Visibility hidden suppresses poses
-        mgr.emulated_set_visibility(vr.session_id, XrVisibilityState::Hidden);
-        let hidden_frame = mgr.begin_frame(vr.session_id).unwrap();
-        assert!(!hidden_frame.should_render);
-        assert!(hidden_frame.viewer_pose.is_none());
-
-        // End VR, now AR can start
-        mgr.end_session(vr.session_id);
-        let ar = mgr
-            .request_session(XrSessionMode::ImmersiveAr, &[], &[], None)
+    #[test]
+    fn a_packed_frame_is_as_long_as_its_counts_say() {
+        let (mut xr, info) = emulated(XrSessionMode::ImmersiveVr, XrFeatures::default());
+        let id = info.session_id;
+        let source = xr
+            .emulated
+            .add_input_source(
+                id,
+                XrHandedness::Left,
+                XrTargetRayMode::TrackedPointer,
+                Vec::new(),
+            )
             .unwrap();
-        assert_eq!(ar.environment_blend_mode, "alpha-blend");
-        mgr.end_session(ar.session_id);
+        xr.emulated.trigger_select(id, source, false);
+        let packed = xr.begin_frame_packed(id).to_vec();
+        const POSE: usize = 15;
+        const HEADER: usize = 7 + POSE + 3;
+        const VIEW: usize = 1 + 7 + 16 + 4 + 1;
+        const INPUT: usize = 3 + 2 * POSE + 2;
+        assert_eq!(packed[HEADER - 3..HEADER], [2.0, 1.0, 3.0]);
+        assert_eq!(packed.len(), HEADER + 2 * VIEW + INPUT + 4 * 3 + 4 + 3 * 2);
+        assert_eq!(xr.packed_frame(), packed);
+
+        let missing = xr.begin_frame_packed(99);
+        assert_eq!(missing, vec![0.0; HEADER]);
+    }
+
+    #[test]
+    fn enums_cross_as_their_position() {
+        assert_eq!(XrSessionMode::from_code(2), Ok(XrSessionMode::ImmersiveAr));
+        assert!(XrSessionMode::from_code(3).is_err());
+        assert_eq!("screen".parse(), Ok(XrTargetRayMode::Screen));
+        assert!("laser".parse::<XrTargetRayMode>().is_err());
     }
 }

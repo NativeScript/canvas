@@ -1463,6 +1463,68 @@ void WebGLRenderingContext::CreateFramebuffer(const v8::FunctionCallbackInfo<v8:
 
 }
 
+void WebGLRenderingContext::SetXRCompatible(const v8::FunctionCallbackInfo<v8::Value> &args) {
+    WebGLRenderingContext *ptr = GetPointer(args.This());
+    if (ptr != nullptr) {
+        canvas_native_webgl_set_xr_compatible(args[0]->BooleanValue(args.GetIsolate()), ptr->GetState());
+    }
+}
+
+void WebGLRenderingContext::CreateXRFramebuffer(const v8::FunctionCallbackInfo<v8::Value> &args) {
+    WebGLRenderingContext *ptr = GetPointer(args.This());
+    if (ptr == nullptr) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
+    auto isolate = args.GetIsolate();
+    auto context = isolate->GetCurrentContext();
+    auto buffer = canvas_native_webgl_create_xr_framebuffer(
+            args[0]->Uint32Value(context).FromMaybe(0),
+            args[1]->Uint32Value(context).FromMaybe(0),
+            args[2]->BooleanValue(isolate),
+            args[3]->BooleanValue(isolate),
+            args[4]->BooleanValue(isolate),
+            ptr->GetState());
+    if (buffer == 0) {
+        args.GetReturnValue().SetNull();
+        return;
+    }
+    args.GetReturnValue().Set(WebGLFramebuffer::NewInstance(isolate, new WebGLFramebuffer(buffer)));
+}
+
+static WebGLFramebuffer *XRFramebufferArg(const v8::Local<v8::Value> &value) {
+    return ObjectWrapperImpl::GetNativeType(value) == NativeType::WebGLFramebuffer
+           ? WebGLFramebuffer::GetPointer(value.As<v8::Object>()) : nullptr;
+}
+
+void WebGLRenderingContext::SetXRFramebufferActive(const v8::FunctionCallbackInfo<v8::Value> &args) {
+    WebGLRenderingContext *ptr = GetPointer(args.This());
+    auto framebuffer = XRFramebufferArg(args[0]);
+    if (ptr != nullptr && framebuffer != nullptr) {
+        canvas_native_webgl_set_xr_framebuffer_active(
+                framebuffer->GetFrameBuffer(), args[1]->BooleanValue(args.GetIsolate()), ptr->GetState());
+    }
+}
+
+void WebGLRenderingContext::AttachXRColorTexture(const v8::FunctionCallbackInfo<v8::Value> &args) {
+    WebGLRenderingContext *ptr = GetPointer(args.This());
+    auto framebuffer = XRFramebufferArg(args[0]);
+    if (ptr != nullptr && framebuffer != nullptr) {
+        canvas_native_webgl_attach_xr_color_texture(
+                framebuffer->GetFrameBuffer(),
+                args[1]->Uint32Value(args.GetIsolate()->GetCurrentContext()).FromMaybe(0),
+                ptr->GetState());
+    }
+}
+
+void WebGLRenderingContext::DestroyXRFramebuffer(const v8::FunctionCallbackInfo<v8::Value> &args) {
+    WebGLRenderingContext *ptr = GetPointer(args.This());
+    auto framebuffer = XRFramebufferArg(args[0]);
+    if (ptr != nullptr && framebuffer != nullptr) {
+        canvas_native_webgl_destroy_xr_framebuffer(framebuffer->GetFrameBuffer(), ptr->GetState());
+    }
+}
+
 void WebGLRenderingContext::CreateProgram(const v8::FunctionCallbackInfo<v8::Value> &args) {
     WebGLRenderingContext *ptr = GetPointer(args.This());
     if (ptr == nullptr) {
@@ -6370,6 +6432,31 @@ WebGLRenderingContext::SetMethods(v8::Isolate *isolate, const v8::Local<v8::Obje
     tmpl->Set(
             ConvertToV8String(isolate, "createFramebuffer"),
             v8::FunctionTemplate::New(isolate, &CreateFramebuffer)
+    );
+
+    tmpl->Set(
+            ConvertToV8String(isolate, "setXRCompatible"),
+            v8::FunctionTemplate::New(isolate, &SetXRCompatible)
+    );
+
+    tmpl->Set(
+            ConvertToV8String(isolate, "__createXROpaqueFramebuffer"),
+            v8::FunctionTemplate::New(isolate, &CreateXRFramebuffer)
+    );
+
+    tmpl->Set(
+            ConvertToV8String(isolate, "__setXROpaqueFramebufferActive"),
+            v8::FunctionTemplate::New(isolate, &SetXRFramebufferActive)
+    );
+
+    tmpl->Set(
+            ConvertToV8String(isolate, "__attachXRColorTexture"),
+            v8::FunctionTemplate::New(isolate, &AttachXRColorTexture)
+    );
+
+    tmpl->Set(
+            ConvertToV8String(isolate, "__destroyXROpaqueFramebuffer"),
+            v8::FunctionTemplate::New(isolate, &DestroyXRFramebuffer)
     );
 
     tmpl->Set(

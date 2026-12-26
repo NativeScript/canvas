@@ -1,96 +1,74 @@
-use std::collections::{HashMap, VecDeque};
+//! A software headset for tests, on every platform. Off unless `NSC_WEBXR_EMULATED=1` or
+//! `set_emulated(true)`.
+
+use std::collections::HashMap;
 use std::f64::consts::FRAC_PI_2;
 use std::time::Instant;
 
 use crate::backend::XrBackend;
+use crate::graphics::XrGraphicsBinding;
 use crate::math::{normalize_quat, perspective_asymmetric, perspective_symmetric, RigidTransform};
 use crate::types::{
-    XrEnvironmentBlendMode, XrError, XrEye, XrGraphicsBinding, XrHandedness, XrInteractionMode,
-    XrNativeEvent, XrNativeFrame, XrNativeGamepad, XrNativeGamepadButton, XrNativeInputSource,
-    XrNativePose, XrNativeView, XrNativeViewport, XrSessionInfo, XrSessionMode, XrSwapchainInfo,
-    XrTargetRayMode, XrVisibilityState,
+    XrEnvironmentBlendMode, XrError, XrEventKind, XrEye, XrFeatures, XrHandedness,
+    XrInteractionMode, XrNativeEvent, XrNativeFrame, XrNativeGamepad, XrNativeGamepadButton,
+    XrNativeInputSource, XrNativePose, XrNativeView, XrNativeViewport, XrReferenceSpaceType,
+    XrSessionInfo, XrSessionInit, XrSessionMode, XrSwapchainInfo, XrTargetRayMode,
+    XrVisibilityState,
 };
 
 const SUPPORTED_FRAME_RATES: [f64; 3] = [72.0, 90.0, 120.0];
 const DEFAULT_FRAME_RATE: f64 = 90.0;
-const DEFAULT_STEREO_WIDTH: u32 = 2048;
-const DEFAULT_STEREO_HEIGHT: u32 = 1024;
-const HALF_IPD_METERS: f64 = 0.032; // 64mm IPD
+const HALF_IPD_METERS: f64 = 0.032;
 const FLOOR_EYE_HEIGHT: f64 = 1.6;
-
-struct EmulatedSwapchain {
-    width: u32,
-    height: u32,
-    _sample_count: u32,
-    image_index: u32,
-}
+const FEATURES: XrFeatures = XrFeatures::VIEWER
+    .with(XrFeatures::LOCAL)
+    .with(XrFeatures::LOCAL_FLOOR)
+    .with(XrFeatures::BOUNDED_FLOOR)
+    .with(XrFeatures::UNBOUNDED);
 
 struct EmulatedInputSource {
     id: u32,
     handedness: XrHandedness,
     target_ray_mode: XrTargetRayMode,
     profiles: Vec<String>,
-    select_pressed: bool,
-    squeeze_pressed: bool,
 }
 
 struct EmulatedSession {
     mode: XrSessionMode,
     visibility_state: XrVisibilityState,
-    enabled_features: Vec<String>,
+    features: XrFeatures,
     depth_near: f64,
     depth_far: f64,
     inline_vertical_fov: f64,
     frame_rate: f64,
-    viewer_transform: RigidTransform,
+    viewer: RigidTransform,
     width: u32,
     height: u32,
-    swapchains: HashMap<u32, EmulatedSwapchain>,
-    active_swapchain: Option<u32>,
     input_sources: Vec<EmulatedInputSource>,
     next_source_id: u32,
-    events: VecDeque<XrNativeEvent>,
+    events: Vec<XrNativeEvent>,
     started_at: Instant,
-    frame_counter: u64,
 }
 
-/// Deterministic software WebXR backend compiled on ALL targets.
-/// OFF by default; enabled ONLY when `NSC_WEBXR_EMULATED=1` or `xr_set_emulated(true)`.
+#[derive(Default)]
 pub struct EmulatedXrBackend {
     sessions: HashMap<u32, EmulatedSession>,
 }
 
-impl Default for EmulatedXrBackend {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl EmulatedXrBackend {
-    pub fn new() -> Self {
-        Self {
-            sessions: HashMap::new(),
-        }
-    }
-
-    fn is_supported_feature(feature: &str) -> bool {
-        matches!(
-            feature,
-            "viewer" | "local" | "local-floor" | "bounded-floor" | "unbounded"
-        )
+    fn session(&mut self, session_id: u32) -> Result<&mut EmulatedSession, XrError> {
+        self.sessions
+            .get_mut(&session_id)
+            .ok_or_else(|| XrError::invalid_state("Emulated session not found"))
     }
 
     pub fn set_viewer_pose(
         &mut self,
         session_id: u32,
-        pos: [f64; 3],
-        ori: [f64; 4],
+        position: [f64; 3],
+        orientation: [f64; 4],
     ) -> Result<(), XrError> {
-        let session = self
-            .sessions
-            .get_mut(&session_id)
-            .ok_or_else(|| XrError::invalid_state("Emulated session not found"))?;
-        session.viewer_transform = RigidTransform::new(pos, ori)?;
+        self.session(session_id)?.viewer = RigidTransform::new(position, orientation)?;
         Ok(())
     }
 
@@ -101,10 +79,7 @@ impl EmulatedXrBackend {
         target_ray_mode: XrTargetRayMode,
         profiles: Vec<String>,
     ) -> Result<u32, XrError> {
-        let session = self
-            .sessions
-            .get_mut(&session_id)
-            .ok_or_else(|| XrError::invalid_state("Emulated session not found"))?;
+        let session = self.session(session_id)?;
         let id = session.next_source_id;
         session.next_source_id += 1;
         session.input_sources.push(EmulatedInputSource {
@@ -112,181 +87,175 @@ impl EmulatedXrBackend {
             handedness,
             target_ray_mode,
             profiles,
-            select_pressed: false,
-            squeeze_pressed: false,
         });
-        session
-            .events
-            .push_back(XrNativeEvent::input_sources_change(vec![id], Vec::new()));
         Ok(id)
     }
 
     pub fn remove_input_source(&mut self, session_id: u32, source_id: u32) {
-        let Some(session) = self.sessions.get_mut(&session_id) else {
-            return;
-        };
-        let before = session.input_sources.len();
-        session.input_sources.retain(|s| s.id != source_id);
-        if session.input_sources.len() != before {
+        if let Ok(session) = self.session(session_id) {
             session
-                .events
-                .push_back(XrNativeEvent::input_sources_change(
-                    Vec::new(),
-                    vec![source_id],
-                ));
+                .input_sources
+                .retain(|source| source.id != source_id);
+        }
+    }
+
+    fn act(&mut self, session_id: u32, source_id: u32, kinds: &[XrEventKind]) {
+        if let Ok(session) = self.session(session_id) {
+            if session
+                .input_sources
+                .iter()
+                .any(|source| source.id == source_id)
+            {
+                session.events.extend(
+                    kinds
+                        .iter()
+                        .map(|&kind| XrNativeEvent::input(kind, source_id)),
+                );
+            }
         }
     }
 
     pub fn trigger_select(&mut self, session_id: u32, source_id: u32, cancelled: bool) {
-        let Some(session) = self.sessions.get_mut(&session_id) else {
-            return;
+        use XrEventKind::{Select, SelectEnd, SelectStart};
+        let kinds: &[_] = if cancelled {
+            &[SelectStart, SelectEnd]
+        } else {
+            &[SelectStart, Select, SelectEnd]
         };
-        if let Some(src) = session.input_sources.iter_mut().find(|s| s.id == source_id) {
-            src.select_pressed = !cancelled;
-            session
-                .events
-                .push_back(XrNativeEvent::input_action("selectstart", source_id));
-            if !cancelled {
-                session
-                    .events
-                    .push_back(XrNativeEvent::input_action("select", source_id));
-            }
-            session
-                .events
-                .push_back(XrNativeEvent::input_action("selectend", source_id));
-            src.select_pressed = false;
-        }
+        self.act(session_id, source_id, kinds);
     }
 
     pub fn trigger_squeeze(&mut self, session_id: u32, source_id: u32, cancelled: bool) {
-        let Some(session) = self.sessions.get_mut(&session_id) else {
-            return;
+        use XrEventKind::{Squeeze, SqueezeEnd, SqueezeStart};
+        let kinds: &[_] = if cancelled {
+            &[SqueezeStart, SqueezeEnd]
+        } else {
+            &[SqueezeStart, Squeeze, SqueezeEnd]
         };
-        if let Some(src) = session.input_sources.iter_mut().find(|s| s.id == source_id) {
-            src.squeeze_pressed = !cancelled;
-            session
-                .events
-                .push_back(XrNativeEvent::input_action("squeezestart", source_id));
-            if !cancelled {
-                session
-                    .events
-                    .push_back(XrNativeEvent::input_action("squeeze", source_id));
-            }
-            session
-                .events
-                .push_back(XrNativeEvent::input_action("squeezeend", source_id));
-            src.squeeze_pressed = false;
-        }
+        self.act(session_id, source_id, kinds);
     }
 
     pub fn set_visibility(&mut self, session_id: u32, state: XrVisibilityState) {
-        let Some(session) = self.sessions.get_mut(&session_id) else {
-            return;
-        };
-        if session.visibility_state != state {
-            session.visibility_state = state;
-            session
-                .events
-                .push_back(XrNativeEvent::visibility_change(state));
+        if let Ok(session) = self.session(session_id) {
+            if session.visibility_state != state {
+                session.visibility_state = state;
+                session.events.push(XrNativeEvent::visibility_change(state));
+            }
         }
     }
 
     pub fn trigger_reset(&mut self, session_id: u32) {
-        let Some(session) = self.sessions.get_mut(&session_id) else {
-            return;
-        };
-        session
-            .events
-            .push_back(XrNativeEvent::reset(Some("local-floor")));
+        if let Ok(session) = self.session(session_id) {
+            session
+                .events
+                .push(XrNativeEvent::reset(Some(XrReferenceSpaceType::LocalFloor)));
+        }
+    }
+}
+
+fn pose(transform: &RigidTransform, emulated_position: bool) -> XrNativePose {
+    XrNativePose {
+        position: transform.position,
+        orientation: transform.orientation,
+        emulated_position,
+        velocity: None,
+    }
+}
+
+impl EmulatedSession {
+    /// `position` from the viewer, facing the same way.
+    fn beside_viewer(&self, position: [f64; 3]) -> RigidTransform {
+        self.viewer.mul(&RigidTransform {
+            position,
+            orientation: [0.0, 0.0, 0.0, 1.0],
+        })
     }
 
-    fn build_input_sources(session: &EmulatedSession) -> Vec<XrNativeInputSource> {
-        session
-            .input_sources
+    fn input_sources(&self) -> Vec<XrNativeInputSource> {
+        self.input_sources
             .iter()
-            .map(|src| {
-                let side_x = match src.handedness {
+            .map(|source| {
+                let x = match source.handedness {
                     XrHandedness::Left => -0.25,
                     XrHandedness::Right => 0.25,
                     XrHandedness::None => 0.0,
                 };
-                let ray_local = RigidTransform {
-                    position: [side_x, -0.2, -0.45],
-                    orientation: [0.0, 0.0, 0.0, 1.0],
-                };
-                let ray_world = session.viewer_transform.mul(&ray_local);
-                let grip_local = RigidTransform {
-                    position: [side_x, -0.22, -0.4],
-                    orientation: [0.0, 0.0, 0.0, 1.0],
-                };
-                let grip_world = session.viewer_transform.mul(&grip_local);
-
-                let grip_pose = match src.target_ray_mode {
-                    XrTargetRayMode::TrackedPointer => Some(XrNativePose {
-                        position: grip_world.position,
-                        orientation: grip_world.orientation,
-                        emulated_position: false,
-                        linear_velocity: None,
-                        angular_velocity: None,
-                    }),
-                    _ => None,
-                };
-
-                let gamepad = match src.target_ray_mode {
-                    XrTargetRayMode::TrackedPointer => Some(XrNativeGamepad {
-                        connected: true,
-                        buttons: vec![
-                            XrNativeGamepadButton {
-                                pressed: src.select_pressed,
-                                touched: src.select_pressed,
-                                value: if src.select_pressed { 1.0 } else { 0.0 },
-                            },
-                            XrNativeGamepadButton {
-                                pressed: src.squeeze_pressed,
-                                touched: src.squeeze_pressed,
-                                value: if src.squeeze_pressed { 1.0 } else { 0.0 },
-                            },
-                            XrNativeGamepadButton {
-                                pressed: false,
-                                touched: false,
-                                value: 0.0,
-                            },
-                            XrNativeGamepadButton {
-                                pressed: false,
-                                touched: false,
-                                value: 0.0,
-                            },
-                        ],
-                        axes: vec![0.0, 0.0, 0.0, 0.0],
-                    }),
-                    _ => None,
-                };
-
+                let tracked = source.target_ray_mode == XrTargetRayMode::TrackedPointer;
                 XrNativeInputSource {
-                    id: src.id,
-                    handedness: src.handedness.as_str().to_string(),
-                    target_ray_mode: src.target_ray_mode.as_str().to_string(),
-                    profiles: src.profiles.clone(),
-                    target_ray_pose: Some(XrNativePose {
-                        position: ray_world.position,
-                        orientation: ray_world.orientation,
-                        emulated_position: false,
-                        linear_velocity: None,
-                        angular_velocity: None,
+                    id: source.id,
+                    handedness: source.handedness,
+                    target_ray_mode: source.target_ray_mode,
+                    target_ray_pose: Some(pose(&self.beside_viewer([x, -0.2, -0.45]), false)),
+                    grip_pose: tracked.then(|| pose(&self.beside_viewer([x, -0.22, -0.4]), false)),
+                    gamepad: tracked.then(|| XrNativeGamepad {
+                        buttons: vec![XrNativeGamepadButton::default(); 4],
+                        axes: vec![0.0; 4],
                     }),
-                    grip_pose,
-                    gamepad,
                 }
             })
             .collect()
     }
+
+    fn views(&self) -> Vec<XrNativeView> {
+        if !self.mode.is_immersive() {
+            return vec![XrNativeView {
+                eye: XrEye::None,
+                position: self.viewer.position,
+                orientation: self.viewer.orientation,
+                projection_matrix: perspective_symmetric(
+                    self.inline_vertical_fov,
+                    self.width as f64 / self.height as f64,
+                    self.depth_near,
+                    self.depth_far,
+                ),
+                viewport: XrNativeViewport {
+                    x: 0,
+                    y: 0,
+                    width: self.width,
+                    height: self.height,
+                },
+                recommended_viewport_scale: None,
+            }];
+        }
+        let half = (self.width / 2).max(1);
+        // Wider towards the temples than the nose, as headset lenses are.
+        [
+            (XrEye::Left, -HALF_IPD_METERS, [-0.82, 0.72], [0, half]),
+            (
+                XrEye::Right,
+                HALF_IPD_METERS,
+                [-0.72, 0.82],
+                [half, self.width - half],
+            ),
+        ]
+        .map(|(eye, offset, [left, right], [x, width])| {
+            let eye_pose = self.beside_viewer([offset, 0.0, 0.0]);
+            XrNativeView {
+                eye,
+                position: eye_pose.position,
+                orientation: eye_pose.orientation,
+                projection_matrix: perspective_asymmetric(
+                    left,
+                    right,
+                    0.78,
+                    -0.78,
+                    self.depth_near,
+                    self.depth_far,
+                ),
+                viewport: XrNativeViewport {
+                    x,
+                    y: 0,
+                    width,
+                    height: self.height,
+                },
+                recommended_viewport_scale: Some(1.0),
+            }
+        })
+        .to_vec()
+    }
 }
 
 impl XrBackend for EmulatedXrBackend {
-    fn name(&self) -> &'static str {
-        "emulated"
-    }
-
     fn is_session_supported(&mut self, _mode: XrSessionMode) -> bool {
         true
     }
@@ -294,109 +263,54 @@ impl XrBackend for EmulatedXrBackend {
     fn request_session(
         &mut self,
         session_id: u32,
-        mode: XrSessionMode,
-        required_features: &[String],
-        optional_features: &[String],
-        graphics_binding: Option<&XrGraphicsBinding>,
+        init: &XrSessionInit,
     ) -> Result<XrSessionInfo, XrError> {
-        let mut enabled = if mode.is_immersive() {
-            vec!["viewer".to_string(), "local".to_string()]
-        } else {
-            vec!["viewer".to_string()]
-        };
-
-        for feat in required_features {
-            if !Self::is_supported_feature(feat) {
-                return Err(XrError::not_supported(format!(
-                    "Emulated XR backend does not support required feature '{feat}'"
-                )));
-            }
-            if !enabled.iter().any(|e| e == feat) {
-                enabled.push(feat.clone());
-            }
-        }
-
-        for feat in optional_features {
-            if Self::is_supported_feature(feat) && !enabled.iter().any(|e| e == feat) {
-                enabled.push(feat.clone());
-            }
-        }
-
-        let (blend_mode, interaction_mode, default_w, default_h) = match mode {
-            XrSessionMode::Inline => (
-                XrEnvironmentBlendMode::Opaque,
-                XrInteractionMode::ScreenSpace,
-                1280,
-                720,
-            ),
-            XrSessionMode::ImmersiveVr => (
-                XrEnvironmentBlendMode::Opaque,
-                XrInteractionMode::WorldSpace,
-                DEFAULT_STEREO_WIDTH,
-                DEFAULT_STEREO_HEIGHT,
-            ),
-            XrSessionMode::ImmersiveAr => (
-                XrEnvironmentBlendMode::AlphaBlend,
-                XrInteractionMode::WorldSpace,
-                DEFAULT_STEREO_WIDTH,
-                DEFAULT_STEREO_HEIGHT,
-            ),
-        };
-
-        let width = graphics_binding
-            .and_then(|b| b.width)
-            .unwrap_or(default_w)
-            .max(2);
-        let height = graphics_binding
-            .and_then(|b| b.height)
-            .unwrap_or(default_h)
-            .max(1);
-
-        let frame_rate = if mode.is_immersive() {
-            Some(DEFAULT_FRAME_RATE)
-        } else {
-            None
-        };
-        let supported_frame_rates = if mode.is_immersive() {
-            Some(SUPPORTED_FRAME_RATES.to_vec())
-        } else {
-            None
-        };
-
+        let mode = init.mode;
+        let features = init.enable(FEATURES)?;
+        let immersive = mode.is_immersive();
+        let (width, height) = if immersive { (2048, 1024) } else { (1280, 720) };
         self.sessions.insert(
             session_id,
             EmulatedSession {
                 mode,
                 visibility_state: XrVisibilityState::Visible,
-                enabled_features: enabled.clone(),
+                features,
                 depth_near: 0.1,
                 depth_far: 1000.0,
                 inline_vertical_fov: FRAC_PI_2,
                 frame_rate: DEFAULT_FRAME_RATE,
-                viewer_transform: RigidTransform::identity(),
+                viewer: RigidTransform::identity(),
                 width,
                 height,
-                swapchains: HashMap::new(),
-                active_swapchain: None,
                 input_sources: Vec::new(),
                 next_source_id: 1,
-                events: VecDeque::new(),
+                events: Vec::new(),
                 started_at: Instant::now(),
-                frame_counter: 0,
             },
         );
-
         Ok(XrSessionInfo {
             session_id,
-            mode: mode.as_str().to_string(),
-            environment_blend_mode: blend_mode.as_str().to_string(),
-            interaction_mode: interaction_mode.as_str().to_string(),
-            visibility_state: XrVisibilityState::Visible.as_str().to_string(),
-            enabled_features: enabled,
+            environment_blend_mode: if mode == XrSessionMode::ImmersiveAr {
+                XrEnvironmentBlendMode::AlphaBlend
+            } else {
+                XrEnvironmentBlendMode::Opaque
+            },
+            interaction_mode: if immersive {
+                XrInteractionMode::WorldSpace
+            } else {
+                XrInteractionMode::ScreenSpace
+            },
+            visibility_state: XrVisibilityState::Visible,
+            features,
             recommended_width: width,
             recommended_height: height,
-            frame_rate,
-            supported_frame_rates,
+            renders_to_canvas: !immersive,
+            frame_rate: immersive.then_some(DEFAULT_FRAME_RATE),
+            supported_frame_rates: if immersive {
+                SUPPORTED_FRAME_RATES.to_vec()
+            } else {
+                Vec::new()
+            },
         })
     }
 
@@ -411,10 +325,7 @@ impl XrBackend for EmulatedXrBackend {
         depth_far: f64,
         inline_vertical_fov: Option<f64>,
     ) -> Result<(), XrError> {
-        let session = self
-            .sessions
-            .get_mut(&session_id)
-            .ok_or_else(|| XrError::invalid_state("Emulated session not found"))?;
+        let session = self.session(session_id)?;
         if depth_near.is_finite() && depth_near > 0.0 {
             session.depth_near = depth_near;
         }
@@ -422,60 +333,36 @@ impl XrBackend for EmulatedXrBackend {
             session.depth_far = depth_far;
         }
         if let Some(fov) = inline_vertical_fov {
-            if session.mode.is_immersive() {
-                return Err(XrError::invalid_state(
-                    "inlineVerticalFieldOfView cannot be set on an immersive session",
-                ));
-            }
-            if fov.is_finite() && fov > 0.0 && fov < std::f64::consts::PI {
-                session.inline_vertical_fov = fov;
-            }
+            session.inline_vertical_fov = fov;
         }
         Ok(())
     }
 
     fn update_target_frame_rate(&mut self, session_id: u32, rate: f64) -> Result<f64, XrError> {
-        let session = self
-            .sessions
-            .get_mut(&session_id)
-            .ok_or_else(|| XrError::invalid_state("Emulated session not found"))?;
+        let session = self.session(session_id)?;
         if !session.mode.is_immersive() {
             return Err(XrError::invalid_state(
                 "updateTargetFrameRate is not supported on inline sessions",
             ));
         }
         let matched = SUPPORTED_FRAME_RATES
-            .iter()
-            .copied()
-            .find(|&supported| (supported - rate).abs() < 0.5)
+            .into_iter()
+            .find(|supported| (supported - rate).abs() < 0.5)
             .ok_or_else(|| {
-                XrError::invalid_state(format!(
-                    "Requested frame rate {rate} is not in supportedFrameRates"
-                ))
+                XrError::invalid_state(format!("{rate} is not in supportedFrameRates"))
             })?;
         session.frame_rate = matched;
         session
             .events
-            .push_back(XrNativeEvent::frame_rate_change(matched));
+            .push(XrNativeEvent::frame_rate_change(matched));
         Ok(matched)
     }
 
-    fn get_bounds_geometry(&self, session_id: u32) -> Option<Vec<f64>> {
-        let session = self.sessions.get(&session_id)?;
-        if !session
-            .enabled_features
-            .iter()
-            .any(|f| f == "bounded-floor")
-        {
-            return None;
-        }
-        // 4-corner clockwise 2m x 2m polygon on Y=0 plane: (x, y, z, w) per vertex
-        Some(vec![
-            -1.0, 0.0, -1.0, 1.0, // front-left
-            1.0, 0.0, -1.0, 1.0, // front-right
-            1.0, 0.0, 1.0, 1.0, // back-right
-            -1.0, 0.0, 1.0, 1.0, // back-left
-        ])
+    fn bounds_geometry(&self, session_id: u32) -> Option<Vec<f64>> {
+        self.sessions
+            .get(&session_id)
+            .filter(|session| session.features.contains(XrFeatures::BOUNDED_FLOOR))
+            .map(|_| rectangle(1.0, 1.0))
     }
 
     fn create_swapchain(
@@ -484,200 +371,61 @@ impl XrBackend for EmulatedXrBackend {
         swapchain_id: u32,
         width: u32,
         height: u32,
-        sample_count: u32,
-        _depth: bool,
-        _stencil: bool,
-        _alpha: bool,
+        _binding: Option<XrGraphicsBinding>,
     ) -> Result<XrSwapchainInfo, XrError> {
-        let session = self
-            .sessions
-            .get_mut(&session_id)
-            .ok_or_else(|| XrError::invalid_state("Emulated session not found"))?;
-        let w = width.max(2);
-        let h = height.max(1);
-        let sc = sample_count.max(1);
-        session.swapchains.insert(
-            swapchain_id,
-            EmulatedSwapchain {
-                width: w,
-                height: h,
-                _sample_count: sc,
-                image_index: 0,
-            },
-        );
-        session.active_swapchain = Some(swapchain_id);
+        let session = self.session(session_id)?;
+        session.width = width.max(2);
+        session.height = height.max(1);
         Ok(XrSwapchainInfo {
             swapchain_id,
-            width: w,
-            height: h,
-            sample_count: sc,
-            color_texture: 0,
-            depth_texture: 0,
-            native_handle: 0.0,
+            width: session.width,
+            height: session.height,
         })
-    }
-
-    fn destroy_swapchain(&mut self, session_id: u32, swapchain_id: u32) {
-        if let Some(session) = self.sessions.get_mut(&session_id) {
-            session.swapchains.remove(&swapchain_id);
-            if session.active_swapchain == Some(swapchain_id) {
-                session.active_swapchain = session.swapchains.keys().copied().next();
-            }
-        }
     }
 
     fn begin_frame(&mut self, session_id: u32) -> Option<XrNativeFrame> {
-        let session = self.sessions.get_mut(&session_id)?;
-        session.frame_counter += 1;
-
-        let elapsed_ms = session.started_at.elapsed().as_secs_f64() * 1000.0;
-        let predicted_ms = elapsed_ms + (1000.0 / session.frame_rate);
-
-        let (fb_w, fb_h, img_idx) = if let Some(sc_id) = session.active_swapchain {
-            if let Some(sc) = session.swapchains.get_mut(&sc_id) {
-                let idx = sc.image_index;
-                sc.image_index = (sc.image_index + 1) % 3;
-                (sc.width, sc.height, Some(idx))
-            } else {
-                (session.width, session.height, None)
-            }
-        } else {
-            (session.width, session.height, None)
-        };
-
-        if session.visibility_state == XrVisibilityState::Hidden {
-            return Some(XrNativeFrame {
-                predicted_display_time: predicted_ms,
-                should_render: false,
-                visibility_state: XrVisibilityState::Hidden.as_str().to_string(),
-                viewer_pose: None,
-                floor_offset_y: FLOOR_EYE_HEIGHT,
-                views: Vec::new(),
-                input_sources: Self::build_input_sources(session),
-                swapchain_image_index: img_idx,
-                color_texture: 0,
-                color_texture_native_handle: 0,
-            });
+        let session = self.sessions.get(&session_id)?;
+        let now = session.started_at.elapsed().as_secs_f64() * 1000.0;
+        let mut frame = XrNativeFrame::hidden(now + 1000.0 / session.frame_rate);
+        frame.floor_offset_y = FLOOR_EYE_HEIGHT;
+        frame.input_sources = session.input_sources();
+        frame.visibility_state = session.visibility_state;
+        if session.visibility_state != XrVisibilityState::Hidden {
+            frame.should_render = true;
+            frame.viewer_pose = Some(pose(&session.viewer, !session.mode.is_immersive()));
+            frame.views = session.views();
         }
-
-        let viewer_pose = XrNativePose {
-            position: session.viewer_transform.position,
-            orientation: session.viewer_transform.orientation,
-            emulated_position: !session.mode.is_immersive(),
-            linear_velocity: None,
-            angular_velocity: None,
-        };
-
-        let views = if session.mode.is_immersive() {
-            let half_w = (fb_w / 2).max(1);
-            let left_offset = RigidTransform {
-                position: [-HALF_IPD_METERS, 0.0, 0.0],
-                orientation: [0.0, 0.0, 0.0, 1.0],
-            };
-            let right_offset = RigidTransform {
-                position: [HALF_IPD_METERS, 0.0, 0.0],
-                orientation: [0.0, 0.0, 0.0, 1.0],
-            };
-            let left_pose = session.viewer_transform.mul(&left_offset);
-            let right_pose = session.viewer_transform.mul(&right_offset);
-
-            // Asymmetric stereo frustum matching typical HMD optics (wider temporal than nasal FOV)
-            let left_proj = perspective_asymmetric(
-                -0.82,
-                0.72,
-                0.78,
-                -0.78,
-                session.depth_near,
-                session.depth_far,
-            );
-            let right_proj = perspective_asymmetric(
-                -0.72,
-                0.82,
-                0.78,
-                -0.78,
-                session.depth_near,
-                session.depth_far,
-            );
-
-            vec![
-                XrNativeView {
-                    eye: XrEye::Left.as_str().to_string(),
-                    position: left_pose.position,
-                    orientation: left_pose.orientation,
-                    projection_matrix: left_proj,
-                    viewport: XrNativeViewport {
-                        x: 0,
-                        y: 0,
-                        width: half_w,
-                        height: fb_h,
-                    },
-                    recommended_viewport_scale: Some(1.0),
-                },
-                XrNativeView {
-                    eye: XrEye::Right.as_str().to_string(),
-                    position: right_pose.position,
-                    orientation: right_pose.orientation,
-                    projection_matrix: right_proj,
-                    viewport: XrNativeViewport {
-                        x: half_w,
-                        y: 0,
-                        width: fb_w - half_w,
-                        height: fb_h,
-                    },
-                    recommended_viewport_scale: Some(1.0),
-                },
-            ]
-        } else {
-            let aspect = fb_w as f64 / fb_h.max(1) as f64;
-            let proj = perspective_symmetric(
-                session.inline_vertical_fov,
-                aspect,
-                session.depth_near,
-                session.depth_far,
-            );
-            vec![XrNativeView {
-                eye: XrEye::None.as_str().to_string(),
-                position: session.viewer_transform.position,
-                orientation: session.viewer_transform.orientation,
-                projection_matrix: proj,
-                viewport: XrNativeViewport {
-                    x: 0,
-                    y: 0,
-                    width: fb_w,
-                    height: fb_h,
-                },
-                recommended_viewport_scale: None,
-            }]
-        };
-
-        Some(XrNativeFrame {
-            predicted_display_time: predicted_ms,
-            should_render: true,
-            visibility_state: session.visibility_state.as_str().to_string(),
-            viewer_pose: Some(viewer_pose),
-            floor_offset_y: FLOOR_EYE_HEIGHT,
-            views,
-            input_sources: Self::build_input_sources(session),
-            swapchain_image_index: img_idx,
-            color_texture: 0,
-            color_texture_native_handle: 0,
-        })
+        Some(frame)
     }
 
-    fn end_frame(&mut self, _session_id: u32, _swapchain_id: u32) {}
-
-    fn poll_events(&mut self, session_id: u32) -> Vec<XrNativeEvent> {
-        let Some(session) = self.sessions.get_mut(&session_id) else {
-            return Vec::new();
-        };
-        session.events.drain(..).collect()
-    }
-
-    fn set_inline_orientation(&mut self, session_id: u32, quat: [f64; 4]) {
-        if let Some(session) = self.sessions.get_mut(&session_id) {
-            if let Ok(q) = normalize_quat(quat) {
-                session.viewer_transform.orientation = q;
-            }
+    fn poll_events(&mut self, session_id: u32, events: &mut Vec<XrNativeEvent>) {
+        if let Ok(session) = self.session(session_id) {
+            events.append(&mut session.events);
         }
     }
+
+    fn input_profiles(&self, session_id: u32, source_id: u32) -> Vec<String> {
+        self.sessions
+            .get(&session_id)
+            .and_then(|session| session.input_sources.iter().find(|s| s.id == source_id))
+            .map(|source| source.profiles.clone())
+            .unwrap_or_default()
+    }
+
+    fn set_inline_orientation(&mut self, session_id: u32, orientation: [f64; 4]) {
+        if let (Ok(session), Ok(orientation)) =
+            (self.session(session_id), normalize_quat(orientation))
+        {
+            session.viewer.orientation = orientation;
+        }
+    }
+}
+
+/// Clockwise from the front left, on the floor.
+pub(crate) fn rectangle(half_width: f64, half_depth: f64) -> Vec<f64> {
+    let (w, d) = (half_width, half_depth);
+    [[-w, -d], [w, -d], [w, d], [-w, d]]
+        .into_iter()
+        .flat_map(|[x, z]| [x, 0.0, z, 1.0])
+        .collect()
 }

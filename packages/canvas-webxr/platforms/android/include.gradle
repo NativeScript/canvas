@@ -1,20 +1,12 @@
-android {
-    compileOptions {
-		sourceCompatibility JavaVersion.VERSION_17
-		targetCompatibility JavaVersion.VERSION_17
-	}
-    sourceSets {
-        main {
-            def pluginDir = buildscript.sourceFile?.parentFile
-            if (pluginDir != null) {
-                jniLibs.srcDirs += [new File(pluginDir, 'jniLibs')]
-            } else {
-                jniLibs.srcDirs += ['jniLibs']
-            }
-        }
-    }
+dependencies {
+    // Keep in step with tools/scripts/download-openxr.sh.
+    implementation "org.khronos.openxr:openxr_loader_for_android:1.1.65"
 }
 
-dependencies {
-    implementation "androidx.annotation:annotation:1.8.1"
+// The loader asks for API 24. Apps with a lower minimum keep it, older devices only get inline sessions.
+def manifestOverlay = new File(buildscript.sourceFile.parentFile, "openxr-manifest.xml").canonicalPath
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.sources.manifests.addStaticManifestFile(manifestOverlay)
+    }
 }

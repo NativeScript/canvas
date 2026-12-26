@@ -32,8 +32,6 @@ members = [
     "crates/canvas-jolt-c",
     "crates/canvas-jolt-napi",
     "crates/canvas-webxr",
-    "crates/canvas-webxr-napi",
-    "crates/canvas-webxr-android",
 ]
 
 [profile.release]

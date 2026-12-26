@@ -411,14 +411,14 @@ macro_rules! impl_webgl_context {
     }
 
     #[napi]
-    pub fn framebuffer_renderbuffer(&self, Idl(target): Idl<u32>, Idl(attachment): Idl<u32>, Idl(renderbuffertarget): Idl<u32>, renderbuffer: ClassInstance<WebGLRenderbuffer>) {
-        canvas_c::canvas_native_webgl_framebuffer_renderbuffer(target, attachment, renderbuffertarget, renderbuffer.0, self.state)
+    pub fn framebuffer_renderbuffer(&self, Idl(target): Idl<u32>, Idl(attachment): Idl<u32>, Idl(renderbuffertarget): Idl<u32>, renderbuffer: crate::gl::GLObject<WebGLRenderbuffer>) {
+        canvas_c::canvas_native_webgl_framebuffer_renderbuffer(target, attachment, renderbuffertarget, renderbuffer.name(|r| r.0), self.state)
     }
 
     #[napi]
-    pub fn framebuffer_texture_2_d(&self, Idl(target): Idl<u32>, Idl(attachment): Idl<u32>, Idl(textarget): Idl<u32>, texture: ClassInstance<WebGLTexture>, Idl(level): Idl<i32>) {
+    pub fn framebuffer_texture_2_d(&self, Idl(target): Idl<u32>, Idl(attachment): Idl<u32>, Idl(textarget): Idl<u32>, texture: crate::gl::GLObject<WebGLTexture>, Idl(level): Idl<i32>) {
         canvas_c::canvas_native_webgl_framebuffer_texture2d(
-            target, attachment, textarget, texture.0, level, self.state,
+            target, attachment, textarget, texture.name(|t| t.0), level, self.state,
         )
     }
 
@@ -1834,6 +1834,101 @@ macro_rules! impl_webgl_context {
         let quality: u32 = (quality * 100.) as u32;
         let ret = canvas_c::canvas_native_webgl_to_data_url(self.state, c_str.as_ptr(), quality);
         unsafe { CString::from_raw(ret as _).to_string_lossy().to_string() }
+    }
+
+    #[napi(js_name = "setXRCompatible")]
+    pub fn set_xr_compatible(&self, Idl(compatible): Idl<bool>) {
+        canvas_c::canvas_native_webgl_set_xr_compatible(compatible, self.state);
+    }
+
+    #[napi(js_name = "__createXROpaqueFramebuffer")]
+    pub fn create_xr_opaque_framebuffer(
+        &self,
+        color_texture: Option<u32>,
+        depth_texture: Option<u32>,
+        width: Option<u32>,
+        height: Option<u32>,
+        depth: Option<bool>,
+        stencil: Option<bool>,
+        antialias: Option<bool>,
+    ) -> Option<web_g_l_framebuffer> {
+        let buffer = canvas_c::canvas_native_webgl_create_xr_opaque_framebuffer(
+            color_texture.unwrap_or(0),
+            depth_texture.unwrap_or(0),
+            width.unwrap_or(1),
+            height.unwrap_or(1),
+            depth.unwrap_or(true),
+            stencil.unwrap_or(false),
+            antialias.unwrap_or(false),
+            self.state,
+        );
+        (buffer != 0).then_some(web_g_l_framebuffer { buffer })
+    }
+
+    #[napi(js_name = "__setXROpaqueFramebufferActive")]
+    pub fn set_xr_opaque_framebuffer_active(
+        &self,
+        framebuffer: crate::gl::GLObject<web_g_l_framebuffer>,
+        Idl(active): Idl<bool>,
+    ) {
+        let id = framebuffer.name(|f| f.buffer);
+        if id != 0 {
+            canvas_c::canvas_native_webgl_set_xr_opaque_framebuffer_active(id, active, self.state);
+        }
+    }
+
+    #[napi(js_name = "__attachXRColorTexture")]
+    pub fn attach_xr_color_texture(
+        &self,
+        framebuffer: crate::gl::GLObject<web_g_l_framebuffer>,
+        Idl(gl_texture): Idl<u32>,
+    ) {
+        let id = framebuffer.name(|f| f.buffer);
+        if id != 0 {
+            canvas_c::canvas_native_webgl_attach_xr_opaque_framebuffer_color_texture(
+                id,
+                gl_texture,
+                self.state,
+            );
+        }
+    }
+
+    #[napi(js_name = "__attachXRD3D11Texture")]
+    pub fn attach_xr_d3d11_texture(
+        &self,
+        framebuffer: crate::gl::GLObject<web_g_l_framebuffer>,
+        Idl(d3d11_tex_ptr): Idl<f64>,
+    ) {
+        let id = framebuffer.name(|f| f.buffer);
+        if id != 0 && d3d11_tex_ptr.is_finite() && d3d11_tex_ptr > 0.0 {
+            let ptr = d3d11_tex_ptr as u64 as usize;
+            let state = unsafe { &mut *self.state };
+            state.call_sync(|state| {
+                state.attach_xr_opaque_framebuffer_d3d11_texture(id, ptr);
+            });
+        }
+    }
+
+    #[napi(js_name = "__destroyXROpaqueFramebuffer")]
+    pub fn destroy_xr_opaque_framebuffer(
+        &self,
+        framebuffer: crate::gl::GLObject<web_g_l_framebuffer>,
+    ) {
+        let id = framebuffer.name(|f| f.buffer);
+        if id != 0 {
+            canvas_c::canvas_native_webgl_destroy_xr_opaque_framebuffer(id, self.state);
+        }
+    }
+
+    #[napi(js_name = "__flushXR")]
+    pub fn flush_xr(&self) {
+        canvas_c::canvas_native_webgl_flush_xr(self.state);
+    }
+
+    #[napi(js_name = "__getXRGraphicsBinding")]
+    pub fn get_xr_graphics_binding(&self) -> crate::gl::context_attributes::XRGraphicsBinding {
+        let binding = canvas_c::canvas_native_webgl_get_xr_graphics_binding(self.state);
+        crate::gl::context_attributes::XRGraphicsBinding::from_c(binding)
     }
     }
   };

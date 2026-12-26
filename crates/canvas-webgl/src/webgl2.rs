@@ -567,6 +567,10 @@ pub fn canvas_native_webgl2_framebuffer_texture_layer(
     layer: i32,
     state: &mut WebGLState,
 ) {
+    if state.is_bound_framebuffer_opaque(target) {
+        state.set_webgl_error(gl_bindings::INVALID_OPERATION);
+        return;
+    }
     let Some(texture) = state.object(ObjectKind::Texture, texture) else {
         return;
     };

@@ -546,12 +546,12 @@ impl web_g_l_2_rendering_context {
     &self,
     Idl(target): Idl<u32>,
     Idl(attachment): Idl<u32>,
-    texture: ClassInstance<WebGLTexture>,
+    texture: crate::gl::GLObject<WebGLTexture>,
     Idl(level): Idl<i32>,
     Idl(layer): Idl<i32>,
   ) {
     canvas_c::canvas_native_webgl2_framebuffer_texture_layer(
-      target, attachment, texture.0, level, layer, self.state,
+      target, attachment, texture.name(|t| t.0), level, layer, self.state,
     )
   }
 

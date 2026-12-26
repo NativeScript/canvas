@@ -115,6 +115,82 @@ impl TryFrom<i32> for WebGLVersion {
     }
 }
 
+#[derive(Clone)]
+pub struct XrOpaqueFbo {
+    pub active: bool,
+    pub gl_fbo: u32,
+    pub color_tex: u32,
+    pub depth_stencil_rb: u32,
+    pub width: u32,
+    pub height: u32,
+    pub(crate) owns_color_tex: bool,
+    pub(crate) has_gl_resources: bool,
+    #[cfg(target_os = "windows")]
+    pub(crate) d3d11_images: HashMap<usize, (Rc<canvas_core::gpu::gl::D3D11TextureImage>, u32)>,
+}
+
+impl std::fmt::Debug for XrOpaqueFbo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut s = f.debug_struct("XrOpaqueFbo");
+        s.field("active", &self.active)
+            .field("gl_fbo", &self.gl_fbo)
+            .field("color_tex", &self.color_tex)
+            .field("depth_stencil_rb", &self.depth_stencil_rb)
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("owns_color_tex", &self.owns_color_tex)
+            .field("has_gl_resources", &self.has_gl_resources);
+        #[cfg(target_os = "windows")]
+        s.field("d3d11_images_len", &self.d3d11_images.len());
+        s.finish()
+    }
+}
+
+unsafe fn save_fbo_bindings(is_v2: bool) -> (i32, i32) {
+    let mut prev_draw = 0i32;
+    let mut prev_read = 0i32;
+    if is_v2 {
+        gl_bindings::GetIntegerv(gl_bindings::DRAW_FRAMEBUFFER_BINDING, &mut prev_draw);
+        gl_bindings::GetIntegerv(gl_bindings::READ_FRAMEBUFFER_BINDING, &mut prev_read);
+    } else {
+        gl_bindings::GetIntegerv(gl_bindings::FRAMEBUFFER_BINDING, &mut prev_draw);
+        prev_read = prev_draw;
+    }
+    (prev_draw, prev_read)
+}
+
+unsafe fn restore_fbo_bindings(is_v2: bool, prev_draw: i32, prev_read: i32) {
+    if is_v2 {
+        gl_bindings::BindFramebuffer(gl_bindings::DRAW_FRAMEBUFFER, prev_draw as u32);
+        gl_bindings::BindFramebuffer(gl_bindings::READ_FRAMEBUFFER, prev_read as u32);
+    } else {
+        gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, prev_draw as u32);
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn create_d3d11_texture_image(
+    d3d11_tex_ptr: usize,
+) -> Option<canvas_core::gpu::gl::D3D11TextureImage> {
+    if d3d11_tex_ptr == 0 {
+        return None;
+    }
+    let raw: *mut c_void = d3d11_tex_ptr as *mut c_void;
+    // SAFETY: `ID3D11Texture2D` is `#[repr(transparent)]` over `IUnknown(NonNull<c_void>)`,
+    // matching `*mut c_void` in size and alignment. `D3D11TextureImage::new` borrows the
+    // reference only to extract the raw COM pointer via `Interface::as_raw` without AddRef/Release.
+    unsafe {
+        let tex_ref = &*(&raw as *const *mut c_void).cast();
+        debug_assert_eq!(
+            std::mem::size_of_val(tex_ref),
+            std::mem::size_of::<*mut c_void>()
+        );
+        canvas_core::gpu::gl::D3D11TextureImage::new(tex_ref)
+    }
+}
+
+const XR_OPAQUE_FBO_ID_START: u32 = 0x4000_0001;
+
 #[derive(Debug, Clone)]
 pub(crate) struct WebGLStateInner {
     version: WebGLVersion,
@@ -145,6 +221,10 @@ pub(crate) struct WebGLStateInner {
     // Per-program cached active uniform block counts
     program_active_uniform_blocks: HashMap<u32, i32>,
     names: crate::names::ObjectNames,
+    opaque_framebuffers: HashMap<u32, XrOpaqueFbo>,
+    next_opaque_fbo_id: u32,
+    bound_draw_framebuffer: u32,
+    bound_read_framebuffer: u32,
     multi_draw: bool,
     clip_cull: bool,
     /// Original source of rewritten shaders, for getShaderSource.
@@ -186,6 +266,10 @@ impl WebGLStateInner {
             shader_sources: HashMap::new(),
             draw_ids: HashMap::new(),
             names: Default::default(),
+            opaque_framebuffers: HashMap::new(),
+            next_opaque_fbo_id: XR_OPAQUE_FBO_ID_START,
+            bound_draw_framebuffer: 0,
+            bound_read_framebuffer: 0,
             stale_ids: 0,
         }
     }
@@ -761,6 +845,15 @@ impl WebGLState {
             }
             gl_bindings::UseProgram(0);
         }
+        let opaque_ids: Vec<u32> = self
+            .get_state()
+            .opaque_framebuffers
+            .keys()
+            .copied()
+            .collect();
+        for id in opaque_ids {
+            self.destroy_xr_opaque_framebuffer(id);
+        }
         let objects = self.get_state().names.live();
         for (kind, id) in objects {
             match kind {
@@ -976,6 +1069,547 @@ impl WebGLState {
 
     pub fn get_xr_compatible(&self) -> bool {
         self.get_attributes().get_xr_compatible()
+    }
+
+    pub fn set_xr_compatible(&mut self, compatible: bool) {
+        self.get_attributes_mut().set_xr_compatible(compatible);
+    }
+
+    pub fn is_xr_opaque_framebuffer(&self, id: u32) -> bool {
+        id != 0 && self.get_state().opaque_framebuffers.contains_key(&id)
+    }
+
+    pub fn xr_opaque_framebuffer_active(&self, id: u32) -> Option<bool> {
+        if id == 0 {
+            return None;
+        }
+        self.get_state()
+            .opaque_framebuffers
+            .get(&id)
+            .map(|fbo| fbo.active)
+    }
+
+    pub fn xr_opaque_framebuffer(&self, id: u32) -> Option<XrOpaqueFbo> {
+        self.get_state().opaque_framebuffers.get(&id).cloned()
+    }
+
+    pub(crate) fn set_bound_framebuffer(&self, target: u32, id: u32) {
+        let mut state = self.get_state_mut();
+        match target {
+            gl_bindings::FRAMEBUFFER => {
+                state.bound_draw_framebuffer = id;
+                state.bound_read_framebuffer = id;
+            }
+            gl_bindings::DRAW_FRAMEBUFFER => {
+                state.bound_draw_framebuffer = id;
+            }
+            gl_bindings::READ_FRAMEBUFFER => {
+                state.bound_read_framebuffer = id;
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn clear_bound_framebuffer(&self, id: u32) {
+        if id == 0 {
+            return;
+        }
+        let mut state = self.get_state_mut();
+        if state.bound_draw_framebuffer == id {
+            state.bound_draw_framebuffer = 0;
+        }
+        if state.bound_read_framebuffer == id {
+            state.bound_read_framebuffer = 0;
+        }
+    }
+
+    pub fn is_bound_framebuffer_opaque(&self, target: u32) -> bool {
+        let state = self.get_state();
+        let bound_id = match target {
+            gl_bindings::READ_FRAMEBUFFER => state.bound_read_framebuffer,
+            gl_bindings::FRAMEBUFFER | gl_bindings::DRAW_FRAMEBUFFER => {
+                state.bound_draw_framebuffer
+            }
+            _ => 0,
+        };
+        bound_id != 0 && state.opaque_framebuffers.contains_key(&bound_id)
+    }
+
+    pub fn create_xr_opaque_framebuffer(
+        &mut self,
+        width: u32,
+        height: u32,
+        depth: bool,
+        stencil: bool,
+        antialias: bool,
+    ) -> u32 {
+        self.create_xr_opaque_framebuffer_with_textures(
+            0, 0, width, height, depth, stencil, antialias,
+        )
+    }
+
+    pub fn create_xr_opaque_framebuffer_with_textures(
+        &mut self,
+        external_color_tex: u32,
+        external_depth_tex: u32,
+        width: u32,
+        height: u32,
+        depth: bool,
+        stencil: bool,
+        _antialias: bool,
+    ) -> u32 {
+        let width = width.max(1);
+        let height = height.max(1);
+        let id = {
+            let mut state = self.get_state_mut();
+            let id = state.next_opaque_fbo_id;
+            state.next_opaque_fbo_id = state
+                .next_opaque_fbo_id
+                .wrapping_add(1)
+                .max(XR_OPAQUE_FBO_ID_START);
+            id
+        };
+
+        let is_v2 = self.get_webgl_version() == WebGLVersion::V2;
+        let has_gl = self.make_current() && gl_bindings::GenFramebuffers::is_loaded();
+
+        let (gl_fbo, color_tex, depth_stencil_rb, owns_color_tex, has_gl_resources) = if has_gl {
+            unsafe {
+                let (prev_draw_fbo, prev_read_fbo) = save_fbo_bindings(is_v2);
+                let mut prev_tex = 0i32;
+                let mut prev_rb = 0i32;
+                gl_bindings::GetIntegerv(gl_bindings::TEXTURE_BINDING_2D, &mut prev_tex);
+                gl_bindings::GetIntegerv(gl_bindings::RENDERBUFFER_BINDING, &mut prev_rb);
+
+                let mut fbo = 0u32;
+                gl_bindings::GenFramebuffers(1, &mut fbo);
+                if fbo == 0 {
+                    return 0;
+                }
+                gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, fbo);
+
+                let (color_tex, owns_color_tex) = if external_color_tex != 0 {
+                    (external_color_tex, false)
+                } else {
+                    let mut tex = 0u32;
+                    gl_bindings::GenTextures(1, &mut tex);
+                    gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, tex);
+                    gl_bindings::TexParameteri(
+                        gl_bindings::TEXTURE_2D,
+                        gl_bindings::TEXTURE_MIN_FILTER,
+                        gl_bindings::LINEAR as i32,
+                    );
+                    gl_bindings::TexParameteri(
+                        gl_bindings::TEXTURE_2D,
+                        gl_bindings::TEXTURE_MAG_FILTER,
+                        gl_bindings::LINEAR as i32,
+                    );
+                    gl_bindings::TexParameteri(
+                        gl_bindings::TEXTURE_2D,
+                        gl_bindings::TEXTURE_WRAP_S,
+                        gl_bindings::CLAMP_TO_EDGE as i32,
+                    );
+                    gl_bindings::TexParameteri(
+                        gl_bindings::TEXTURE_2D,
+                        gl_bindings::TEXTURE_WRAP_T,
+                        gl_bindings::CLAMP_TO_EDGE as i32,
+                    );
+                    let internal_format = if is_v2 {
+                        gl_bindings::RGBA8 as i32
+                    } else {
+                        gl_bindings::RGBA as i32
+                    };
+                    gl_bindings::TexImage2D(
+                        gl_bindings::TEXTURE_2D,
+                        0,
+                        internal_format,
+                        width as i32,
+                        height as i32,
+                        0,
+                        gl_bindings::RGBA,
+                        gl_bindings::UNSIGNED_BYTE,
+                        std::ptr::null(),
+                    );
+                    (tex, true)
+                };
+
+                if color_tex != 0 {
+                    gl_bindings::FramebufferTexture2D(
+                        gl_bindings::FRAMEBUFFER,
+                        gl_bindings::COLOR_ATTACHMENT0,
+                        gl_bindings::TEXTURE_2D,
+                        color_tex,
+                        0,
+                    );
+                }
+
+                let mut depth_stencil_rb = 0u32;
+                if external_depth_tex != 0 {
+                    let attachment = if stencil {
+                        gl_bindings::DEPTH_STENCIL_ATTACHMENT
+                    } else {
+                        gl_bindings::DEPTH_ATTACHMENT
+                    };
+                    gl_bindings::FramebufferTexture2D(
+                        gl_bindings::FRAMEBUFFER,
+                        attachment,
+                        gl_bindings::TEXTURE_2D,
+                        external_depth_tex,
+                        0,
+                    );
+                } else if depth || stencil {
+                    gl_bindings::GenRenderbuffers(1, &mut depth_stencil_rb);
+                    if depth_stencil_rb != 0 {
+                        gl_bindings::BindRenderbuffer(
+                            gl_bindings::RENDERBUFFER,
+                            depth_stencil_rb,
+                        );
+                        if depth && stencil {
+                            gl_bindings::RenderbufferStorage(
+                                gl_bindings::RENDERBUFFER,
+                                gl_bindings::DEPTH24_STENCIL8,
+                                width as i32,
+                                height as i32,
+                            );
+                            if is_v2 {
+                                gl_bindings::FramebufferRenderbuffer(
+                                    gl_bindings::FRAMEBUFFER,
+                                    gl_bindings::DEPTH_STENCIL_ATTACHMENT,
+                                    gl_bindings::RENDERBUFFER,
+                                    depth_stencil_rb,
+                                );
+                            } else {
+                                gl_bindings::FramebufferRenderbuffer(
+                                    gl_bindings::FRAMEBUFFER,
+                                    gl_bindings::DEPTH_ATTACHMENT,
+                                    gl_bindings::RENDERBUFFER,
+                                    depth_stencil_rb,
+                                );
+                                gl_bindings::FramebufferRenderbuffer(
+                                    gl_bindings::FRAMEBUFFER,
+                                    gl_bindings::STENCIL_ATTACHMENT,
+                                    gl_bindings::RENDERBUFFER,
+                                    depth_stencil_rb,
+                                );
+                            }
+                        } else if depth {
+                            let fmt = if is_v2 {
+                                gl_bindings::DEPTH_COMPONENT24
+                            } else {
+                                gl_bindings::DEPTH_COMPONENT16
+                            };
+                            gl_bindings::RenderbufferStorage(
+                                gl_bindings::RENDERBUFFER,
+                                fmt,
+                                width as i32,
+                                height as i32,
+                            );
+                            gl_bindings::FramebufferRenderbuffer(
+                                gl_bindings::FRAMEBUFFER,
+                                gl_bindings::DEPTH_ATTACHMENT,
+                                gl_bindings::RENDERBUFFER,
+                                depth_stencil_rb,
+                            );
+                        } else {
+                            gl_bindings::RenderbufferStorage(
+                                gl_bindings::RENDERBUFFER,
+                                gl_bindings::STENCIL_INDEX8,
+                                width as i32,
+                                height as i32,
+                            );
+                            gl_bindings::FramebufferRenderbuffer(
+                                gl_bindings::FRAMEBUFFER,
+                                gl_bindings::STENCIL_ATTACHMENT,
+                                gl_bindings::RENDERBUFFER,
+                                depth_stencil_rb,
+                            );
+                        }
+                    }
+                }
+
+                gl_bindings::BindRenderbuffer(gl_bindings::RENDERBUFFER, prev_rb as u32);
+                gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, prev_tex as u32);
+                restore_fbo_bindings(is_v2, prev_draw_fbo, prev_read_fbo);
+                (fbo, color_tex, depth_stencil_rb, owns_color_tex, true)
+            }
+        } else {
+            #[cfg(test)]
+            {
+                (id, external_color_tex, 0, false, false)
+            }
+            #[cfg(not(test))]
+            {
+                return 0;
+            }
+        };
+
+        self.add_object(ObjectKind::Framebuffer, id, gl_fbo);
+        self.get_state_mut().opaque_framebuffers.insert(
+            id,
+            XrOpaqueFbo {
+                active: false,
+                gl_fbo,
+                color_tex,
+                depth_stencil_rb,
+                width,
+                height,
+                owns_color_tex,
+                has_gl_resources,
+                #[cfg(target_os = "windows")]
+                d3d11_images: HashMap::new(),
+            },
+        );
+        id
+    }
+
+    pub fn set_xr_opaque_framebuffer_active(&mut self, id: u32, active: bool) {
+        let mut unbind_draw = false;
+        let mut unbind_read = false;
+        let mut has_gl_resources = false;
+        {
+            let mut state = self.get_state_mut();
+            let Some(fbo) = state.opaque_framebuffers.get_mut(&id) else {
+                return;
+            };
+            fbo.active = active;
+            has_gl_resources = fbo.has_gl_resources;
+            if !active {
+                if state.bound_draw_framebuffer == id {
+                    state.bound_draw_framebuffer = 0;
+                    unbind_draw = true;
+                }
+                if state.bound_read_framebuffer == id {
+                    state.bound_read_framebuffer = 0;
+                    unbind_read = true;
+                }
+            }
+        }
+        if (unbind_draw || unbind_read) && has_gl_resources && self.make_current() {
+            #[cfg(any(target_os = "ios", target_os = "visionos", target_os = "tvos"))]
+            {
+                if unbind_draw && unbind_read {
+                    self.context.bind_drawable();
+                } else {
+                    let is_v2 = self.get_webgl_version() == WebGLVersion::V2;
+                    let (prev_draw, prev_read) = unsafe { save_fbo_bindings(is_v2) };
+                    self.context.bind_drawable();
+                    if is_v2 {
+                        unsafe {
+                            if !unbind_draw {
+                                gl_bindings::BindFramebuffer(
+                                    gl_bindings::DRAW_FRAMEBUFFER,
+                                    prev_draw as u32,
+                                );
+                            }
+                            if !unbind_read {
+                                gl_bindings::BindFramebuffer(
+                                    gl_bindings::READ_FRAMEBUFFER,
+                                    prev_read as u32,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            #[cfg(not(any(target_os = "ios", target_os = "visionos", target_os = "tvos")))]
+            unsafe {
+                if unbind_draw && unbind_read {
+                    gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, 0);
+                } else if unbind_draw {
+                    gl_bindings::BindFramebuffer(gl_bindings::DRAW_FRAMEBUFFER, 0);
+                } else {
+                    gl_bindings::BindFramebuffer(gl_bindings::READ_FRAMEBUFFER, 0);
+                }
+            }
+        }
+    }
+
+    pub fn attach_xr_opaque_framebuffer_color_texture(&mut self, id: u32, gl_tex: u32) {
+        let is_v2 = self.get_webgl_version() == WebGLVersion::V2;
+        let info = {
+            let mut state = self.get_state_mut();
+            let Some(fbo) = state.opaque_framebuffers.get_mut(&id) else {
+                return;
+            };
+            let prev_tex = fbo.color_tex;
+            let prev_owns = fbo.owns_color_tex;
+            fbo.color_tex = gl_tex;
+            fbo.owns_color_tex = false;
+            (fbo.gl_fbo, prev_tex, prev_owns, fbo.has_gl_resources)
+        };
+        let (gl_fbo, prev_tex, prev_owns, has_gl_resources) = info;
+        if has_gl_resources && gl_fbo != 0 && self.make_current() {
+            unsafe {
+                let (prev_draw_fbo, prev_read_fbo) = save_fbo_bindings(is_v2);
+                gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, gl_fbo);
+                gl_bindings::FramebufferTexture2D(
+                    gl_bindings::FRAMEBUFFER,
+                    gl_bindings::COLOR_ATTACHMENT0,
+                    gl_bindings::TEXTURE_2D,
+                    gl_tex,
+                    0,
+                );
+                restore_fbo_bindings(is_v2, prev_draw_fbo, prev_read_fbo);
+                if prev_owns && prev_tex != 0 && prev_tex != gl_tex {
+                    gl_bindings::DeleteTextures(1, &prev_tex);
+                }
+            }
+        }
+    }
+
+    /// Binds a borrowed Windows OpenXR `ID3D11Texture2D*` into ANGLE via
+    /// `EGL_ANGLE_image_d3d11_texture` and attaches the aliased GL texture to
+    /// `COLOR_ATTACHMENT0` of the opaque framebuffer, caching the `D3D11TextureImage`
+    /// per texture pointer so swapchain images do not recreate EGLImages every frame.
+    pub fn attach_xr_opaque_framebuffer_d3d11_texture(&mut self, id: u32, d3d11_tex_ptr: usize) {
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (id, d3d11_tex_ptr);
+        }
+        #[cfg(target_os = "windows")]
+        {
+            if id == 0 || d3d11_tex_ptr == 0 {
+                return;
+            }
+            let is_v2 = self.get_webgl_version() == WebGLVersion::V2;
+            let lookup = {
+                let state = self.get_state();
+                let Some(fbo) = state.opaque_framebuffers.get(&id) else {
+                    return;
+                };
+                (
+                    fbo.gl_fbo,
+                    fbo.has_gl_resources,
+                    fbo.d3d11_images.get(&d3d11_tex_ptr).map(|(_, tex)| *tex),
+                )
+            };
+            let (gl_fbo, has_gl_resources, cached_tex) = lookup;
+            if !has_gl_resources || gl_fbo == 0 || !self.make_current() {
+                return;
+            }
+
+            let gl_tex = if let Some(tex) = cached_tex {
+                tex
+            } else {
+                let Some(image) = create_d3d11_texture_image(d3d11_tex_ptr) else {
+                    return;
+                };
+                let mut tex = 0u32;
+                unsafe {
+                    let mut prev_tex = 0i32;
+                    gl_bindings::GetIntegerv(gl_bindings::TEXTURE_BINDING_2D, &mut prev_tex);
+                    gl_bindings::GenTextures(1, &mut tex);
+                    if tex == 0 {
+                        return;
+                    }
+                    gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, tex);
+                    gl_bindings::TexParameteri(
+                        gl_bindings::TEXTURE_2D,
+                        gl_bindings::TEXTURE_MIN_FILTER,
+                        gl_bindings::LINEAR as i32,
+                    );
+                    gl_bindings::TexParameteri(
+                        gl_bindings::TEXTURE_2D,
+                        gl_bindings::TEXTURE_MAG_FILTER,
+                        gl_bindings::LINEAR as i32,
+                    );
+                    gl_bindings::TexParameteri(
+                        gl_bindings::TEXTURE_2D,
+                        gl_bindings::TEXTURE_WRAP_S,
+                        gl_bindings::CLAMP_TO_EDGE as i32,
+                    );
+                    gl_bindings::TexParameteri(
+                        gl_bindings::TEXTURE_2D,
+                        gl_bindings::TEXTURE_WRAP_T,
+                        gl_bindings::CLAMP_TO_EDGE as i32,
+                    );
+                    gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, prev_tex as u32);
+                }
+                if !image.attach(tex) {
+                    unsafe {
+                        gl_bindings::DeleteTextures(1, &tex);
+                    }
+                    return;
+                }
+                let mut state = self.get_state_mut();
+                let Some(fbo) = state.opaque_framebuffers.get_mut(&id) else {
+                    unsafe {
+                        gl_bindings::DeleteTextures(1, &tex);
+                    }
+                    return;
+                };
+                fbo.d3d11_images.insert(d3d11_tex_ptr, (Rc::new(image), tex));
+                tex
+            };
+
+            let (prev_tex, prev_owns) = {
+                let mut state = self.get_state_mut();
+                let Some(fbo) = state.opaque_framebuffers.get_mut(&id) else {
+                    return;
+                };
+                let prev_tex = fbo.color_tex;
+                let prev_owns = fbo.owns_color_tex;
+                fbo.color_tex = gl_tex;
+                // Ownership of `gl_tex` lives in `fbo.d3d11_images`.
+                fbo.owns_color_tex = false;
+                (prev_tex, prev_owns)
+            };
+
+            unsafe {
+                let (prev_draw_fbo, prev_read_fbo) = save_fbo_bindings(is_v2);
+                gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, gl_fbo);
+                gl_bindings::FramebufferTexture2D(
+                    gl_bindings::FRAMEBUFFER,
+                    gl_bindings::COLOR_ATTACHMENT0,
+                    gl_bindings::TEXTURE_2D,
+                    gl_tex,
+                    0,
+                );
+                restore_fbo_bindings(is_v2, prev_draw_fbo, prev_read_fbo);
+                if prev_owns && prev_tex != 0 && prev_tex != gl_tex {
+                    gl_bindings::DeleteTextures(1, &prev_tex);
+                }
+            }
+        }
+    }
+
+    pub fn destroy_xr_opaque_framebuffer(&mut self, id: u32) {
+        let fbo = {
+            let mut state = self.get_state_mut();
+            let fbo = state.opaque_framebuffers.remove(&id);
+            state.names.remove(ObjectKind::Framebuffer, id);
+            if state.bound_draw_framebuffer == id {
+                state.bound_draw_framebuffer = 0;
+            }
+            if state.bound_read_framebuffer == id {
+                state.bound_read_framebuffer = 0;
+            }
+            fbo
+        };
+        if let Some(mut fbo) = fbo {
+            if fbo.has_gl_resources && self.make_current() {
+                unsafe {
+                    if fbo.gl_fbo != 0 {
+                        gl_bindings::DeleteFramebuffers(1, &fbo.gl_fbo);
+                    }
+                    if fbo.depth_stencil_rb != 0 {
+                        gl_bindings::DeleteRenderbuffers(1, &fbo.depth_stencil_rb);
+                    }
+                    if fbo.owns_color_tex && fbo.color_tex != 0 {
+                        gl_bindings::DeleteTextures(1, &fbo.color_tex);
+                    }
+                    #[cfg(target_os = "windows")]
+                    {
+                        for (_img, tex) in fbo.d3d11_images.values() {
+                            if *tex != 0 {
+                                gl_bindings::DeleteTextures(1, tex);
+                            }
+                        }
+                        fbo.d3d11_images.clear();
+                    }
+                }
+            }
+        }
     }
 
     pub fn get_scissor_enabled(&self) -> bool {
@@ -2543,5 +3177,166 @@ impl Default for WebGLIndexedParameter {
             buffer_value: 0,
             value: -1,
         }
+    }
+}
+
+#[cfg(test)]
+mod xr_tests {
+    use super::*;
+    use crate::webgl::{
+        canvas_native_webgl_bind_frame_buffer, canvas_native_webgl_delete_framebuffer,
+        canvas_native_webgl_framebuffer_renderbuffer, canvas_native_webgl_framebuffer_texture2d,
+        canvas_native_webgl_get_error,
+    };
+    use crate::webgl2::canvas_native_webgl2_framebuffer_texture_layer;
+
+    fn make_test_state(version: WebGLVersion) -> WebGLState {
+        WebGLState {
+            context: canvas_core::gpu::gl::GLContext::default(),
+            attributes: Rc::new(RefCell::new(ContextAttributes::new(
+                true,
+                true,
+                true,
+                false,
+                PowerPreference::Default,
+                true,
+                false,
+                false,
+                false,
+                false,
+                false,
+                version == WebGLVersion::V1,
+                ColorSpace::Srgb,
+            ))),
+            state: Rc::new(RefCell::new(WebGLStateInner::new(version))),
+        }
+    }
+
+    #[test]
+    fn set_xr_compatible_updates_context_attributes() {
+        let mut state = make_test_state(WebGLVersion::V2);
+        assert!(!state.get_xr_compatible());
+        assert!(!state.get_context_attributes().get_xr_compatible());
+
+        state.set_xr_compatible(true);
+        assert!(state.get_xr_compatible());
+        assert!(state.get_context_attributes().get_xr_compatible());
+
+        state.set_xr_compatible(false);
+        assert!(!state.get_xr_compatible());
+        assert!(!state.get_context_attributes().get_xr_compatible());
+    }
+
+    #[test]
+    fn opaque_framebuffer_delete_records_invalid_operation_and_keeps_fbo() {
+        let mut state = make_test_state(WebGLVersion::V2);
+        let id = state.create_xr_opaque_framebuffer(1024, 512, true, false, false);
+        assert_ne!(id, 0);
+        assert!(state.is_xr_opaque_framebuffer(id));
+        assert!(state.object_name(ObjectKind::Framebuffer, id).is_some());
+
+        canvas_native_webgl_delete_framebuffer(id, &mut state);
+        assert_eq!(
+            canvas_native_webgl_get_error(&mut state),
+            gl_bindings::INVALID_OPERATION
+        );
+        // Must still be registered and tracked as opaque.
+        assert!(state.is_xr_opaque_framebuffer(id));
+        assert!(state.object_name(ObjectKind::Framebuffer, id).is_some());
+
+        // Explicit XR destruction cleans it up cleanly.
+        state.destroy_xr_opaque_framebuffer(id);
+        assert!(!state.is_xr_opaque_framebuffer(id));
+        assert!(state.object_name(ObjectKind::Framebuffer, id).is_none());
+    }
+
+    #[test]
+    fn opaque_framebuffer_bind_requires_active_state() {
+        let mut state = make_test_state(WebGLVersion::V2);
+        let id = state.create_xr_opaque_framebuffer(1280, 720, true, true, false);
+        assert_eq!(state.xr_opaque_framebuffer_active(id), Some(false));
+
+        // Out-of-frame bind must fail with INVALID_OPERATION and not bind.
+        canvas_native_webgl_bind_frame_buffer(gl_bindings::FRAMEBUFFER, id, &mut state);
+        assert_eq!(
+            canvas_native_webgl_get_error(&mut state),
+            gl_bindings::INVALID_OPERATION
+        );
+        assert!(!state.is_bound_framebuffer_opaque(gl_bindings::FRAMEBUFFER));
+
+        // In-frame bind succeeds once activated.
+        state.set_xr_opaque_framebuffer_active(id, true);
+        assert_eq!(state.xr_opaque_framebuffer_active(id), Some(true));
+        canvas_native_webgl_bind_frame_buffer(gl_bindings::FRAMEBUFFER, id, &mut state);
+        assert_eq!(state.take_webgl_error(), gl_bindings::NO_ERROR);
+        assert!(state.is_bound_framebuffer_opaque(gl_bindings::FRAMEBUFFER));
+        assert!(state.is_bound_framebuffer_opaque(gl_bindings::DRAW_FRAMEBUFFER));
+        assert!(state.is_bound_framebuffer_opaque(gl_bindings::READ_FRAMEBUFFER));
+
+        // Deactivating unbinds and blocks subsequent binds.
+        state.set_xr_opaque_framebuffer_active(id, false);
+        assert!(!state.is_bound_framebuffer_opaque(gl_bindings::FRAMEBUFFER));
+        canvas_native_webgl_bind_frame_buffer(gl_bindings::DRAW_FRAMEBUFFER, id, &mut state);
+        assert_eq!(
+            canvas_native_webgl_get_error(&mut state),
+            gl_bindings::INVALID_OPERATION
+        );
+    }
+
+    #[test]
+    fn opaque_framebuffer_blocks_attachment_mutations() {
+        let mut state = make_test_state(WebGLVersion::V2);
+        let id = state.create_xr_opaque_framebuffer(1920, 1080, true, false, false);
+        state.add_object(ObjectKind::Texture, 7, 70);
+        state.add_object(ObjectKind::Renderbuffer, 8, 80);
+
+        state.set_xr_opaque_framebuffer_active(id, true);
+        canvas_native_webgl_bind_frame_buffer(gl_bindings::FRAMEBUFFER, id, &mut state);
+        assert_eq!(state.take_webgl_error(), gl_bindings::NO_ERROR);
+
+        // framebufferTexture2D must raise INVALID_OPERATION.
+        canvas_native_webgl_framebuffer_texture2d(
+            gl_bindings::FRAMEBUFFER,
+            gl_bindings::COLOR_ATTACHMENT0,
+            gl_bindings::TEXTURE_2D,
+            7,
+            0,
+            &mut state,
+        );
+        assert_eq!(
+            canvas_native_webgl_get_error(&mut state),
+            gl_bindings::INVALID_OPERATION
+        );
+
+        // framebufferRenderbuffer must raise INVALID_OPERATION.
+        canvas_native_webgl_framebuffer_renderbuffer(
+            gl_bindings::DRAW_FRAMEBUFFER,
+            gl_bindings::DEPTH_ATTACHMENT,
+            gl_bindings::RENDERBUFFER,
+            8,
+            &mut state,
+        );
+        assert_eq!(
+            canvas_native_webgl_get_error(&mut state),
+            gl_bindings::INVALID_OPERATION
+        );
+
+        // framebufferTextureLayer must raise INVALID_OPERATION.
+        canvas_native_webgl2_framebuffer_texture_layer(
+            gl_bindings::READ_FRAMEBUFFER,
+            gl_bindings::COLOR_ATTACHMENT0,
+            7,
+            0,
+            0,
+            &mut state,
+        );
+        assert_eq!(
+            canvas_native_webgl_get_error(&mut state),
+            gl_bindings::INVALID_OPERATION
+        );
+
+        // Attaching external swapchain color texture via XR API succeeds.
+        state.attach_xr_opaque_framebuffer_color_texture(id, 99);
+        assert_eq!(state.xr_opaque_framebuffer(id).unwrap().color_tex, 99);
     }
 }

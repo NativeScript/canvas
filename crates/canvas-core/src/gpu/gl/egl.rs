@@ -353,6 +353,11 @@ pub fn egl_display() -> *mut c_void {
         .map_or(std::ptr::null_mut(), |egl| egl.display.as_ptr())
 }
 
+/// Raw `EGLDisplay` handle for OpenXR graphics binding (null before the first context).
+pub fn egl_display_ptr() -> *mut c_void {
+    egl_display()
+}
+
 #[cfg(target_os = "linux")]
 fn platform_display(instance: &EglInstance) -> Option<egl::Display> {
     const EGL_PLATFORM_SURFACELESS_MESA: egl::Enum = 0x31DD;
@@ -429,9 +434,16 @@ pub fn angle_d3d11_device() -> Option<windows::Win32::Graphics::Direct3D11::ID3D
     d3d11_device(shared()?)
 }
 
+/// Raw `ID3D11Device*` pointer backing ANGLE's EGL display (borrowed; valid for display lifetime).
 #[cfg(target_os = "windows")]
-fn d3d11_device(egl: &Egl) -> Option<windows::Win32::Graphics::Direct3D11::ID3D11Device> {
-    use windows::core::Interface;
+pub fn angle_d3d11_device_ptr() -> *mut c_void {
+    shared()
+        .and_then(d3d11_device_raw_ptr)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[cfg(target_os = "windows")]
+fn d3d11_device_raw_ptr(egl: &Egl) -> Option<*mut c_void> {
     let query_display: QueryDisplayAttribExt =
         unsafe { std::mem::transmute(egl.instance.get_proc_address("eglQueryDisplayAttribEXT")?) };
     let query_device: QueryDeviceAttribExt =
@@ -444,7 +456,13 @@ fn d3d11_device(egl: &Egl) -> Option<windows::Win32::Graphics::Direct3D11::ID3D1
     if unsafe { query_device(device as *mut c_void, EGL_D3D11_DEVICE_ANGLE, &mut d3d11) } != egl::TRUE {
         return None;
     }
-    let raw = d3d11 as *mut c_void;
+    Some(d3d11 as *mut c_void)
+}
+
+#[cfg(target_os = "windows")]
+fn d3d11_device(egl: &Egl) -> Option<windows::Win32::Graphics::Direct3D11::ID3D11Device> {
+    use windows::core::Interface;
+    let raw = d3d11_device_raw_ptr(egl)?;
     unsafe { windows::Win32::Graphics::Direct3D11::ID3D11Device::from_raw_borrowed(&raw) }.cloned()
 }
 
@@ -632,6 +650,13 @@ fn invalidate_surface_bindings() {
     SURFACE_EPOCH.fetch_add(1, Ordering::Relaxed);
 }
 
+/// Clears cached thread-local EGL binding state (e.g. after external OpenXR calls).
+pub fn invalidate_current_binding() {
+    CURRENT_EGL_BINDING.with(|c| c.set(UNBOUND));
+    #[cfg(target_os = "windows")]
+    DISPLAY_CONTEXT.store(0, Ordering::Relaxed);
+}
+
 /// Windows: the context the display last ran GL for, on any thread (`lock_display` orders them).
 #[cfg(target_os = "windows")]
 static DISPLAY_CONTEXT: AtomicUsize = AtomicUsize::new(0);
@@ -714,6 +739,7 @@ struct Dimensions {
 pub struct GLContextRaw {
     surface: Option<egl::Surface>,
     context: Option<egl::Context>,
+    config: Option<egl::Config>,
 }
 
 impl GLContextRaw {
@@ -726,6 +752,24 @@ impl GLContextRaw {
 
     pub fn remove_if_current(&self) -> bool {
         self.context.is_some_and(unbind_if_current)
+    }
+
+    pub fn egl_display_ptr(&self) -> *mut c_void {
+        egl_display()
+    }
+
+    pub fn egl_config_ptr(&self) -> *mut c_void {
+        self.config
+            .map_or(std::ptr::null_mut(), |config| config.as_ptr())
+    }
+
+    pub fn egl_context_ptr(&self) -> *mut c_void {
+        self.context
+            .map_or(std::ptr::null_mut(), |context| context.as_ptr())
+    }
+
+    pub fn invalidate_current_binding(&self) {
+        invalidate_current_binding();
     }
 }
 
@@ -963,6 +1007,7 @@ impl GLContext {
         GLContextRaw {
             surface: self.0.surface,
             context: self.0.context,
+            config: self.0.config,
         }
     }
 
@@ -1333,6 +1378,34 @@ impl GLContext {
         self.0
             .context
             .map_or(std::ptr::null_mut(), |context| context.as_ptr())
+    }
+
+    /// Raw `EGLDisplay` pointer for OpenXR session creation.
+    pub fn egl_display_ptr(&self) -> *mut c_void {
+        egl_display()
+    }
+
+    /// Raw `EGLConfig` pointer for OpenXR session creation.
+    pub fn egl_config_ptr(&self) -> *mut c_void {
+        self.0
+            .config
+            .map_or(std::ptr::null_mut(), |config| config.as_ptr())
+    }
+
+    /// Raw `EGLContext` pointer for OpenXR session creation.
+    pub fn egl_context_ptr(&self) -> *mut c_void {
+        self.egl_context()
+    }
+
+    /// Raw `ID3D11Device*` pointer backing ANGLE's EGL display on Windows.
+    #[cfg(target_os = "windows")]
+    pub fn angle_d3d11_device_ptr(&self) -> *mut c_void {
+        angle_d3d11_device_ptr()
+    }
+
+    /// Clears cached thread-local EGL binding state so external OpenXR calls cannot desync it.
+    pub fn invalidate_current_binding(&self) {
+        invalidate_current_binding();
     }
 
     pub fn set_vsync(&self, sync: bool) -> bool {

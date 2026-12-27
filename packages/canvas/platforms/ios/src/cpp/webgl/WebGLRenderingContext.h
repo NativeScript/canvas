@@ -1098,6 +1098,16 @@ public:
 
     static void CreateFramebuffer(const v8::FunctionCallbackInfo<v8::Value> &args);
 
+    static void SetXRCompatible(const v8::FunctionCallbackInfo<v8::Value> &args);
+
+    static void CreateXRFramebuffer(const v8::FunctionCallbackInfo<v8::Value> &args);
+
+    static void SetXRFramebufferActive(const v8::FunctionCallbackInfo<v8::Value> &args);
+
+    static void AttachXRColorTexture(const v8::FunctionCallbackInfo<v8::Value> &args);
+
+    static void DestroyXRFramebuffer(const v8::FunctionCallbackInfo<v8::Value> &args);
+
     static void CreateProgram(const v8::FunctionCallbackInfo<v8::Value> &args);
 
     static void CreateRenderbuffer(const v8::FunctionCallbackInfo<v8::Value> &args);

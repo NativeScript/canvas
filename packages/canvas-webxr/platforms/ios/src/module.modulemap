@@ -1,0 +1,4 @@
+module NSCCanvasWebXR {
+    header "NSCCanvasWebXR.h"
+    export *
+}

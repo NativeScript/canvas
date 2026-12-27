@@ -1602,5 +1602,7 @@ export abstract class WebGLRenderingCommon implements CanvasRenderingContext {
 
 	abstract viewport(x: number, y: number, width: number, height: number): void;
 
+	abstract makeXRCompatible(): Promise<void>;
+
 	/* Pixel storage modes */
 }

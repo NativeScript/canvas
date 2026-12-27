@@ -1,0 +1,47 @@
+{
+	"name": "@nativescript/canvas-webxr",
+	"version": "3.0.35",
+	"description": "W3C WebXR Device API (navigator.xr) for NativeScript Canvas",
+	"main": "index",
+	"typings": "index.d.ts",
+	"nativescript": {
+		"platforms": {
+			"ios": "6.0.0",
+			"android": "6.0.0",
+			"windows": "9.1.0",
+			"xbox": "0.1.0",
+			"linux": "0.1.0-alpha.2"
+		}
+	},
+	"peerDependencies": {
+		"@nativescript/canvas": "*"
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/NativeScript/canvas.git"
+	},
+	"keywords": [
+		"NativeScript",
+		"JavaScript",
+		"TypeScript",
+		"iOS",
+		"Android",
+		"Windows",
+		"Linux",
+		"WebXR",
+		"OpenXR",
+		"VR",
+		"AR"
+	],
+	"author": {
+		"name": "NativeScript",
+		"email": "oss@nativescript.org"
+	},
+	"bugs": {
+		"url": "https://github.com/NativeScript/canvas/issues"
+	},
+	"license": "Apache-2.0",
+	"homepage": "https://github.com/NativeScript/canvas",
+	"readmeFilename": "README.md",
+	"bootstrapper": "@nativescript/plugin-seed"
+}

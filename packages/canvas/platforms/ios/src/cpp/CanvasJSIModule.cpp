@@ -10,6 +10,7 @@
 #include "WorkerPool.h"
 #include "V8BufferHelper.h"
 #include "CanvasSnapshot.h"
+#include "webxr/WebXRImpl.h"
 
 struct GLOptions {
 	int32_t version;
@@ -144,6 +145,7 @@ void CanvasJSIModule::install(v8::Isolate *isolate) {
 																																												 ImageAssetImpl::Init(canvasMod, isolate);
 																																												 ImageBitmapImpl::Init(canvasMod, isolate);
 		OffscreenSurfaceImpl::Init(canvasMod, isolate);
+		WebXRImpl::Init(canvasMod, isolate);
 																																												 CanvasGradient::Init(canvasMod, isolate);
 																																												 CanvasPattern::Init(canvasMod, isolate);
 																																												 MatrixImpl::Init(canvasMod, isolate);

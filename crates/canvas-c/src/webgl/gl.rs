@@ -5789,3 +5789,73 @@ pub extern "C" fn canvas_native_webgl_viewport(
         canvas_webgl::webgl::canvas_native_webgl_viewport(x, y, width, height, state)
     })
 }
+
+/* WebXR */
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_set_xr_compatible(compatible: bool, state: *mut WebGLState) {
+    let state = unsafe { &*state };
+    state.call(move |state| state.set_xr_compatible(compatible));
+}
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_create_xr_framebuffer(
+    width: u32,
+    height: u32,
+    depth: bool,
+    stencil: bool,
+    antialias: bool,
+    state: *mut WebGLState,
+) -> u32 {
+    let options = canvas_webgl::xr::XrFramebufferOptions {
+        width,
+        height,
+        depth,
+        stencil,
+        antialias,
+    };
+    unsafe { &*state }.create_object(move |id, state| state.create_xr_framebuffer(id, options))
+}
+
+/// `active` lasts for one XR frame: JS can bind the framebuffer, which starts out cleared. Going
+/// inactive resolves it into the attached texture.
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_set_xr_framebuffer_active(
+    framebuffer: u32,
+    active: bool,
+    state: *mut WebGLState,
+) {
+    unsafe { &*state }.call(move |state| state.set_xr_framebuffer_active(framebuffer, active));
+}
+
+/// `texture` is a GL name of the runtime's, not a WebGL object id.
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_attach_xr_color_texture(
+    framebuffer: u32,
+    texture: u32,
+    state: *mut WebGLState,
+) {
+    unsafe { &*state }.call(move |state| state.attach_xr_color_texture(framebuffer, texture));
+}
+
+/// `canvas_native_webgl_attach_xr_color_texture` for an `ID3D11Texture2D`. Windows only.
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_attach_xr_d3d11_texture(
+    framebuffer: u32,
+    texture: u64,
+    state: *mut WebGLState,
+) {
+    #[cfg(target_os = "windows")]
+    unsafe { &*state }
+        .call(move |state| state.attach_xr_d3d11_texture(framebuffer, texture as usize));
+    #[cfg(not(target_os = "windows"))]
+    let _ = (framebuffer, texture, state);
+}
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgl_destroy_xr_framebuffer(
+    framebuffer: u32,
+    state: *mut WebGLState,
+) {
+    unsafe { &*state }.call(move |state| state.destroy_xr_framebuffer(framebuffer));
+}

@@ -2,6 +2,7 @@
 
 pub mod org_nativescript_canvas_NSCCanvas;
 pub mod org_nativescript_canvas_NSCCanvas_offscreen;
+pub mod org_nativescript_canvas_NSCCanvas_webxr;
 pub mod org_nativescript_canvas_NSCCanvasRenderingContext2D;
 pub mod org_nativescript_canvas_NSCImageAsset;
 pub mod org_nativescript_canvas_NSCWebGLRenderingContext;

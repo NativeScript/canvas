@@ -66,10 +66,18 @@ pub fn canvas_native_webgl_bind_frame_buffer(
     framebuffer: u32,
     state: &mut WebGLState,
 ) {
+    if !state.can_bind_framebuffer(framebuffer) {
+        state.set_webgl_error(gl_bindings::INVALID_OPERATION);
+        return;
+    }
+    let id = framebuffer;
     let Some(framebuffer) = state.object(ObjectKind::Framebuffer, framebuffer) else {
         return;
     };
-    state.make_current();
+    state.set_bound_framebuffer(target, id);
+    if !state.make_current() {
+        return;
+    }
     unsafe {
         gl_bindings::BindFramebuffer(target, framebuffer);
     }
@@ -81,10 +89,18 @@ pub fn canvas_native_webgl_bind_frame_buffer(
     framebuffer: u32,
     state: &mut WebGLState,
 ) {
+    if !state.can_bind_framebuffer(framebuffer) {
+        state.set_webgl_error(gl_bindings::INVALID_OPERATION);
+        return;
+    }
+    let id = framebuffer;
     let Some(framebuffer) = state.object(ObjectKind::Framebuffer, framebuffer) else {
         return;
     };
-    state.make_current();
+    state.set_bound_framebuffer(target, id);
+    if !state.make_current() {
+        return;
+    }
     // will bind to default buffer
     if framebuffer == 0 {
         state.context.bind_drawable();
@@ -842,10 +858,18 @@ pub fn canvas_native_webgl_delete_buffer(buffer: u32, state: &mut WebGLState) {
 }
 
 pub fn canvas_native_webgl_delete_framebuffer(frame_buffer: u32, state: &mut WebGLState) {
+    if state.is_xr_framebuffer(frame_buffer) {
+        state.set_webgl_error(gl_bindings::INVALID_OPERATION);
+        return;
+    }
+    let id = frame_buffer;
     let Some(frame_buffer) = state.remove_object(ObjectKind::Framebuffer, frame_buffer) else {
         return;
     };
-    state.make_current();
+    state.forget_bound_framebuffer(id);
+    if !state.make_current() {
+        return;
+    }
     let buf = [frame_buffer];
     unsafe { gl_bindings::DeleteFramebuffers(1, buf.as_ptr()) }
 }
@@ -993,6 +1017,10 @@ pub fn canvas_native_webgl_framebuffer_renderbuffer(
     renderbuffer: u32,
     state: &mut WebGLState,
 ) {
+    if state.is_xr_framebuffer_bound(target) {
+        state.set_webgl_error(gl_bindings::INVALID_OPERATION);
+        return;
+    }
     let Some(renderbuffer) = state.object(ObjectKind::Renderbuffer, renderbuffer) else {
         return;
     };
@@ -1010,6 +1038,10 @@ pub fn canvas_native_webgl_framebuffer_texture2d(
     level: i32,
     state: &mut WebGLState,
 ) {
+    if state.is_xr_framebuffer_bound(target) {
+        state.set_webgl_error(gl_bindings::INVALID_OPERATION);
+        return;
+    }
     let Some(texture) = state.object(ObjectKind::Texture, texture) else {
         return;
     };

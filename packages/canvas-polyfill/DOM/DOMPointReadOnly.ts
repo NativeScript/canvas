@@ -20,7 +20,7 @@ export class DOMPointReadOnly {
 
 	static fromPoint(value: DOMPointReadOnly | { x?: number; y?: number; z?: number; w?: number }) {
 		if (value instanceof DOMPointReadOnly) {
-			return new DOMPointReadOnly(value.x, value.y, value.z, value.y);
+			return new DOMPointReadOnly(value.x, value.y, value.z, value.w);
 		}
 		return new DOMPointReadOnly(value?.x ?? 0, value?.y ?? 0, value?.z ?? 0, value?.w ?? 1);
 	}
@@ -38,7 +38,7 @@ export class DOMPointReadOnly {
 export class DOMPoint extends DOMPointReadOnly {
 	static fromPoint(value: DOMPointReadOnly | DOMPoint | { x?: number; y?: number; z?: number; w?: number }) {
 		if (value instanceof DOMPointReadOnly) {
-			return new DOMPoint(value.x, value.y, value.z, value.y);
+			return new DOMPoint(value.x, value.y, value.z, value.w);
 		}
 		return new DOMPoint(value?.x ?? 0, value?.y ?? 0, value?.z ?? 0, value?.w ?? 1);
 	}

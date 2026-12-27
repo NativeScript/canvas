@@ -72,5 +72,7 @@ for module in $MODULES; do
     cp "$ARTIFACTS/$pkg-xbox-x64"/* "$pkg/platforms/xbox/x64/"
 done
 
+"$ROOT/tools/scripts/download-openxr.sh"
+
 echo "placed:"
 git -C "$ROOT" status --short --untracked-files=all -- packages | sed 's/^/  /'

@@ -145,6 +145,7 @@ pub(crate) struct WebGLStateInner {
     // Per-program cached active uniform block counts
     program_active_uniform_blocks: HashMap<u32, i32>,
     names: crate::names::ObjectNames,
+    xr: crate::xr::XrFramebuffers,
     multi_draw: bool,
     clip_cull: bool,
     /// Original source of rewritten shaders, for getShaderSource.
@@ -186,6 +187,7 @@ impl WebGLStateInner {
             shader_sources: HashMap::new(),
             draw_ids: HashMap::new(),
             names: Default::default(),
+            xr: Default::default(),
             stale_ids: 0,
         }
     }
@@ -454,7 +456,15 @@ impl WebGLState {
         Ref::map(self.attributes.borrow(), |v| v)
     }
 
-    fn get_attributes_mut(&'_ self) -> RefMut<'_, ContextAttributes> {
+    pub(crate) fn xr(&self) -> Ref<'_, crate::xr::XrFramebuffers> {
+        Ref::map(self.get_state(), |state| &state.xr)
+    }
+
+    pub(crate) fn xr_mut(&self) -> RefMut<'_, crate::xr::XrFramebuffers> {
+        RefMut::map(self.get_state_mut(), |state| &mut state.xr)
+    }
+
+    pub(crate) fn get_attributes_mut(&'_ self) -> RefMut<'_, ContextAttributes> {
         RefMut::map(self.attributes.borrow_mut(), |v| v)
     }
 
@@ -552,6 +562,16 @@ impl WebGLState {
         instance.probe_and_cache_limits();
 
         instance
+    }
+
+    /// A context without GL behind it.
+    #[cfg(test)]
+    pub(crate) fn detached(version: WebGLVersion) -> Self {
+        Self {
+            context: Default::default(),
+            attributes: Default::default(),
+            state: Rc::new(RefCell::new(WebGLStateInner::new(version))),
+        }
     }
 
     pub fn new_with_context_attributes(
@@ -761,6 +781,7 @@ impl WebGLState {
             }
             gl_bindings::UseProgram(0);
         }
+        self.destroy_xr_framebuffers();
         let objects = self.get_state().names.live();
         for (kind, id) in objects {
             match kind {

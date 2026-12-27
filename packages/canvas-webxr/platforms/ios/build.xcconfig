@@ -1,0 +1,5 @@
+OTHER_LDFLAGS[sdk=iphone*] = $(inherited) -framework ARKit -framework SceneKit -framework CoreMotion
+OTHER_LDFLAGS[sdk=xr*] = $(inherited) -framework CoreMotion
+OTHER_LDFLAGS[sdk=macosx*] = $(inherited) -framework CoreMotion
+
+CLANG_CXX_LANGUAGE_STANDARD = c++20

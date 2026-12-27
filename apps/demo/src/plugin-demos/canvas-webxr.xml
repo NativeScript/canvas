@@ -1,0 +1,20 @@
+<Page xmlns="http://schemas.nativescript.org/tns.xsd" xmlns:canvas="@nativescript/canvas" navigatingTo="navigatingTo" class="page" backgroundColor="#020617">
+	<Page.actionBar>
+		<ActionBar title="canvas-webxr" class="action-bar" />
+	</Page.actionBar>
+	<GridLayout rows="auto, *, auto" unloaded="{{ unloaded }}">
+		<StackLayout row="0" padding="8" backgroundColor="#0f172a">
+			<Label text="{{ status }}" color="#38bdf8" fontSize="12" fontWeight="bold" textWrap="true" />
+			<Label text="{{ pose }}" color="#94a3b8" fontSize="11" textWrap="true" />
+			<Label text="{{ event }}" color="#fef08a" fontSize="12" textWrap="true" />
+		</StackLayout>
+		<canvas:Canvas row="1" loaded="{{ canvasLoaded }}" layoutChanged="{{ canvasLayoutChanged }}" style="width:100%;height:100%;" />
+		<GridLayout row="2" rows="auto, auto" columns="*, *, *" padding="8" backgroundColor="#0f172a">
+			<Button row="0" col="0" text="Inline" tap="{{ startInline }}" class="btn btn-primary" />
+			<Button row="0" col="1" text="Emulated VR" tap="{{ startEmulated }}" class="btn btn-primary" />
+			<Button row="0" col="2" text="AR / VR" tap="{{ startImmersive }}" class="btn btn-primary" />
+			<Button row="1" col="0" colSpan="2" text="Press trigger" tap="{{ select }}" class="btn btn-primary" />
+			<Button row="1" col="2" text="End" tap="{{ endSession }}" class="btn btn-primary" />
+		</GridLayout>
+	</GridLayout>
+</Page>

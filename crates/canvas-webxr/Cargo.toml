@@ -1,0 +1,15 @@
+[package]
+name = "canvas-webxr"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The WebXR runtime shared by canvas-webxr-c and canvas-webxr-napi"
+
+[dependencies]
+parking_lot = { workspace = true }
+
+[target.'cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))'.dependencies]
+openxr = { workspace = true }
+
+[target.'cfg(target_os = "android")'.dependencies]
+ndk-context = "0.1"

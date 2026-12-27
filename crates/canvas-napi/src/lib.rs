@@ -27,6 +27,7 @@ mod webidl;
 mod image_bitmap;
 mod offscreen;
 mod module;
+mod webxr;
 /// Like the V8 bindings' `install()`: `globalThis.CanvasModule = exports` unless one is already
 /// installed.
 #[napi_derive::napi(module_exports)]

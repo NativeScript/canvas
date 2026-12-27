@@ -310,6 +310,10 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		} else {
 			this.native.bindFramebuffer(target, framebuffer ? framebuffer.native : 0);
 		}
+		if (framebuffer?._xrActive === false) {
+			// INVALID_OPERATION; the binding stays as it was.
+			return;
+		}
 		if (target === FRAMEBUFFER || target === DRAW_FRAMEBUFFER) {
 			this._drawFramebuffer = framebuffer ?? null;
 		}
@@ -565,6 +569,10 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 		}
 		const value = frameBuffer.native;
 		this.native.deleteFramebuffer(value);
+		if (frameBuffer._xrActive !== undefined) {
+			// INVALID_OPERATION: it belongs to its XR session.
+			return;
+		}
 		// Deleting a bound framebuffer unbinds it.
 		if (this._drawFramebuffer === frameBuffer) {
 			this._drawFramebuffer = null;
@@ -790,6 +798,65 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	@profile
 	getContextAttributes(): any {
 		return this.native.getContextAttributes();
+	}
+
+	makeXRCompatible(): Promise<void> {
+		if (this.isContextLost()) {
+			const err = typeof DOMException !== 'undefined' ? new DOMException('Cannot make a lost WebGL context XR-compatible', 'InvalidStateError') : Object.assign(new Error('Cannot make a lost WebGL context XR-compatible'), { name: 'InvalidStateError' });
+			return Promise.reject(err);
+		}
+		this.native.setXRCompatible(true);
+		return Promise.resolve();
+	}
+
+	/** @internal */
+	__createXROpaqueFramebuffer(width: number, height: number, depth: boolean, stencil: boolean, antialias: boolean): WebGLFramebuffer | null {
+		const native = this.native.__createXROpaqueFramebuffer(width, height, depth, stencil, antialias);
+		if (!native) {
+			return null;
+		}
+		const framebuffer = new WebGLFramebuffer(native);
+		framebuffer._xrActive = false;
+		return framebuffer;
+	}
+
+	/** @internal */
+	__setXROpaqueFramebufferActive(framebuffer: WebGLFramebuffer, active: boolean): void {
+		flushWebGLCommands();
+		framebuffer._xrActive = active;
+		this.native.__setXROpaqueFramebufferActive(framebuffer.native, active);
+		if (!active) {
+			this._forgetFramebuffer(framebuffer);
+		}
+	}
+
+	/** @internal `texture` is a GL name of the XR runtime's. */
+	__attachXRColorTexture(framebuffer: WebGLFramebuffer, texture: number): void {
+		flushWebGLCommands();
+		this.native.__attachXRColorTexture(framebuffer.native, texture);
+	}
+
+	/** @internal Windows only. */
+	__attachXRD3D11Texture(framebuffer: WebGLFramebuffer, texture: number): void {
+		flushWebGLCommands();
+		this.native.__attachXRD3D11Texture(framebuffer.native, texture);
+	}
+
+	/** @internal */
+	__destroyXROpaqueFramebuffer(framebuffer: WebGLFramebuffer): void {
+		flushWebGLCommands();
+		framebuffer._xrActive = false;
+		this.native.__destroyXROpaqueFramebuffer(framebuffer.native);
+		this._forgetFramebuffer(framebuffer);
+	}
+
+	private _forgetFramebuffer(framebuffer: WebGLFramebuffer) {
+		if (this._drawFramebuffer === framebuffer) {
+			this._drawFramebuffer = null;
+		}
+		if (this._readFramebuffer === framebuffer) {
+			this._readFramebuffer = null;
+		}
 	}
 
 	@profile

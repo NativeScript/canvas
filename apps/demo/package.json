@@ -19,6 +19,7 @@
 		"@nativescript/canvas-rapier3d": "file:../../packages/canvas-rapier3d",
 		"@nativescript/canvas-svg": "file:../../packages/canvas-svg",
 		"@nativescript/canvas-three": "file:../../packages/canvas-three",
+		"@nativescript/canvas-webxr": "file:../../packages/canvas-webxr",
 		"@nativescript/core": "https://pkg.pr.new/@nativescript/core@11620",
 		"@nativescript/font-manager": "file:../../node_modules/@nativescript/font-manager",
 		"@pixi-essentials/svg": "file:../../node_modules/@pixi-essentials/svg",

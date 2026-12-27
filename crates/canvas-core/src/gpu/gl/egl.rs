@@ -429,9 +429,16 @@ pub fn angle_d3d11_device() -> Option<windows::Win32::Graphics::Direct3D11::ID3D
     d3d11_device(shared()?)
 }
 
+/// `angle_d3d11_device`, borrowed: it lives as long as the display.
 #[cfg(target_os = "windows")]
-fn d3d11_device(egl: &Egl) -> Option<windows::Win32::Graphics::Direct3D11::ID3D11Device> {
-    use windows::core::Interface;
+pub fn angle_d3d11_device_ptr() -> *mut c_void {
+    shared()
+        .and_then(d3d11_device_raw_ptr)
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[cfg(target_os = "windows")]
+fn d3d11_device_raw_ptr(egl: &Egl) -> Option<*mut c_void> {
     let query_display: QueryDisplayAttribExt =
         unsafe { std::mem::transmute(egl.instance.get_proc_address("eglQueryDisplayAttribEXT")?) };
     let query_device: QueryDeviceAttribExt =
@@ -444,7 +451,13 @@ fn d3d11_device(egl: &Egl) -> Option<windows::Win32::Graphics::Direct3D11::ID3D1
     if unsafe { query_device(device as *mut c_void, EGL_D3D11_DEVICE_ANGLE, &mut d3d11) } != egl::TRUE {
         return None;
     }
-    let raw = d3d11 as *mut c_void;
+    Some(d3d11 as *mut c_void)
+}
+
+#[cfg(target_os = "windows")]
+fn d3d11_device(egl: &Egl) -> Option<windows::Win32::Graphics::Direct3D11::ID3D11Device> {
+    use windows::core::Interface;
+    let raw = d3d11_device_raw_ptr(egl)?;
     unsafe { windows::Win32::Graphics::Direct3D11::ID3D11Device::from_raw_borrowed(&raw) }.cloned()
 }
 
@@ -533,6 +546,14 @@ unsafe impl Send for D3D11TextureImage {}
 
 #[cfg(target_os = "windows")]
 impl D3D11TextureImage {
+    /// # Safety
+    /// `texture` is null or an `ID3D11Texture2D`.
+    pub unsafe fn from_raw(texture: *mut c_void) -> Option<Self> {
+        use windows::core::Interface;
+        windows::Win32::Graphics::Direct3D11::ID3D11Texture2D::from_raw_borrowed(&texture)
+            .and_then(Self::new)
+    }
+
     pub fn new(texture: &windows::Win32::Graphics::Direct3D11::ID3D11Texture2D) -> Option<Self> {
         // EGL_ANGLE_image_d3d11_texture
         const EGL_D3D11_TEXTURE_ANGLE: egl::Enum = 0x3484;
@@ -630,6 +651,13 @@ fn binding(context: egl::Context, surface: egl::Surface) -> Binding {
 
 fn invalidate_surface_bindings() {
     SURFACE_EPOCH.fetch_add(1, Ordering::Relaxed);
+}
+
+/// For after code outside this module may have changed what is current.
+pub fn invalidate_current_binding() {
+    CURRENT_EGL_BINDING.with(|c| c.set(UNBOUND));
+    #[cfg(target_os = "windows")]
+    DISPLAY_CONTEXT.store(0, Ordering::Relaxed);
 }
 
 /// Windows: the context the display last ran GL for, on any thread (`lock_display` orders them).
@@ -1333,6 +1361,20 @@ impl GLContext {
         self.0
             .context
             .map_or(std::ptr::null_mut(), |context| context.as_ptr())
+    }
+
+    pub fn egl_display_ptr(&self) -> *mut c_void {
+        egl_display()
+    }
+
+    pub fn egl_config_ptr(&self) -> *mut c_void {
+        self.0
+            .config
+            .map_or(std::ptr::null_mut(), |config| config.as_ptr())
+    }
+
+    pub fn egl_context_ptr(&self) -> *mut c_void {
+        self.egl_context()
     }
 
     pub fn set_vsync(&self, sync: bool) -> bool {

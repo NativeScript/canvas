@@ -14,7 +14,8 @@ use glutin::api::egl::{
     surface::Surface,
 };
 use glutin::config::{
-    Api, ColorBufferType, ConfigSurfaceTypes, ConfigTemplate, ConfigTemplateBuilder,
+    Api, AsRawConfig, ColorBufferType, ConfigSurfaceTypes, ConfigTemplate, ConfigTemplateBuilder,
+    RawConfig,
 };
 use glutin::context::AsRawContext;
 use glutin::context::{ContextApi, ContextAttributesBuilder, Priority, RawContext, Version};
@@ -90,6 +91,11 @@ fn binding_is_current(binding: Binding) -> bool {
 
 fn set_current_binding(binding: Binding) {
     CURRENT_EGL_BINDING.with(|c| c.set(binding));
+}
+
+/// For after code outside this module may have changed what is current.
+pub fn invalidate_current_binding() {
+    set_current_binding(UNBOUND);
 }
 
 fn raw_surface_id(surface: &SurfaceHelper) -> usize {
@@ -184,6 +190,7 @@ pub(crate) struct GLContextInner {
     surface: Option<SurfaceHelper>,
     context: Option<PossiblyCurrentContext>,
     display: Option<Display>,
+    config: Option<Config>,
     dimensions: Arc<RwLock<Dimensions>>,
 }
 
@@ -371,6 +378,40 @@ impl GLContext {
             dimensions: Arc::clone(&self.0.dimensions),
         }
     }
+
+    pub fn egl_display_ptr(&self) -> *mut c_void {
+        self.0
+            .display
+            .as_ref()
+            .map(|display| match display.raw_display() {
+                RawDisplay::Egl(ptr) => ptr as *mut c_void,
+                _ => std::ptr::null_mut(),
+            })
+            .unwrap_or(std::ptr::null_mut())
+    }
+
+    pub fn egl_config_ptr(&self) -> *mut c_void {
+        self.0
+            .config
+            .as_ref()
+            .map(|config| match config.raw_config() {
+                RawConfig::Egl(ptr) => ptr as *mut c_void,
+                _ => std::ptr::null_mut(),
+            })
+            .unwrap_or(std::ptr::null_mut())
+    }
+
+    pub fn egl_context_ptr(&self) -> *mut c_void {
+        self.0
+            .context
+            .as_ref()
+            .map(|context| match context.raw_context() {
+                RawContext::Egl(ptr) => ptr as *mut c_void,
+                _ => std::ptr::null_mut(),
+            })
+            .unwrap_or(std::ptr::null_mut())
+    }
+
     pub fn set_surface(
         &mut self,
         context_attrs: &mut ContextAttributes,
@@ -436,6 +477,7 @@ impl GLContext {
                         let ret = surface.is_some();
 
                         self.0.surface = surface;
+                        self.0.config = Some(config);
                         invalidate_surface_bindings();
 
                         {
@@ -575,6 +617,7 @@ impl GLContext {
                             surface,
                             context,
                             display: Some(display),
+                            config: Some(config),
                             dimensions: Arc::new(RwLock::new(Dimensions { width, height })),
                         };
 
@@ -673,6 +716,7 @@ impl GLContext {
                                 .ok();
 
                             self.0.surface = surface;
+                            self.0.config = Some(config);
                             invalidate_surface_bindings();
                             let ctx = match (context, self.0.surface.as_ref()) {
                                 (Some(context), Some(surface)) => match surface {
@@ -756,6 +800,7 @@ impl GLContext {
                     }
 
                     self.0.surface = surface;
+                    self.0.config = Some(config);
                     invalidate_surface_bindings();
                 }
             }
@@ -871,6 +916,7 @@ impl GLContext {
                             surface,
                             context,
                             display: Some(display),
+                            config: Some(config),
                             dimensions: Arc::new(RwLock::new(Dimensions { width, height })),
                         }))
                     }

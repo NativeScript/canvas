@@ -205,3 +205,9 @@ try {
 		defineGlobalIfAbsent('AudioWorkletNode', canvasMedia.AudioWorkletNode, true);
 	}
 } catch (_e) {}
+
+// Without the package `navigator.xr` stays undefined: pages test for `'xr' in navigator`.
+try {
+	// @ts-ignore
+	require('@nativescript/canvas-webxr').installWebXRGlobals();
+} catch (_e) {}

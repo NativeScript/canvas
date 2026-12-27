@@ -529,8 +529,7 @@ v8::Local<v8::Value> WebGLRenderingContext::GetParameterInternal(v8::Isolate *is
                     this->GetState())));
         case (uint32_t) GLConstants::GLConstantsUnpackPremultiplyAlphaWebGL:
             return scope.Escape(v8::Boolean::New(isolate,
-                                                 canvas_native_webgl_state_get_premultiplied_alpha(
-                                                         this->GetState())));
+                                                 canvas_native_webgl_result_get_bool(result)));
         case GL_BLEND:
         case GL_CULL_FACE:
         case GL_DEPTH_TEST:
@@ -587,6 +586,13 @@ v8::Local<v8::Value> WebGLRenderingContext::GetParameterInternal(v8::Isolate *is
             return scope.Escape(v8::Number::New(isolate,
                                                 static_cast<double>(canvas_native_webgl_result_get_f32(
                                                         result))));
+        }
+        case 0x84FF: { // MAX_TEXTURE_MAX_ANISOTROPY_EXT
+            auto max = canvas_native_webgl_result_get_f32(result);
+            if (max < 1) {
+                return scope.Escape(v8::Null(isolate));
+            }
+            return scope.Escape(v8::Number::New(isolate, max));
         }
         case GL_RENDERER:
         case GL_SHADING_LANGUAGE_VERSION:
@@ -3455,7 +3461,8 @@ WebGLRenderingContext::GetVertexAttrib(const v8::FunctionCallbackInfo<v8::Value>
     } else if (pname ==
                GL_VERTEX_ATTRIB_ARRAY_ENABLED ||
                pname ==
-               GL_VERTEX_ATTRIB_ARRAY_NORMALIZED) {
+               GL_VERTEX_ATTRIB_ARRAY_NORMALIZED ||
+               pname == GL_VERTEX_ATTRIB_ARRAY_INTEGER) {
         args.GetReturnValue().Set(canvas_native_webgl_result_get_bool(
                 ret));
         canvas_native_webgl_WebGLResult_destroy(ret);

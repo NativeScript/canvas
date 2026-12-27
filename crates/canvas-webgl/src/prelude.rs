@@ -69,17 +69,6 @@ pub enum WebGLExtensionType {
     WEBGL_clip_cull_distance,
 }
 
-#[derive(Copy, Clone, Debug, PartialOrd, PartialEq)]
-pub enum HowToClear {
-    // Skip clearing the backbuffer.
-    Skipped,
-    // Clear the backbuffer.
-    JustClear, // Combine webgl.clear() API with the backbuffer clear, so webgl.clear()
-
-    // doesn't have to call glClear() again.
-    CombinedClear,
-}
-
 pub enum WebGLResult {
     Boolean(bool),
     I32Array(Vec<i32>),
@@ -672,6 +661,9 @@ impl WebGLState {
     }
     pub fn set_clear_stencil(&mut self, stencil: i32) {
         self.get_state_mut().clear_stencil = stencil;
+    }
+    pub fn set_depth_mask(&mut self, mask: bool) {
+        self.get_state_mut().depth_mask = mask;
     }
     pub fn set_color_mask(&mut self, mask: [bool; 4]) {
         self.get_state_mut().color_mask = mask;
@@ -2101,7 +2093,18 @@ mod ext_gl {
     };
 }
 
-#[cfg(not(target_os = "windows"))]
+/// GLES 2 only has the suffixed functions.
+#[cfg(any(target_os = "ios", target_os = "tvos"))]
+mod ext_gl {
+    pub use gl_bindings::{
+        BindVertexArrayOES as BindVertexArray, DeleteVertexArraysOES as DeleteVertexArrays,
+        DrawArraysInstancedEXT as DrawArraysInstanced, DrawBuffers,
+        DrawElementsInstancedEXT as DrawElementsInstanced, GenVertexArraysOES as GenVertexArrays,
+        IsVertexArrayOES as IsVertexArray, VertexAttribDivisorEXT as VertexAttribDivisor,
+    };
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "ios", target_os = "tvos")))]
 mod ext_gl {
     pub use gl_bindings::{
         BindVertexArray, DeleteVertexArrays, DrawArraysInstanced, DrawBuffers, DrawElementsInstanced,

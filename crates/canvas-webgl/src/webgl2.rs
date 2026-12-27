@@ -486,8 +486,16 @@ pub fn canvas_native_webgl2_draw_arrays_instanced(
     }
 }
 
+fn attachment_names(target: u32, names: &[u32], state: &WebGLState) -> Vec<u32> {
+    names
+        .iter()
+        .map(|&name| crate::webgl::attachment_name(target, name, state))
+        .collect()
+}
+
 pub fn canvas_native_webgl2_draw_buffers(buffers: &[u32], state: &mut WebGLState) {
     state.make_current();
+    let buffers = &attachment_names(gl_bindings::DRAW_FRAMEBUFFER, buffers, state);
     unsafe {
         gl_bindings::DrawBuffers(buffers.len().try_into().unwrap(), buffers.as_ptr());
     }
@@ -802,20 +810,8 @@ pub fn canvas_native_webgl2_get_indexed_parameter(
 
     let ret = match target {
         gl_bindings::UNIFORM_BUFFER_BINDING | gl_bindings::TRANSFORM_FEEDBACK_BUFFER_BINDING => {
-            let mut new_target = [0i32];
-            unsafe { gl_bindings::GetIntegerv(target, new_target.as_mut_ptr()) }
-            if new_target[0] == 0 {
-                return binding;
-            }
-
             let mut buffer = [0i32];
-            unsafe {
-                gl_bindings::GetIntegeri_v(
-                    new_target[0].try_into().unwrap(),
-                    index,
-                    buffer.as_mut_ptr(),
-                )
-            }
+            unsafe { gl_bindings::GetIntegeri_v(target, index, buffer.as_mut_ptr()) }
             binding.buffer_value = state.object_id(ObjectKind::Buffer, buffer[0] as u32) as isize;
             binding.is_buffer = true;
             return binding;
@@ -1253,6 +1249,7 @@ pub fn canvas_native_webgl2_invalidate_framebuffer(
     state: &mut WebGLState,
 ) {
     state.make_current();
+    let attachments = &attachment_names(target, attachments, state);
     unsafe {
         gl_bindings::InvalidateFramebuffer(
             target,
@@ -1272,6 +1269,7 @@ pub fn canvas_native_webgl2_invalidate_sub_framebuffer(
     state: &mut WebGLState,
 ) {
     state.make_current();
+    let attachments = &attachment_names(target, attachments, state);
     unsafe {
         gl_bindings::InvalidateSubFramebuffer(
             target,
@@ -1344,6 +1342,7 @@ pub fn canvas_native_webgl2_pause_transform_feedback(state: &mut WebGLState) {
 
 pub fn canvas_native_webgl2_read_buffer(src: u32, state: &mut WebGLState) {
     state.make_current();
+    let src = crate::webgl::attachment_name(gl_bindings::READ_FRAMEBUFFER, src, state);
     unsafe {
         gl_bindings::ReadBuffer(src);
     }
@@ -1359,13 +1358,15 @@ pub fn canvas_native_webgl2_renderbuffer_storage_multisample(
 ) {
     state.make_current();
     unsafe {
-        gl_bindings::RenderbufferStorageMultisample(
-            target,
-            samples,
-            internal_format,
-            width,
-            height,
-        );
+        crate::webgl::renderbuffer_storage_initialized(state, internal_format, || {
+            gl_bindings::RenderbufferStorageMultisample(
+                target,
+                samples,
+                internal_format,
+                width,
+                height,
+            )
+        });
     }
 }
 
@@ -1480,6 +1481,7 @@ pub fn canvas_native_webgl2_tex_image3d_asset(
     if is_rgba {
         asset.with_bytes_dimension(|bytes, dimensions| {
             state.make_current();
+            let _rows = crate::webgl::TightRows::new();
             unsafe {
                 if state.get_flip_y() {
                     let mut buffer = bytes.to_vec();
@@ -1534,6 +1536,7 @@ pub fn canvas_native_webgl2_tex_image3d_asset(
 
     if let Some(bytes) = bytes {
         state.make_current();
+        let _rows = crate::webgl::TightRows::new();
         unsafe {
             if state.get_flip_y() {
                 let mut buffer = bytes;
@@ -1606,6 +1609,7 @@ pub fn canvas_native_webgl2_tex_image3d_canvas2d(
     if is_rgba {
         asset.with_bytes_dimension(|bytes, dimensions| {
             state.make_current();
+            let _rows = crate::webgl::TightRows::new();
             unsafe {
                 if state.get_flip_y() {
                     let mut buffer = bytes.to_vec();
@@ -1659,6 +1663,7 @@ pub fn canvas_native_webgl2_tex_image3d_canvas2d(
     if let Some(bytes) = bytes {
         let dimensions = asset.dimensions();
         state.make_current();
+        let _rows = crate::webgl::TightRows::new();
         unsafe {
             if state.get_flip_y() {
                 let mut buffer = bytes;
@@ -1947,6 +1952,7 @@ pub fn canvas_native_webgl2_tex_sub_image3d_asset(
     if is_rgba {
         asset.with_bytes_dimension(|bytes, dimensions| {
             state.make_current();
+            let _rows = crate::webgl::TightRows::new();
             unsafe {
                 if state.get_flip_y() {
                     let mut buffer = bytes.to_vec();
@@ -1999,6 +2005,7 @@ pub fn canvas_native_webgl2_tex_sub_image3d_asset(
 
     if let Some(bytes) = bytes {
         state.make_current();
+        let _rows = crate::webgl::TightRows::new();
         let dimensions = asset.dimensions();
         unsafe {
             if state.get_flip_y() {
@@ -2442,6 +2449,7 @@ pub fn canvas_native_webgl2_tex_image2d_asset(
     if is_rgba {
         asset.with_bytes_dimension(|bytes, dimension| {
             state.make_current();
+            let _rows = crate::webgl::TightRows::new();
             unsafe {
                 if state.get_flip_y() {
                     let mut buffer = bytes.to_vec();
@@ -2486,6 +2494,7 @@ pub fn canvas_native_webgl2_tex_image2d_asset(
     if let Some(mut integers) = integers {
         let dimension = asset.dimensions();
         state.make_current();
+        let _rows = crate::webgl::TightRows::new();
         unsafe {
             if state.get_flip_y() {
                 utils::gl::flip_in_place_integer(
@@ -2528,6 +2537,7 @@ pub fn canvas_native_webgl2_tex_image2d_asset(
     if let Some(bytes) = bytes {
         let dimension = asset.dimensions();
         state.make_current();
+        let _rows = crate::webgl::TightRows::new();
         unsafe {
             if state.get_flip_y() {
                 let mut buffer = bytes;

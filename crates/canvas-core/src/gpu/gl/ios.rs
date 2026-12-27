@@ -269,6 +269,33 @@ fn bound(binding: u32) -> u32 {
     name as u32
 }
 
+/// GLES 2 has one binding for both.
+struct BoundFramebuffers {
+    draw: u32,
+    read: u32,
+}
+
+impl BoundFramebuffers {
+    fn get(legacy: bool) -> Self {
+        let draw = bound(gl_bindings::FRAMEBUFFER_BINDING);
+        let read = if legacy {
+            draw
+        } else {
+            bound(gl_bindings::READ_FRAMEBUFFER_BINDING)
+        };
+        Self { draw, read }
+    }
+
+    fn restore(&self) {
+        unsafe {
+            gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, self.draw);
+            if self.read != self.draw {
+                gl_bindings::BindFramebuffer(gl_bindings::READ_FRAMEBUFFER, self.read);
+            }
+        }
+    }
+}
+
 /// What a context draws to by default (WebGL's null framebuffer, a 2D surface): a framebuffer
 /// whose color buffer is stored in a view's `CAEAGLLayer` and presented to it, or a plain one
 /// offscreen. Everything here runs with the context current, on whichever thread owns it: none of
@@ -395,7 +422,7 @@ impl Drawable {
             return;
         }
         unsafe {
-            let framebuffer = bound(gl_bindings::FRAMEBUFFER_BINDING);
+            let framebuffers = BoundFramebuffers::get(self.legacy);
             self.bind();
             if self.legacy {
                 if let Some(discard) = discard_framebuffer_ext() {
@@ -408,7 +435,7 @@ impl Drawable {
                     attachments.as_ptr(),
                 );
             }
-            gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, framebuffer);
+            framebuffers.restore();
         }
     }
 
@@ -439,7 +466,7 @@ impl Drawable {
             return pixels;
         }
         unsafe {
-            let framebuffer = bound(gl_bindings::FRAMEBUFFER_BINDING);
+            let framebuffers = BoundFramebuffers::get(self.legacy);
             let pack_buffer = if self.legacy {
                 0
             } else {
@@ -462,7 +489,7 @@ impl Drawable {
                 pixels.as_mut_ptr() as *mut c_void,
             );
             gl_bindings::PixelStorei(gl_bindings::PACK_ALIGNMENT, alignment);
-            gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, framebuffer);
+            framebuffers.restore();
             if pack_buffer != 0 {
                 gl_bindings::BindBuffer(gl_bindings::PIXEL_PACK_BUFFER, pack_buffer);
             }
@@ -528,9 +555,9 @@ impl GLContext {
         if !EAGLContext::set_current_context(Some(&context)) {
             return;
         }
-        let framebuffer = bound(gl_bindings::FRAMEBUFFER_BINDING);
+        let framebuffers = BoundFramebuffers::get(self.0.drawable.legacy);
         self.0.drawable.store(&context, width, height);
-        unsafe { gl_bindings::BindFramebuffer(gl_bindings::FRAMEBUFFER, framebuffer) };
+        framebuffers.restore();
     }
 
     /// `layer` is the view's `CAEAGLLayer`.
@@ -650,6 +677,10 @@ impl GLContext {
 
     pub fn bind_drawable(&self) {
         self.0.drawable.bind();
+    }
+
+    pub fn bind_drawable_to(&self, target: u32) {
+        unsafe { gl_bindings::BindFramebuffer(target, self.0.drawable.framebuffer) };
     }
 
     pub fn swap_buffers(&self) -> bool {

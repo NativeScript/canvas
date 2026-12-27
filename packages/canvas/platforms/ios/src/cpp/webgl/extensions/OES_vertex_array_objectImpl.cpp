@@ -110,5 +110,10 @@ void OES_vertex_array_objectImpl::BindVertexArrayOES(
                     ptr->GetVertexArrayObject()
             );
         }
+    } else {
+        canvas_native_webgl_oes_vertex_array_object_bind_vertex_array_oes(
+                0,
+                ptr->GetVertexArrayObject()
+        );
     }
 }

@@ -103,12 +103,31 @@ pub fn canvas_native_webgl_bind_frame_buffer(
     }
     // will bind to default buffer
     if framebuffer == 0 {
-        state.context.bind_drawable();
+        state.context.bind_drawable_to(target);
         return;
     }
     unsafe {
         gl_bindings::BindFramebuffer(target, framebuffer);
     }
+}
+
+/// Maps BACK, COLOR, DEPTH and STENCIL to attachments: the iOS canvas is a framebuffer object.
+#[cfg(any(target_os = "ios", target_os = "visionos", target_os = "tvos"))]
+pub(crate) fn attachment_name(target: u32, name: u32, state: &WebGLState) -> u32 {
+    if !state.is_default_framebuffer_bound(target) {
+        return name;
+    }
+    match name {
+        gl_bindings::BACK | gl_bindings::COLOR => gl_bindings::COLOR_ATTACHMENT0,
+        gl_bindings::DEPTH => gl_bindings::DEPTH_ATTACHMENT,
+        gl_bindings::STENCIL => gl_bindings::STENCIL_ATTACHMENT,
+        name => name,
+    }
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "visionos", target_os = "tvos")))]
+pub(crate) fn attachment_name(_target: u32, name: u32, _state: &WebGLState) -> u32 {
+    name
 }
 
 pub fn canvas_native_webgl_bind_render_buffer(
@@ -559,85 +578,9 @@ pub(crate) fn restore_state_after_clear(state: &mut WebGLState) {
     }
 }
 
-#[allow(unused_assignments)]
-fn clear_if_composited(mask: u32, state: &mut WebGLState) -> HowToClear {
-    state.make_current();
-    let combined_clear = mask > 0 && !state.get_scissor_enabled();
-
-    let m = mask & gl_bindings::COLOR_BUFFER_BIT;
-
-    unsafe {
-        gl_bindings::Disable(gl_bindings::SCISSOR_TEST);
-    }
-
-    if combined_clear && m == gl_bindings::COLOR_BUFFER_BIT {
-        let get_clear = |state: &mut WebGLState| {
-            let mut clear = [0f32; 4];
-            let clear_mask = state.get_color_mask();
-            let clear_color = state.get_clear_color();
-            for (i, (cm, cc)) in clear_mask.iter().zip(clear_color).enumerate() {
-                if *cm {
-                    clear[i] = cc;
-                }
-            }
-            clear
-        };
-        unsafe {
-            let colors = get_clear(state);
-            gl_bindings::ClearColor(colors[0], colors[1], colors[2], colors[3])
-        }
-    } else {
-        unsafe { gl_bindings::ClearColor(0., 0., 0., 0.) }
-    }
-
-    unsafe { gl_bindings::ColorMask(1u8, 1u8, 1u8, 1u8) }
-    let mut clear_mask = 16384;
-    if state.get_depth() {
-        if !combined_clear || !state.get_depth_mask() || mask & 256 /* GL_DEPTH_BUFFER_BIT */ == 0 {
-            unsafe { gl_bindings::ClearDepthf(1.) }
-            clear_mask = clear_mask | 256;
-            unsafe { gl_bindings::DepthMask(1u8) }
-        }
-    }
-
-    if state.get_stencil() {
-        if combined_clear && mask & 1024 /* GL_STENCIL_BUFFER_BIT */ != 0 {
-            unsafe {
-                gl_bindings::ClearStencil(
-                    state.get_clear_stencil() & state.get_stencil_mask() as i32,
-                )
-            }
-        } else {
-            unsafe {
-                gl_bindings::ClearStencil(0);
-            }
-            clear_mask = clear_mask | 1024;
-
-            unsafe { gl_bindings::StencilMaskSeparate(gl_bindings::FRONT, 0xFFFFFFFF) }
-        }
-    }
-
-    unsafe {
-        gl_bindings::Clear(mask);
-    }
-    restore_state_after_clear(state);
-    if combined_clear {
-        return HowToClear::CombinedClear;
-    }
-    HowToClear::JustClear
-}
-
-// #[cfg(target_os = "ios")]
 pub fn canvas_native_webgl_clear(mask: u32, state: &mut WebGLState) {
     state.make_current();
-    // clear_if_composited wipes the whole buffer with the scissor test off.
-    if state.get_scissor_enabled() {
-        unsafe { gl_bindings::Clear(mask) }
-        return;
-    }
-    if clear_if_composited(mask, state) != HowToClear::CombinedClear {
-        unsafe { gl_bindings::Clear(mask) }
-    }
+    unsafe { gl_bindings::Clear(mask) }
 }
 
 pub fn canvas_native_webgl_clear_color(
@@ -866,12 +809,29 @@ pub fn canvas_native_webgl_delete_framebuffer(frame_buffer: u32, state: &mut Web
     let Some(frame_buffer) = state.remove_object(ObjectKind::Framebuffer, frame_buffer) else {
         return;
     };
+    #[cfg(any(target_os = "ios", target_os = "visionos", target_os = "tvos"))]
+    let was_default = (
+        state.is_default_framebuffer_bound(gl_bindings::DRAW_FRAMEBUFFER),
+        state.is_default_framebuffer_bound(gl_bindings::READ_FRAMEBUFFER),
+    );
     state.forget_bound_framebuffer(id);
     if !state.make_current() {
         return;
     }
     let buf = [frame_buffer];
     unsafe { gl_bindings::DeleteFramebuffers(1, buf.as_ptr()) }
+    // Framebuffer 0 is not the canvas on iOS.
+    #[cfg(any(target_os = "ios", target_os = "visionos", target_os = "tvos"))]
+    {
+        let draw = !was_default.0 && state.is_default_framebuffer_bound(gl_bindings::DRAW_FRAMEBUFFER);
+        let read = !was_default.1 && state.is_default_framebuffer_bound(gl_bindings::READ_FRAMEBUFFER);
+        match (draw, read) {
+            (true, true) => state.context.bind_drawable_to(gl_bindings::FRAMEBUFFER),
+            (true, false) => state.context.bind_drawable_to(gl_bindings::DRAW_FRAMEBUFFER),
+            (false, true) => state.context.bind_drawable_to(gl_bindings::READ_FRAMEBUFFER),
+            (false, false) => {}
+        }
+    }
 }
 
 pub fn canvas_native_webgl_delete_program(program: u32, state: &mut WebGLState) {
@@ -917,6 +877,7 @@ pub fn canvas_native_webgl_depth_func(func: u32, state: &mut WebGLState) {
 
 pub fn canvas_native_webgl_depth_mask(flag: bool, state: &mut WebGLState) {
     state.make_current();
+    state.set_depth_mask(flag);
     unsafe { gl_bindings::DepthMask(flag as u8) }
 }
 
@@ -988,7 +949,6 @@ pub(crate) fn valid_element_offset(element_type: u32, offset: isize, state: &Web
 
 pub fn canvas_native_webgl_enable(cap: u32, state: &mut WebGLState) {
     state.make_current();
-    // clear_if_composited reads this back.
     if cap == gl_bindings::SCISSOR_TEST {
         state.set_scissor_enabled(true);
     }
@@ -1272,8 +1232,8 @@ pub fn canvas_native_webgl_get_extension(
     state.make_current();
     let version = state.get_webgl_version();
 
-    #[cfg(target_os = "linux")]
-    if version == WebGLVersion::V1 && es3_core() {
+    // Core in ES 3.
+    if version == WebGLVersion::V1 && context_is_es3() {
         match name {
             "ANGLE_instanced_arrays" => return Some(Box::new(ANGLE_instanced_arrays::new(state))),
             "OES_vertex_array_object" => {
@@ -1336,7 +1296,9 @@ pub fn canvas_native_webgl_get_extension(
     } else if name.eq("EXT_shader_texture_lod") && extensions.contains("GL_EXT_shader_texture_lod")
     {
         return Some(Box::new(EXT_shader_texture_lod::new()));
-    } else if name.eq("EXT_texture_filter_anisotropic") {
+    } else if name.eq("EXT_texture_filter_anisotropic")
+        && extensions.contains("GL_EXT_texture_filter_anisotropic")
+    {
         return Some(Box::new(EXT_texture_filter_anisotropic::new()));
     } else if name.eq("KHR_parallel_shader_compile")
         && extensions.contains("GL_KHR_parallel_shader_compile")
@@ -1405,16 +1367,6 @@ pub fn canvas_native_webgl_get_extension(
         && extensions.contains("GL_IMG_texture_compression_pvrtc")
     {
         return Some(Box::new(WEBGL_compressed_texture_pvrtc::new()));
-    } else if name.eq("ANGLE_instanced_arrays") {
-        if version == WebGLVersion::V2 {
-            return if get_sdk_version() >= JELLY_BEAN_MR2 {
-                Some(Box::new(ANGLE_instanced_arrays::new(state)))
-            } else {
-                None
-            };
-        } else {
-            None
-        }
     } else if name.eq("WEBGL_depth_texture") && extensions.contains("GL_OES_depth_texture") {
         return Some(Box::new(WEBGL_depth_texture::new()));
     } else if name.eq("WEBGL_draw_buffers") {
@@ -1519,6 +1471,10 @@ pub fn canvas_native_webgl_get_extension(
         return Some(Box::new(ANGLE_instanced_arrays::new(state)));
     }
 
+    if name == "OES_vertex_array_object" && version == WebGLVersion::V1 {
+        return Some(Box::new(OES_vertex_array_object::new(state)));
+    }
+
     if extensions.contains(name) {
         return match name {
             "EXT_blend_minmax" => return Some(Box::new(EXT_blend_minmax::new())),
@@ -1530,7 +1486,9 @@ pub fn canvas_native_webgl_get_extension(
             }
             "EXT_sRGB" => return Some(Box::new(EXT_sRGB::new())),
             "EXT_shader_texture_lod" => return Some(Box::new(EXT_shader_texture_lod::new())),
-            "EXT_texture_filter_anisotropic" => {
+            "EXT_texture_filter_anisotropic"
+                if extensions.contains("GL_EXT_texture_filter_anisotropic") =>
+            {
                 return Some(Box::new(EXT_texture_filter_anisotropic::new()))
             }
             "OES_element_index_uint" => return Some(Box::new(OES_element_index_uint::new())),
@@ -1568,6 +1526,7 @@ pub fn canvas_native_webgl_get_framebuffer_attachment_parameter(
     state: &mut WebGLState,
 ) -> WebGLFramebufferAttachmentParameter {
     state.make_current();
+    let attachment = attachment_name(target, attachment, state);
     let mut params = 0i32;
     let mut result = WebGLFramebufferAttachmentParameter::default();
     if pname == gl_bindings::FRAMEBUFFER_ATTACHMENT_OBJECT_NAME {
@@ -1761,6 +1720,14 @@ pub fn canvas_native_webgl_get_parameter(pname: u32, state: &mut WebGLState) -> 
             }
             return WebGLResult::I32Array(params);
         }
+        MAX_TEXTURE_MAX_ANISOTROPY_EXT => {
+            if !crate::xr::extension("GL_EXT_texture_filter_anisotropic") {
+                return WebGLResult::None;
+            }
+            let mut param = 0f32;
+            unsafe { gl_bindings::GetFloatv(pname, &mut param) }
+            return WebGLResult::F32(param);
+        }
         gl_bindings::DEPTH_CLEAR_VALUE
         | gl_bindings::LINE_WIDTH
         | gl_bindings::POLYGON_OFFSET_FACTOR
@@ -1829,6 +1796,8 @@ pub fn canvas_native_webgl_get_program_info_log(program: u32, state: &mut WebGLS
     let c_str = unsafe { CStr::from_ptr(info.as_ptr()) };
     c_str.to_string_lossy().to_string()
 }
+
+const MAX_TEXTURE_MAX_ANISOTROPY_EXT: u32 = 0x84FF;
 
 /// KHR_parallel_shader_compile
 pub const COMPLETION_STATUS_KHR: u32 = 0x91B1;
@@ -2110,15 +2079,6 @@ fn es_version_at_least(major: i32, minor: i32) -> bool {
     (have_major, have_minor) >= (major, minor)
 }
 
-/// Linux (Mesa): a WebGL 1 context is still an ES 3 context, whose core has instancing, vertex
-/// array objects and draw buffers.
-#[cfg(target_os = "linux")]
-fn es3_core() -> bool {
-    let mut major = 0;
-    unsafe { gl_bindings::GetIntegerv(gl_bindings::MAJOR_VERSION, &mut major) };
-    major >= 3
-}
-
 pub fn canvas_native_webgl_get_tex_parameter(
     target: u32,
     pname: u32,
@@ -2377,11 +2337,10 @@ pub fn canvas_native_webgl_get_vertex_attrib_offset(
     state: &mut WebGLState,
 ) -> usize {
     state.make_current();
-    let mut ptr = [0 as usize; 1];
-    let ptr_ptr = &mut (ptr.as_mut_ptr() as *mut c_void);
-    unsafe { gl_bindings::GetVertexAttribPointerv(index, pname, ptr_ptr) }
+    let mut offset = std::ptr::null_mut();
+    unsafe { gl_bindings::GetVertexAttribPointerv(index, pname, &mut offset) }
 
-    ptr[0]
+    offset as usize
 }
 
 pub fn canvas_native_webgl_get_vertex_attrib(
@@ -2408,6 +2367,7 @@ pub fn canvas_native_webgl_get_vertex_attrib(
         }
         gl_bindings::VERTEX_ATTRIB_ARRAY_SIZE
         | gl_bindings::VERTEX_ATTRIB_ARRAY_STRIDE
+        | gl_bindings::VERTEX_ATTRIB_ARRAY_TYPE
         | gl_bindings::VERTEX_ATTRIB_ARRAY_DIVISOR => WebGLResult::I32(params),
         _ => WebGLResult::None,
     }
@@ -2621,7 +2581,11 @@ pub fn canvas_native_webgl_renderbuffer_storage(
     state: &mut WebGLState,
 ) {
     state.make_current();
-    unsafe { gl_bindings::RenderbufferStorage(target, internal_format, width, height) }
+    unsafe {
+        renderbuffer_storage_initialized(state, internal_format, || {
+            gl_bindings::RenderbufferStorage(target, internal_format, width, height)
+        })
+    }
 }
 
 pub fn canvas_native_webgl_sample_coverage(value: f32, invert: bool, state: &mut WebGLState) {
@@ -2646,6 +2610,8 @@ pub fn canvas_native_webgl_shader_source(shader: u32, source: &str, state: &mut 
     };
     state.make_current();
     let rewritten = rewritten_source(shader, source, state);
+    let rewritten =
+        crate::zero_init::rewrite(rewritten.as_deref().unwrap_or(source)).or(rewritten);
     state.set_shader_source(shader, rewritten.is_some().then(|| source.to_string()));
     let src = CString::new(rewritten.as_deref().unwrap_or(source)).unwrap();
     unsafe { gl_bindings::ShaderSource(shader, 1, &src.as_ptr(), std::ptr::null()) }
@@ -2730,6 +2696,26 @@ pub fn canvas_native_webgl_stencil_op_separate(
     unsafe { gl_bindings::StencilOpSeparate(face, fail, zfail, zpass) }
 }
 
+/// Decoded images have no row padding, whatever `UNPACK_ALIGNMENT` the app has set.
+pub(crate) struct TightRows(i32);
+
+impl TightRows {
+    pub(crate) fn new() -> Self {
+        let mut alignment = 0;
+        unsafe {
+            gl_bindings::GetIntegerv(gl_bindings::UNPACK_ALIGNMENT, &mut alignment);
+            gl_bindings::PixelStorei(gl_bindings::UNPACK_ALIGNMENT, 1);
+        }
+        TightRows(alignment)
+    }
+}
+
+impl Drop for TightRows {
+    fn drop(&mut self) {
+        unsafe { gl_bindings::PixelStorei(gl_bindings::UNPACK_ALIGNMENT, self.0) }
+    }
+}
+
 pub fn canvas_native_webgl_tex_image2d_asset(
     target: i32,
     level: i32,
@@ -2758,6 +2744,7 @@ pub fn canvas_native_webgl_tex_image2d_asset(
     if is_rgba {
         asset.with_bytes_dimension(|bytes, dimension| {
             state.make_current();
+            let _rows = TightRows::new();
             unsafe {
                 if state.get_flip_y() {
                     let mut buffer = bytes.to_vec();
@@ -2802,6 +2789,7 @@ pub fn canvas_native_webgl_tex_image2d_asset(
     if let Some(bytes) = bytes {
         let dimension = asset.dimensions();
         state.make_current();
+        let _rows = TightRows::new();
         unsafe {
             if state.get_flip_y() {
                 let mut buffer = bytes;
@@ -3105,9 +3093,7 @@ pub(crate) unsafe fn tex_image_zeroed(
     };
     let zeros = vec![0u8; size];
 
-    let mut alignment = 0;
-    gl_bindings::GetIntegerv(gl_bindings::UNPACK_ALIGNMENT, &mut alignment);
-    gl_bindings::PixelStorei(gl_bindings::UNPACK_ALIGNMENT, 1);
+    let _rows = TightRows::new();
     const LAYOUT: [u32; 5] = [
         gl_bindings::UNPACK_ROW_LENGTH,
         gl_bindings::UNPACK_IMAGE_HEIGHT,
@@ -3125,7 +3111,6 @@ pub(crate) unsafe fn tex_image_zeroed(
 
     allocate(zeros.as_ptr() as *const c_void);
 
-    gl_bindings::PixelStorei(gl_bindings::UNPACK_ALIGNMENT, alignment);
     if webgl2 {
         for (pname, value) in LAYOUT.iter().zip(layout.iter()) {
             gl_bindings::PixelStorei(*pname, *value);
@@ -3136,11 +3121,6 @@ pub(crate) unsafe fn tex_image_zeroed(
 /// Clears `level` of the bound texture's `target` to transparent black through a framebuffer.
 /// `false` when the level cannot be a colour attachment.
 unsafe fn clear_color_level(target: u32, level: i32, face: bool, webgl2: bool) -> bool {
-    let (binding, binding_query) = if webgl2 {
-        (gl_bindings::DRAW_FRAMEBUFFER, gl_bindings::DRAW_FRAMEBUFFER_BINDING)
-    } else {
-        (gl_bindings::FRAMEBUFFER, gl_bindings::FRAMEBUFFER_BINDING)
-    };
     let mut texture = 0;
     gl_bindings::GetIntegerv(
         if face {
@@ -3150,38 +3130,119 @@ unsafe fn clear_color_level(target: u32, level: i32, face: bool, webgl2: bool) -
         },
         &mut texture,
     );
+    clear_attachments(gl_bindings::COLOR_BUFFER_BIT, webgl2, |binding| {
+        gl_bindings::FramebufferTexture2D(
+            binding,
+            gl_bindings::COLOR_ATTACHMENT0,
+            target,
+            texture as u32,
+            level,
+        );
+    })
+}
+
+/// WebGL storage starts cleared; GL leaves it undefined.
+pub(crate) unsafe fn renderbuffer_storage_initialized(
+    state: &WebGLState,
+    internal_format: u32,
+    allocate: impl FnOnce(),
+) {
+    // ANGLE clears it.
+    if cfg!(target_os = "windows") {
+        return allocate();
+    }
+    // A failed call keeps the old storage.
+    let earlier = gl_bindings::GetError();
+    if earlier != gl_bindings::NO_ERROR {
+        state.set_webgl_error(earlier);
+    }
+    allocate();
+    let error = gl_bindings::GetError();
+    if error != gl_bindings::NO_ERROR {
+        state.set_webgl_error(error);
+        return;
+    }
+
+    let buffers = match internal_format {
+        gl_bindings::DEPTH_COMPONENT16
+        | gl_bindings::DEPTH_COMPONENT24
+        | gl_bindings::DEPTH_COMPONENT32F => gl_bindings::DEPTH_BUFFER_BIT,
+        gl_bindings::DEPTH24_STENCIL8 | gl_bindings::DEPTH32F_STENCIL8 => {
+            gl_bindings::DEPTH_BUFFER_BIT | gl_bindings::STENCIL_BUFFER_BIT
+        }
+        gl_bindings::STENCIL_INDEX8 => gl_bindings::STENCIL_BUFFER_BIT,
+        _ => gl_bindings::COLOR_BUFFER_BIT,
+    };
+    let mut renderbuffer = 0;
+    gl_bindings::GetIntegerv(gl_bindings::RENDERBUFFER_BINDING, &mut renderbuffer);
+    let webgl2 = state.get_webgl_version() == WebGLVersion::V2;
+    clear_attachments(buffers, webgl2, |binding| {
+        for (buffer, attachment) in [
+            (gl_bindings::COLOR_BUFFER_BIT, gl_bindings::COLOR_ATTACHMENT0),
+            (gl_bindings::DEPTH_BUFFER_BIT, gl_bindings::DEPTH_ATTACHMENT),
+            (gl_bindings::STENCIL_BUFFER_BIT, gl_bindings::STENCIL_ATTACHMENT),
+        ] {
+            if buffers & buffer != 0 {
+                gl_bindings::FramebufferRenderbuffer(
+                    binding,
+                    attachment,
+                    gl_bindings::RENDERBUFFER,
+                    renderbuffer as u32,
+                );
+            }
+        }
+    });
+}
+
+/// Returns `false` when the framebuffer is incomplete.
+unsafe fn clear_attachments(buffers: u32, webgl2: bool, attach: impl FnOnce(u32)) -> bool {
+    let (binding, binding_query) = if webgl2 {
+        (gl_bindings::DRAW_FRAMEBUFFER, gl_bindings::DRAW_FRAMEBUFFER_BINDING)
+    } else {
+        (gl_bindings::FRAMEBUFFER, gl_bindings::FRAMEBUFFER_BINDING)
+    };
     let mut previous = 0;
     gl_bindings::GetIntegerv(binding_query, &mut previous);
 
     let mut framebuffer = 0;
     gl_bindings::GenFramebuffers(1, &mut framebuffer);
     gl_bindings::BindFramebuffer(binding, framebuffer);
-    gl_bindings::FramebufferTexture2D(
-        binding,
-        gl_bindings::COLOR_ATTACHMENT0,
-        target,
-        texture as u32,
-        level,
-    );
+    attach(binding);
     let complete = gl_bindings::CheckFramebufferStatus(binding) == gl_bindings::FRAMEBUFFER_COMPLETE;
     if complete {
         let mut color = [0f32; 4];
-        let mut mask = [0u8; 4];
+        let mut color_mask = [0u8; 4];
+        let mut depth = 0f32;
+        let mut depth_mask = 0u8;
+        let mut stencil = 0;
+        let mut stencil_mask = 0;
         gl_bindings::GetFloatv(gl_bindings::COLOR_CLEAR_VALUE, color.as_mut_ptr());
-        gl_bindings::GetBooleanv(gl_bindings::COLOR_WRITEMASK, mask.as_mut_ptr());
+        gl_bindings::GetBooleanv(gl_bindings::COLOR_WRITEMASK, color_mask.as_mut_ptr());
+        gl_bindings::GetFloatv(gl_bindings::DEPTH_CLEAR_VALUE, &mut depth);
+        gl_bindings::GetBooleanv(gl_bindings::DEPTH_WRITEMASK, &mut depth_mask);
+        gl_bindings::GetIntegerv(gl_bindings::STENCIL_CLEAR_VALUE, &mut stencil);
+        gl_bindings::GetIntegerv(gl_bindings::STENCIL_WRITEMASK, &mut stencil_mask);
         let scissor = gl_bindings::IsEnabled(gl_bindings::SCISSOR_TEST) != 0;
         let discard = webgl2 && gl_bindings::IsEnabled(gl_bindings::RASTERIZER_DISCARD) != 0;
 
         gl_bindings::ClearColor(0., 0., 0., 0.);
         gl_bindings::ColorMask(1, 1, 1, 1);
+        gl_bindings::ClearDepthf(1.);
+        gl_bindings::DepthMask(1);
+        gl_bindings::ClearStencil(0);
+        gl_bindings::StencilMaskSeparate(gl_bindings::FRONT, u32::MAX);
         gl_bindings::Disable(gl_bindings::SCISSOR_TEST);
         if discard {
             gl_bindings::Disable(gl_bindings::RASTERIZER_DISCARD);
         }
-        gl_bindings::Clear(gl_bindings::COLOR_BUFFER_BIT);
+        clear_bound(buffers, binding, webgl2);
 
         gl_bindings::ClearColor(color[0], color[1], color[2], color[3]);
-        gl_bindings::ColorMask(mask[0], mask[1], mask[2], mask[3]);
+        gl_bindings::ColorMask(color_mask[0], color_mask[1], color_mask[2], color_mask[3]);
+        gl_bindings::ClearDepthf(depth);
+        gl_bindings::DepthMask(depth_mask);
+        gl_bindings::ClearStencil(stencil);
+        gl_bindings::StencilMaskSeparate(gl_bindings::FRONT, stencil_mask as u32);
         if scissor {
             gl_bindings::Enable(gl_bindings::SCISSOR_TEST);
         }
@@ -3192,6 +3253,29 @@ unsafe fn clear_color_level(target: u32, level: i32, face: bool, webgl2: bool) -
     gl_bindings::BindFramebuffer(binding, previous as u32);
     gl_bindings::DeleteFramebuffers(1, &framebuffer);
     complete
+}
+
+unsafe fn clear_bound(buffers: u32, binding: u32, webgl2: bool) {
+    if webgl2 && buffers == gl_bindings::COLOR_BUFFER_BIT {
+        // glClear does not cover integer formats.
+        let mut kind = 0;
+        gl_bindings::GetFramebufferAttachmentParameteriv(
+            binding,
+            gl_bindings::COLOR_ATTACHMENT0,
+            gl_bindings::FRAMEBUFFER_ATTACHMENT_COMPONENT_TYPE,
+            &mut kind,
+        );
+        match kind as u32 {
+            gl_bindings::INT => {
+                return gl_bindings::ClearBufferiv(gl_bindings::COLOR, 0, [0i32; 4].as_ptr())
+            }
+            gl_bindings::UNSIGNED_INT => {
+                return gl_bindings::ClearBufferuiv(gl_bindings::COLOR, 0, [0u32; 4].as_ptr())
+            }
+            _ => {}
+        }
+    }
+    gl_bindings::Clear(buffers);
 }
 
 pub fn canvas_native_webgl_tex_parameterf(target: u32, pname: u32, param: f32, state: &WebGLState) {
@@ -3230,6 +3314,7 @@ pub fn canvas_native_webgl_tex_sub_image2d_asset(
     if is_rgba {
         asset.with_bytes_dimension(|bytes, dimension| {
             state.make_current();
+            let _rows = TightRows::new();
             if state.get_flip_y() {
                 let mut buffer = bytes.to_vec();
                 utils::gl::flip_in_place(
@@ -3275,6 +3360,7 @@ pub fn canvas_native_webgl_tex_sub_image2d_asset(
     if let Some(bytes) = bytes {
         let dimension = asset.dimensions();
         state.make_current();
+        let _rows = TightRows::new();
         if state.get_flip_y() {
             let mut buffer = bytes;
             utils::gl::flip_in_place(

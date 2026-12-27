@@ -72,6 +72,8 @@ export class GPUAdapter {
 		}
 	}
 
+	__xrCompatible = false;
+
 	private _features?: GPUSupportedFeatures;
 
 	get label() {

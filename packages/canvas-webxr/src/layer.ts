@@ -1,7 +1,7 @@
 import { createDOMException } from './errors';
 import { XREventTarget } from './events';
 import { XRView } from './pose';
-import type { XRLayerLike, XRSwapchainInfo, XRWebGLRenderingContextLike, XRWebGLLayerInit, XRWebGLLayerLike } from './types';
+import type { XRLayerLike, XRNativeFrame, XRSwapchainInfo, XRWebGLRenderingContextLike, XRWebGLLayerInit, XRWebGLLayerLike } from './types';
 
 export class XRViewport {
 	readonly x: number;
@@ -32,10 +32,25 @@ export function isXRSessionInstance(value: unknown): value is any {
 	return Boolean(value && typeof value === 'object' && sessionInstances.has(value as object));
 }
 
+export function viewportOf(view: XRView, width: number, height: number): XRViewport {
+	const native = view.__viewport;
+	const scale = view.__appliedViewportScale;
+	const x = Math.max(0, Math.min(width, Math.floor(native.x)));
+	const y = Math.max(0, Math.min(height, Math.floor(native.y)));
+	const [w, h] = [
+		[native.width, width - x],
+		[native.height, height - y],
+	].map(([size, room]) => {
+		const fitting = Math.min(room, Math.max(0, Math.floor(size)));
+		return fitting > 0 ? Math.max(1, Math.floor(fitting * scale)) : 0;
+	});
+	return new XRViewport(x, y, w, h);
+}
+
 const TOUCH_PHASES = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'];
 
 /** Feeds the canvas's pointers to the runtime, which makes `screen` input sources of them. */
-function forwardTouches(session: any, canvas: any): (() => void) | null {
+export function forwardTouches(session: any, canvas: any): (() => void) | null {
 	if (!session.__backend.touch || typeof canvas?.addEventListener !== 'function') {
 		return null;
 	}
@@ -52,11 +67,8 @@ function forwardTouches(session: any, canvas: any): (() => void) | null {
 }
 
 export class XRWebGLLayer extends XRLayer implements XRWebGLLayerLike {
-	/** @internal */
 	readonly __session: any;
-	/** @internal */
 	readonly __context: XRWebGLRenderingContextLike;
-	/** @internal */
 	__swapchainId: number | null = null;
 	private _width = 0;
 	private _height = 0;
@@ -79,6 +91,9 @@ export class XRWebGLLayer extends XRLayer implements XRWebGLLayerLike {
 		}
 		if (session.__ended) {
 			throw createDOMException('Cannot create XRWebGLLayer for an ended XRSession', 'InvalidStateError');
+		}
+		if (session.__webgpu) {
+			throw createDOMException("An XRSession with the 'webgpu' feature draws with XRGPUBinding", 'InvalidStateError');
 		}
 		if (typeof context.isContextLost === 'function' && context.isContextLost()) {
 			throw createDOMException('Cannot create XRWebGLLayer with a lost WebGL context', 'InvalidStateError');
@@ -139,7 +154,7 @@ export class XRWebGLLayer extends XRLayer implements XRWebGLLayerLike {
 		return this.__session.__rendersToCanvas ? Math.max(1, this.__context.drawingBufferHeight || this.__context.canvas?.height || 150) : this._height;
 	}
 
-	/** @internal Tells the runtime the canvas's size, which its projection and viewport depend on. */
+	/** Tells the runtime the canvas's size, which its projection and viewport depend on. */
 	__syncSize(): void {
 		const width = this.framebufferWidth;
 		const height = this.framebufferHeight;
@@ -169,31 +184,31 @@ export class XRWebGLLayer extends XRLayer implements XRWebGLLayerLike {
 		this._fixedFoveation = Math.min(1, Math.max(0, num));
 	}
 
-	/** @internal */
-	__attachColorTexture(texture: number): void {
+	__beginFrame(frame: XRNativeFrame): void {
 		if (this.framebuffer && !this._destroyed) {
-			this.__context.__attachXRColorTexture?.(this.framebuffer, texture);
+			if (frame.colorTexture > 0) {
+				this.__context.__attachXRColorTexture?.(this.framebuffer, frame.colorTexture);
+			} else if (frame.colorTextureD3D11) {
+				this.__context.__attachXRD3D11Texture?.(this.framebuffer, frame.colorTextureD3D11);
+			}
 		}
+		this._setActive(true);
 	}
 
-	/** @internal */
-	__attachD3D11Texture(texture: number): void {
-		if (this.framebuffer && !this._destroyed) {
-			this.__context.__attachXRD3D11Texture?.(this.framebuffer, texture);
-		}
+	__endFrame(): boolean {
+		this._setActive(false);
+		return true;
 	}
 
-	/** @internal */
-	__setActive(active: boolean): void {
+	private _setActive(active: boolean): void {
 		if (this.framebuffer && !this._destroyed) {
 			this.__context.__setXROpaqueFramebufferActive?.(this.framebuffer, active);
 		}
 	}
 
-	/** @internal */
 	__destroy(): void {
 		if (this._destroyed) return;
-		this.__setActive(false);
+		this._setActive(false);
 		this._destroyed = true;
 		this._stopTouches?.();
 		if (this.framebuffer) {
@@ -231,17 +246,7 @@ export class XRWebGLLayer extends XRLayer implements XRWebGLLayerLike {
 			return new XRViewport(0, 0, w, h);
 		}
 
-		const nativeVp = view.__viewport;
-		const baseX = Math.max(0, Math.min(this.framebufferWidth, Math.floor(nativeVp.x)));
-		const baseY = Math.max(0, Math.min(this.framebufferHeight, Math.floor(nativeVp.y)));
-		const maxW = Math.max(0, this.framebufferWidth - baseX);
-		const maxH = Math.max(0, this.framebufferHeight - baseY);
-		const baseW = Math.min(maxW, Math.max(0, Math.floor(nativeVp.width)));
-		const baseH = Math.min(maxH, Math.max(0, Math.floor(nativeVp.height)));
-		const scaledW = baseW > 0 ? Math.max(1, Math.floor(baseW * scale)) : 0;
-		const scaledH = baseH > 0 ? Math.max(1, Math.floor(baseH * scale)) : 0;
-
-		return new XRViewport(baseX, baseY, scaledW, scaledH);
+		return viewportOf(view, this.framebufferWidth, this.framebufferHeight);
 	}
 
 	static getNativeFramebufferScaleFactor(session: any): number {

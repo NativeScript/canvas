@@ -7,6 +7,8 @@
 #include "../Helpers.h"
 #include "../ObjectWrapperImpl.h"
 #include "../webgl/WebGLRenderingContextBase.h"
+#include "../webgpu/GPUDeviceImpl.h"
+#include "../webgpu/GPUTextureImpl.h"
 
 namespace {
 
@@ -124,6 +126,28 @@ void CreateSwapchain(const Info &info) {
     }
 }
 
+void CreateGPUSwapchain(const Info &info) {
+    const CanvasGPUDevice *device = nullptr;
+    if (ObjectWrapperImpl::GetNativeType(info[3]) == NativeType::GPUDevice) {
+        device = GPUDeviceImpl::GetPointer(info[3].As<v8::Object>())->GetGPUDevice();
+    }
+    std::vector<double> out(3);
+    if (canvas_native_webxr_create_gpu_swapchain(Uint(info, 0), Uint(info, 1), Uint(info, 2), device, Uint(info, 4), Uint(info, 5), out.data())) {
+        info.GetReturnValue().Set(Doubles(info.GetIsolate(), out));
+    } else {
+        ThrowLastError(info.GetIsolate());
+    }
+}
+
+/// The memory is the headset's, not V8's to count.
+void SwapchainTexture(const Info &info) {
+    if (auto *texture = canvas_native_webxr_swapchain_texture(Uint(info, 0), Uint(info, 1))) {
+        info.GetReturnValue().Set(GPUTextureImpl::NewInstance(info.GetIsolate(), new GPUTextureImpl(texture), false));
+    } else {
+        info.GetReturnValue().SetNull();
+    }
+}
+
 void DestroySwapchain(const Info &info) {
     canvas_native_webxr_destroy_swapchain(Uint(info, 0), Uint(info, 1));
 }
@@ -224,6 +248,8 @@ const struct {
     {"updateTargetFrameRate", UpdateTargetFrameRate},
     {"boundsGeometry", BoundsGeometry},
     {"createSwapchain", CreateSwapchain},
+    {"createGPUSwapchain", CreateGPUSwapchain},
+    {"swapchainTexture", SwapchainTexture},
     {"destroySwapchain", DestroySwapchain},
     {"beginFrame", BeginFrame, &kFastBeginFrame},
     {"readFrame", ReadFrame, &kFastReadFrame},

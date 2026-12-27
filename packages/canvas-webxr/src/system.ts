@@ -170,12 +170,10 @@ export class XRSystem extends XREventTarget {
 		this._setEventHandler('devicechange', handler);
 	}
 
-	/** @internal */
 	__getBackend(): XRBackend {
 		return this._backend;
 	}
 
-	/** @internal */
 	__setBackend(backend: XRBackend): void {
 		this._backend = backend;
 		this._activeImmersiveSession = null;

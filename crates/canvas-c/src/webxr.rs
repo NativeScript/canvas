@@ -5,17 +5,21 @@
 //! Text is returned, for `canvas_native_string_destroy`.
 
 use std::cell::RefCell;
-use std::ffi::{c_char, c_void, CString};
+use std::ffi::{c_char, CString};
+use std::sync::Arc;
 
 use canvas_webxr::device::{XrArFrame, XrPlatform};
-use canvas_webxr::graphics::XrGraphicsBinding;
+use canvas_webxr::graphics::{XrGraphicsBinding, XrGraphicsContext, XrGraphicsDevice};
 use canvas_webxr::packed::pack_session;
 use canvas_webxr::runtime;
 use canvas_webxr::types::{
-    XrError, XrFeatures, XrHandedness, XrSessionInit, XrSessionMode, XrTargetRayMode,
-    XrVisibilityState,
+    XrColorFormat, XrError, XrFeatures, XrHandedness, XrSessionInit, XrSessionMode,
+    XrSwapchainImages, XrSwapchainInfo, XrSwapchainInit, XrTargetRayMode, XrVisibilityState,
 };
 
+use crate::webgpu::gpu_device::CanvasGPUDevice;
+use crate::webgpu::gpu_texture::CanvasGPUTexture;
+use crate::webgpu::xr::{frame_texture, XrGpuDevice};
 use crate::{canvas_native_webgl_state_destroy, canvas_native_webgl_state_reference, WebGLState};
 
 thread_local! {
@@ -142,7 +146,10 @@ pub extern "C" fn canvas_native_webxr_set_platform(platform: CanvasXRPlatform) {
 
 #[cfg(target_os = "android")]
 #[no_mangle]
-pub unsafe extern "C" fn canvas_native_webxr_set_activity(vm: *mut c_void, activity: *mut c_void) {
+pub unsafe extern "C" fn canvas_native_webxr_set_activity(
+    vm: *mut std::ffi::c_void,
+    activity: *mut std::ffi::c_void,
+) {
     canvas_webxr::openxr_backend::android::set_activity(vm, activity);
 }
 
@@ -230,46 +237,56 @@ pub unsafe extern "C" fn canvas_native_webxr_bounds_geometry(
     bounds.map_or(0, |bounds| write(&bounds, out, capacity))
 }
 
-fn run_with_context(state: *mut c_void, callback: extern "C" fn(*mut c_void), data: *mut c_void) {
-    unsafe { &*(state as *mut WebGLState) }.sync(|state| {
-        state.make_current();
-        callback(data);
-        // The runtime may have left another context current.
-        #[cfg(any(target_os = "android", target_os = "linux", target_os = "windows"))]
-        canvas_core::gpu::gl::invalidate_current_binding();
-        state.make_current();
-    });
-}
+struct WebGlContext(*mut WebGLState);
 
-fn release_context(state: *mut c_void) {
-    canvas_native_webgl_state_destroy(state as *mut WebGLState);
-}
-
-unsafe fn graphics_binding(state: *mut WebGLState) -> XrGraphicsBinding {
-    let null = std::ptr::null_mut();
-    #[allow(unused_mut)]
-    let mut binding = XrGraphicsBinding {
-        egl_display: null,
-        egl_config: null,
-        egl_context: null,
-        d3d11_device: null,
-        state: state as *mut c_void,
-        run: run_with_context,
-        release: release_context,
-    };
-    canvas_native_webgl_state_reference(state);
-    #[cfg(any(target_os = "android", target_os = "linux", target_os = "windows"))]
-    (&*state).sync(|state| {
-        let gl = state.gl_context();
-        binding.egl_display = gl.egl_display_ptr();
-        binding.egl_config = gl.egl_config_ptr();
-        binding.egl_context = gl.egl_context_ptr();
+impl XrGraphicsContext for WebGlContext {
+    fn device(&self) -> XrGraphicsDevice {
         #[cfg(target_os = "windows")]
-        {
-            binding.d3d11_device = canvas_core::gpu::gl::angle_d3d11_device_ptr();
-        }
-    });
-    binding
+        return unsafe { &*self.0 }.sync(|_| XrGraphicsDevice::D3D11 {
+            device: canvas_core::gpu::gl::angle_d3d11_device_ptr(),
+        });
+        #[cfg(any(target_os = "android", target_os = "linux"))]
+        return unsafe { &*self.0 }.sync(|state| {
+            let gl = state.gl_context();
+            XrGraphicsDevice::Egl {
+                display: gl.egl_display_ptr(),
+                config: gl.egl_config_ptr(),
+                context: gl.egl_context_ptr(),
+            }
+        });
+        #[cfg(not(any(target_os = "android", target_os = "linux", target_os = "windows")))]
+        XrGraphicsDevice::Unshared
+    }
+
+    fn id(&self) -> usize {
+        self.0 as usize
+    }
+
+    fn call(&self, call: &mut dyn FnMut()) {
+        unsafe { &*self.0 }.sync(|state| {
+            state.make_current();
+            call();
+            // The runtime may have left another context current.
+            #[cfg(any(target_os = "android", target_os = "linux", target_os = "windows"))]
+            canvas_core::gpu::gl::invalidate_current_binding();
+            state.make_current();
+        });
+    }
+}
+
+impl Drop for WebGlContext {
+    fn drop(&mut self) {
+        canvas_native_webgl_state_destroy(self.0);
+    }
+}
+
+unsafe fn write_swapchain(info: Option<XrSwapchainInfo>, out: *mut f64) -> bool {
+    let Some(info) = info else {
+        return false;
+    };
+    let values = [info.swapchain_id, info.width, info.height].map(f64::from);
+    write(&values, out, values.len());
+    true
 }
 
 /// `context` is what the layer renders with. `out` takes the id, width and height.
@@ -281,16 +298,62 @@ pub unsafe extern "C" fn canvas_native_webxr_create_swapchain(
     context: *mut WebGLState,
     out: *mut f64,
 ) -> bool {
-    let binding = (!context.is_null()).then(|| graphics_binding(context));
-    let info = runtime()
-        .lock()
-        .create_swapchain(session, width, height, binding);
-    let Some(info) = checked(info) else {
-        return false;
+    let binding = (!context.is_null()).then(|| {
+        canvas_native_webgl_state_reference(context);
+        XrGraphicsBinding::new(WebGlContext(context))
+    });
+    let init = XrSwapchainInit {
+        width,
+        height,
+        images: XrSwapchainImages::SideBySide,
     };
-    let values = [info.swapchain_id, info.width, info.height].map(f64::from);
-    write(&values, out, values.len());
-    true
+    let info = runtime().lock().create_swapchain(session, &init, binding);
+    write_swapchain(checked(info), out)
+}
+
+/// `create_swapchain` for a WebGPU layer: a texture of `width` by `height` for each eye. `format`
+/// is an `XrColorFormat`, `usage` has GPUTextureUsage bits.
+#[no_mangle]
+pub unsafe extern "C" fn canvas_native_webxr_create_gpu_swapchain(
+    session: u32,
+    width: u32,
+    height: u32,
+    device: *const CanvasGPUDevice,
+    format: u32,
+    usage: u32,
+    out: *mut f64,
+) -> bool {
+    let create = || {
+        let device = device
+            .as_ref()
+            .map(XrGpuDevice::new)
+            .ok_or_else(|| XrError::type_error("An XR layer needs a GPUDevice"))?;
+        let format = XrColorFormat::from_code(format)?;
+        let init = XrSwapchainInit {
+            width,
+            height,
+            images: XrSwapchainImages::Layered { format, usage },
+        };
+        let mut runtime = runtime().lock();
+        let binding = XrGraphicsBinding::new(device.clone());
+        let info = runtime.create_swapchain(session, &init, Some(binding))?;
+        let images = runtime.swapchain_images(session, info.swapchain_id);
+        device.add_swapchain(&info, images, format, usage);
+        Ok(info)
+    };
+    write_swapchain(checked(create()), out)
+}
+
+/// The texture of a WebGPU layer for this frame, whose image `begin_frame` named. Null if there is
+/// none. It is destroyed when the frame ends.
+#[no_mangle]
+pub extern "C" fn canvas_native_webxr_swapchain_texture(
+    swapchain: u32,
+    image: u32,
+) -> *const CanvasGPUTexture {
+    frame_texture(swapchain, image).map_or(std::ptr::null(), |texture| {
+        Arc::into_raw(Arc::new(texture))
+    })
 }
 
 #[no_mangle]

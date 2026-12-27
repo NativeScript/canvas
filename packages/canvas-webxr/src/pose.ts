@@ -20,13 +20,9 @@ export class XRView {
 	readonly projectionMatrix: Float32Array;
 	readonly transform: XRRigidTransform;
 	readonly recommendedViewportScale: number | null;
-	/** @internal */
 	readonly __session: any;
-	/** @internal */
 	readonly __frame: any;
-	/** @internal */
 	readonly __viewport: XRNativeViewport;
-	/** @internal */
 	readonly __appliedViewportScale: number;
 
 	constructor(options: { eye: XREye; projectionMatrix: Float32Array | number[]; transform: XRRigidTransform; recommendedViewportScale?: number | null; session: any; frame: any; viewport: XRNativeViewport; appliedViewportScale?: number }) {

@@ -93,6 +93,7 @@ void GPUImpl::RequestAdapter(const v8::FunctionCallbackInfo<v8::Value> &args) {
     opts.feature_level = CanvasGPUFeatureLevel::CanvasGPUFeatureLevelCore;
     opts.power_preference = CanvasGPUPowerPreference::CanvasGPUPowerPreferenceNone;
     opts.native_limits = false;
+    opts.xr_compatible = false;
     auto optionsValue = args[0];
 
     if (optionsValue->IsObject()) {
@@ -139,6 +140,12 @@ void GPUImpl::RequestAdapter(const v8::FunctionCallbackInfo<v8::Value> &args) {
         if (options->Get(context, ConvertToV8String(isolate, "nativeLimits")).ToLocal(
                 &nativeLimitsValue)) {
             opts.native_limits = nativeLimitsValue->BooleanValue(isolate);
+        }
+
+        v8::Local<v8::Value> xrCompatibleValue;
+        if (options->Get(context, ConvertToV8String(isolate, "xrCompatible")).ToLocal(
+                &xrCompatibleValue)) {
+            opts.xr_compatible = xrCompatibleValue->BooleanValue(isolate);
         }
     }
 

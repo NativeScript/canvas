@@ -9,6 +9,7 @@ export { XRPose, XRView, XRViewerPose } from './src/pose';
 export { XRInputSource, XRInputSourceArray } from './src/input';
 export { XRRenderState } from './src/render-state';
 export { XRViewport, XRLayer, XRWebGLLayer } from './src/layer';
+export { XRCompositionLayer, XRProjectionLayer, XRSubImage, XRGPUSubImage, XRGPUBinding } from './src/gpu-layer';
 export { XRFrame } from './src/frame';
 export { XRSession } from './src/session';
 export { XRSystem, InlineFallbackBackend } from './src/system';
@@ -18,6 +19,7 @@ export type { NativeXRModule } from './src/native-module';
 import { XRSessionEvent, XRInputSourceEvent, XRInputSourcesChangeEvent, XRReferenceSpaceEvent } from './src/events';
 import { XRFrame } from './src/frame';
 import { XRInputSource, XRInputSourceArray } from './src/input';
+import { XRCompositionLayer, XRGPUBinding, XRGPUSubImage, XRProjectionLayer, XRSubImage } from './src/gpu-layer';
 import { XRLayer, XRViewport, XRWebGLLayer } from './src/layer';
 import { XRRigidTransform } from './src/math';
 import { XRPose, XRView, XRViewerPose } from './src/pose';
@@ -46,6 +48,11 @@ export function installWebXRGlobals(target: Record<string, any> = globalThis as 
 		XRViewport,
 		XRLayer,
 		XRWebGLLayer,
+		XRCompositionLayer,
+		XRProjectionLayer,
+		XRSubImage,
+		XRGPUSubImage,
+		XRGPUBinding,
 		XRRenderState,
 		XRInputSource,
 		XRInputSourceArray,

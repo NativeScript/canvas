@@ -79,13 +79,9 @@ function resolveSpaceInLocal(space: XRSpace, frame: XRNativeFrame): ResolvedSpac
 export class XRFrame {
 	readonly session: any;
 	readonly predictedDisplayTime: number;
-	/** @internal */
 	__active = false;
-	/** @internal */
 	__animationFrame = false;
-	/** @internal */
 	private readonly _nativeFrame: XRNativeFrame | null;
-	/** @internal */
 	private readonly _viewportScales: Map<XREye, number>;
 
 	constructor(session: any, predictedDisplayTime: number, nativeFrame: XRNativeFrame | null, viewportScales?: Map<XREye, number>) {

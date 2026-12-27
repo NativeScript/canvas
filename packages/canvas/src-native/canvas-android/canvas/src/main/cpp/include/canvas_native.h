@@ -1475,6 +1475,10 @@ typedef struct CanvasGPURequestAdapterOptions {
    * Report the backend's own limits, not the capped ones ([`browser_limits`]).
    */
   bool native_limits;
+  /**
+   * The headset's GPU, for a device that can draw to an XR session.
+   */
+  bool xr_compatible;
 } CanvasGPURequestAdapterOptions;
 
 typedef struct CanvasGPUSupportedLimits {
@@ -6713,6 +6717,25 @@ bool canvas_native_webxr_create_swapchain(uint32_t session,
                                           uint32_t height,
                                           struct WebGLState *context,
                                           double *out);
+
+/**
+ * `create_swapchain` for a WebGPU layer: a texture of `width` by `height` for each eye. `format`
+ * is an `XrColorFormat`, `usage` has GPUTextureUsage bits.
+ */
+bool canvas_native_webxr_create_gpu_swapchain(uint32_t session,
+                                              uint32_t width,
+                                              uint32_t height,
+                                              const struct CanvasGPUDevice *device,
+                                              uint32_t format,
+                                              uint32_t usage,
+                                              double *out);
+
+/**
+ * The texture of a WebGPU layer for this frame, whose image `begin_frame` named. Null if there is
+ * none. It is destroyed when the frame ends.
+ */
+const struct CanvasGPUTexture *canvas_native_webxr_swapchain_texture(uint32_t swapchain,
+                                                                     uint32_t image);
 
 void canvas_native_webxr_destroy_swapchain(uint32_t session, uint32_t swapchain);
 

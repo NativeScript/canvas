@@ -25,7 +25,6 @@ function buildXRGamepad(native: XRNativeGamepad, timestamp: number): XRGamepad {
 }
 
 export class XRInputSource {
-	/** @internal */
 	readonly __id: number;
 	readonly handedness: XRHandedness;
 	readonly targetRayMode: XRTargetRayMode;
@@ -49,14 +48,12 @@ export class XRInputSource {
 		return this._gamepad;
 	}
 
-	/** @internal */
 	__updateFromNative(native: XRNativeInputSource, timestamp: number): void {
 		this._gamepad = native.gamepad ? buildXRGamepad(native.gamepad, timestamp) : null;
 	}
 }
 
 export class XRInputSourceArray implements Iterable<XRInputSource> {
-	/** @internal */
 	private _items: XRInputSource[] = [];
 	[index: number]: XRInputSource;
 
@@ -113,12 +110,10 @@ export class XRInputSourceArray implements Iterable<XRInputSource> {
 		return this._items.length;
 	}
 
-	/** @internal */
 	__setItems(items: XRInputSource[]): void {
 		this._items = items.slice();
 	}
 
-	/** @internal */
 	__getItems(): XRInputSource[] {
 		return this._items;
 	}

@@ -8,11 +8,12 @@ use parking_lot::Mutex;
 
 use crate::backend::XrBackend;
 use crate::graphics::XrGraphicsBinding;
+use crate::math::with_depth_range;
 use crate::screen_input::ScreenInput;
 use crate::types::{
     XrEnvironmentBlendMode, XrError, XrEye, XrFeatures, XrInteractionMode, XrNativeEvent,
     XrNativeFrame, XrNativePose, XrNativeView, XrNativeViewport, XrSessionInfo, XrSessionInit,
-    XrSessionMode, XrSwapchainInfo, XrVisibilityState,
+    XrSessionMode, XrSwapchainInfo, XrSwapchainInit, XrVisibilityState,
 };
 
 /// The platform's view of the frame about to be drawn.
@@ -56,6 +57,7 @@ pub(crate) fn platform() -> Option<Arc<dyn XrPlatform>> {
 const FEATURES: XrFeatures = XrFeatures::VIEWER
     .with(XrFeatures::LOCAL)
     .with(XrFeatures::LOCAL_FLOOR)
+    .with(XrFeatures::WEBGPU)
     .with(XrFeatures::UNBOUNDED);
 /// Until a floor is found: a phone held by someone standing.
 const ESTIMATED_FLOOR_OFFSET: f64 = 1.4;
@@ -150,14 +152,13 @@ impl XrBackend for DeviceArBackend {
         &mut self,
         session_id: u32,
         swapchain_id: u32,
-        width: u32,
-        height: u32,
+        init: &XrSwapchainInit,
         _binding: Option<XrGraphicsBinding>,
     ) -> Result<XrSwapchainInfo, XrError> {
         let session = self
             .session(session_id)
             .ok_or_else(|| XrError::invalid_state("The XRSession has ended"))?;
-        session.size = (width.max(1), height.max(1));
+        session.size = (init.width.max(1), init.height.max(1));
         Ok(XrSwapchainInfo {
             swapchain_id,
             width: session.size.0,
@@ -172,6 +173,7 @@ impl XrBackend for DeviceArBackend {
         if ar.floor_offset.is_finite() {
             session.floor_offset = ar.floor_offset;
         }
+        let (near, far) = session.depth;
         let mut frame = XrNativeFrame {
             predicted_display_time: ar.time,
             should_render: true,
@@ -187,7 +189,7 @@ impl XrBackend for DeviceArBackend {
                 eye: XrEye::None,
                 position: ar.position,
                 orientation: ar.orientation,
-                projection_matrix: ar.projection,
+                projection_matrix: with_depth_range(ar.projection, near, far),
                 viewport: XrNativeViewport {
                     x: 0,
                     y: 0,

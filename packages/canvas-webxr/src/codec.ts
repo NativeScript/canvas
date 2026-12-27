@@ -3,8 +3,11 @@ import type { XREnvironmentBlendMode, XREye, XRHandedness, XRInteractionMode, XR
 /** In the order of the enums in crates/canvas-webxr/src/types.rs. */
 export const CODES = {
 	mode: ['inline', 'immersive-vr', 'immersive-ar'] as XRSessionMode[],
-	/** Also the bits of a feature mask. */
+	/** Also the first bits of a feature mask. */
 	space: ['viewer', 'local', 'local-floor', 'bounded-floor', 'unbounded'] as XRReferenceSpaceType[],
+	/** The bits after those of `space`. */
+	feature: ['webgpu'],
+	colorFormat: ['rgba8unorm', 'bgra8unorm', 'rgba16float'],
 	visibility: ['visible', 'visible-blurred', 'hidden'] as XRVisibilityState[],
 	eye: ['none', 'left', 'right'] as XREye[],
 	handedness: ['none', 'left', 'right'] as XRHandedness[],
@@ -14,6 +17,8 @@ export const CODES = {
 	event: ['visibilitychange', 'end', 'reset', 'frameratechange', 'selectstart', 'select', 'selectend', 'squeezestart', 'squeeze', 'squeezeend'] as XRNativeEventKind[],
 };
 
+export const FEATURES: string[] = [...CODES.space, ...CODES.feature];
+
 export function decodeSession(values: Float64Array, mode: XRSessionMode): XRSessionInfo {
 	const [sessionId, blend, interaction, visibility, features, width, height, rendersToCanvas, frameRate] = values;
 	return {
@@ -22,7 +27,7 @@ export function decodeSession(values: Float64Array, mode: XRSessionMode): XRSess
 		environmentBlendMode: CODES.blend[blend],
 		interactionMode: CODES.interaction[interaction],
 		visibilityState: CODES.visibility[visibility],
-		enabledFeatures: CODES.space.filter((_, bit) => features & (1 << bit)),
+		enabledFeatures: FEATURES.filter((_, bit) => features & (1 << bit)),
 		recommendedWidth: width,
 		recommendedHeight: height,
 		rendersToCanvas: rendersToCanvas === 1,

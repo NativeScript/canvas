@@ -29,7 +29,7 @@ public:
 
     static v8::Local<v8::FunctionTemplate> GetCtor(v8::Isolate *isolate);
 
-    static v8::Local<v8::Object> NewInstance(v8::Isolate *isolate, GPUTextureImpl *texture) {
+    static v8::Local<v8::Object> NewInstance(v8::Isolate *isolate, GPUTextureImpl *texture, bool owned = true) {
         auto context = isolate->GetCurrentContext();
         v8::EscapableHandleScope scope(isolate);
         auto object = GPUTextureImpl::GetCtor(isolate)->GetFunction(
@@ -37,7 +37,9 @@ public:
         SetNativeType(texture, NativeType::GPUTexture);
         object->SetAlignedPointerInInternalField(0, texture, ObjectWrapperImpl::kInternalFieldTag);
         texture->BindFinalizer(isolate, object);
-        texture->SetExternalMemory(isolate, EstimateByteSize(texture->GetTexture()));
+        if (owned) {
+            texture->SetExternalMemory(isolate, EstimateByteSize(texture->GetTexture()));
+        }
         return scope.Escape(object);
     }
 

@@ -2,10 +2,13 @@ import { assertValidReferenceSpaceType, createDOMException, mapNativeError } fro
 import { XREventTarget, XRInputSourceEvent, XRInputSourcesChangeEvent, XRReferenceSpaceEvent, XRSessionEvent } from './events';
 import { XRFrame } from './frame';
 import { XRInputSource, XRInputSourceArray } from './input';
+import { XRProjectionLayer } from './gpu-layer';
 import { registerXRSessionInstance, XRWebGLLayer } from './layer';
 import { XRRenderState } from './render-state';
 import { parseBoundsGeometry, XRBoundedReferenceSpace, XRReferenceSpace } from './space';
 import type { XRBackend, XREnvironmentBlendMode, XREye, XRFrameRequestCallback, XRInteractionMode, XRNativeEvent, XRNativeFrame, XRNativeInputSource, XRReferenceSpaceType, XRRenderStateInit, XRSessionInfo, XRSessionMode, XRVisibilityState } from './types';
+
+type DrawnLayer = XRWebGLLayer | XRProjectionLayer;
 
 interface RafEntry {
 	id: number;
@@ -18,19 +21,13 @@ function nowMs(): number {
 }
 
 export class XRSession extends XREventTarget {
-	/** @internal */
 	readonly __backend: XRBackend;
-	/** @internal */
 	readonly __sessionId: number;
-	/** @internal */
 	readonly __mode: XRSessionMode;
-	/** @internal */
 	readonly __recommendedWidth: number;
-	/** @internal */
 	readonly __recommendedHeight: number;
-	/** @internal */
 	readonly __rendersToCanvas: boolean;
-	/** @internal */
+	readonly __webgpu: boolean;
 	__ended = false;
 
 	private _visibilityState: XRVisibilityState;
@@ -45,7 +42,7 @@ export class XRSession extends XREventTarget {
 	private _interactionMode: XRInteractionMode;
 	private _isSystemKeyboardSupported = false;
 
-	private _layers = new Set<XRWebGLLayer>();
+	private _layers = new Set<DrawnLayer>();
 	private _referenceSpaces = new Set<XRReferenceSpace>();
 	private _rafQueue: RafEntry[] = [];
 	private _nextRafId = 1;
@@ -67,6 +64,7 @@ export class XRSession extends XREventTarget {
 		this.__recommendedWidth = info.recommendedWidth || 1280;
 		this.__recommendedHeight = info.recommendedHeight || 720;
 		this.__rendersToCanvas = info.mode === 'inline' || Boolean(info.rendersToCanvas);
+		this.__webgpu = (info.enabledFeatures ?? []).includes('webgpu');
 		this._onSessionEnded = onSessionEnded ?? null;
 
 		this._visibilityState = info.visibilityState ?? 'visible';
@@ -192,17 +190,14 @@ export class XRSession extends XREventTarget {
 		this._setEventHandler('frameratechange', handler);
 	}
 
-	/** @internal */
-	__registerLayer(layer: XRWebGLLayer): void {
+	__registerLayer(layer: DrawnLayer): void {
 		this._layers.add(layer);
 	}
 
-	/** @internal */
 	__registerReferenceSpace(space: XRReferenceSpace): void {
 		this._referenceSpaces.add(space);
 	}
 
-	/** @internal */
 	__setPendingViewportScale(eye: XREye, scale: number): void {
 		this._pendingViewportScales.set(eye, Math.min(1.0, Math.max(0.25, scale)));
 	}
@@ -222,6 +217,9 @@ export class XRSession extends XREventTarget {
 				throw createDOMException('inlineVerticalFieldOfView is only valid for inline XRSession', 'InvalidStateError');
 			}
 		}
+		if (newState.baseLayer && this.__webgpu) {
+			throw createDOMException("An XRSession with the 'webgpu' feature has layers, not a baseLayer", 'InvalidStateError');
+		}
 		if (newState.baseLayer !== undefined && newState.baseLayer !== null) {
 			if (!(newState.baseLayer instanceof XRWebGLLayer) || newState.baseLayer.__session !== this) {
 				throw createDOMException('baseLayer was created for a different XRSession', 'InvalidStateError');
@@ -230,6 +228,9 @@ export class XRSession extends XREventTarget {
 		if (newState.layers !== undefined) {
 			if (!Array.isArray(newState.layers)) {
 				throw new TypeError('layers must be a sequence of XRLayer objects');
+			}
+			if (newState.layers.length > 1) {
+				throw createDOMException('An XRSession shows one layer', 'NotSupportedError');
 			}
 			for (const layer of newState.layers) {
 				if ((layer as any)?.__session && (layer as any).__session !== this) {
@@ -520,6 +521,12 @@ export class XRSession extends XREventTarget {
 		return ended;
 	}
 
+	private _drawnLayer(): DrawnLayer | null {
+		const { baseLayer, layers } = this._renderState;
+		const layer = baseLayer ?? layers?.[0];
+		return layer instanceof XRWebGLLayer || layer instanceof XRProjectionLayer ? layer : null;
+	}
+
 	private _tickFrame(): void {
 		if (this.__ended) {
 			return;
@@ -536,8 +543,8 @@ export class XRSession extends XREventTarget {
 			this._pendingViewportScales.clear();
 		}
 
-		const baseLayer = this._renderState.baseLayer instanceof XRWebGLLayer ? this._renderState.baseLayer : null;
-		baseLayer?.__syncSize();
+		const layer = this._drawnLayer();
+		layer?.__syncSize();
 
 		// 3. Begin native frame & poll events
 		let nativeFrame: XRNativeFrame | null = null;
@@ -603,14 +610,7 @@ export class XRSession extends XREventTarget {
 
 			if (activeCallbacks.length > 0) {
 				const frame = new XRFrame(this, nativeFrame.predictedDisplayTime, nativeFrame, this._appliedViewportScales);
-				if (baseLayer) {
-					if (nativeFrame.colorTexture > 0) {
-						baseLayer.__attachColorTexture(nativeFrame.colorTexture);
-					} else if (nativeFrame.colorTextureD3D11) {
-						baseLayer.__attachD3D11Texture(nativeFrame.colorTextureD3D11);
-					}
-				}
-				baseLayer?.__setActive(true);
+				layer?.__beginFrame(nativeFrame);
 				frame.__active = true;
 				frame.__animationFrame = true;
 				try {
@@ -627,9 +627,9 @@ export class XRSession extends XREventTarget {
 				} finally {
 					frame.__active = false;
 					frame.__animationFrame = false;
-					baseLayer?.__setActive(false);
+					const drawn = layer?.__endFrame() ?? false;
 					try {
-						this.__backend.endFrame(this.__sessionId, baseLayer !== null);
+						this.__backend.endFrame(this.__sessionId, drawn);
 					} catch (err) {
 						console.error(err);
 					}

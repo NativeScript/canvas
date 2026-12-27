@@ -1,6 +1,5 @@
 //! The WebXR runtime behind packages/canvas-webxr: sessions, frames and input, over whichever
-//! device the platform has. canvas-webxr-c (iOS, Android) and canvas-webxr-napi (Windows, Linux)
-//! expose it.
+//! device the platform has. canvas-c (iOS, Android) and canvas-napi (Windows, Linux) expose it.
 
 pub mod backend;
 pub mod device;
@@ -14,12 +13,14 @@ pub mod openxr_backend;
 mod openxr_egl;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
 mod openxr_input;
+#[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
+mod openxr_renderer;
 mod orientation;
 pub mod packed;
 mod screen_input;
 pub mod types;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use parking_lot::Mutex;
@@ -29,13 +30,16 @@ use crate::device::DeviceArBackend;
 use crate::emulated::EmulatedXrBackend;
 use crate::graphics::XrGraphicsBinding;
 use crate::inline::InlineBackend;
+use crate::math::depth_from_zero;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
 use crate::openxr_backend::OpenXrBackend;
 use crate::types::{
-    XrError, XrNativeEvent, XrNativeFrame, XrRuntimeInfo, XrSessionInfo, XrSessionInit,
-    XrSessionMode, XrSwapchainInfo,
+    XrError, XrFeatures, XrNativeEvent, XrNativeFrame, XrRuntimeInfo, XrSessionInfo, XrSessionInit,
+    XrSessionMode, XrSwapchainInfo, XrSwapchainInit,
 };
 
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub use openxr_backend::XrVulkanDevice;
 #[cfg(target_os = "android")]
 pub use orientation::set_screen_angle;
 
@@ -53,6 +57,7 @@ pub struct XrRuntimeManager {
     next_session_id: u32,
     next_swapchain_id: u32,
     owners: HashMap<u32, Owner>,
+    webgpu_sessions: HashSet<u32>,
     inline: InlineBackend,
     device_ar: DeviceArBackend,
     pub emulated: EmulatedXrBackend,
@@ -78,6 +83,7 @@ impl XrRuntimeManager {
             next_session_id: 1,
             next_swapchain_id: 1,
             owners: HashMap::new(),
+            webgpu_sessions: HashSet::new(),
             inline: Default::default(),
             device_ar: Default::default(),
             emulated: Default::default(),
@@ -155,10 +161,14 @@ impl XrRuntimeManager {
         let info = self.backend(owner).request_session(session_id, init)?;
         self.next_session_id += 1;
         self.owners.insert(session_id, owner);
+        if info.features.contains(XrFeatures::WEBGPU) {
+            self.webgpu_sessions.insert(session_id);
+        }
         Ok(info)
     }
 
     pub fn end_session(&mut self, session_id: u32) {
+        self.webgpu_sessions.remove(&session_id);
         if let Some(owner) = self.owners.remove(&session_id) {
             self.backend(owner).end_session(session_id);
         }
@@ -191,14 +201,13 @@ impl XrRuntimeManager {
     pub fn create_swapchain(
         &mut self,
         session_id: u32,
-        width: u32,
-        height: u32,
+        init: &XrSwapchainInit,
         binding: Option<XrGraphicsBinding>,
     ) -> Result<XrSwapchainInfo, XrError> {
         let id = self.next_swapchain_id;
         let info = self
             .owner_of(session_id)?
-            .create_swapchain(session_id, id, width, height, binding)?;
+            .create_swapchain(session_id, id, init, binding)?;
         self.next_swapchain_id += 1;
         Ok(info)
     }
@@ -209,8 +218,34 @@ impl XrRuntimeManager {
         }
     }
 
+    /// See `XrBackend::swapchain_images`.
+    pub fn swapchain_images(&mut self, session_id: u32, swapchain_id: u32) -> Vec<u64> {
+        match self.owner_of(session_id) {
+            Ok(backend) => backend.swapchain_images(session_id, swapchain_id),
+            Err(_) => Vec::new(),
+        }
+    }
+
     pub fn begin_frame(&mut self, session_id: u32) -> Option<XrNativeFrame> {
-        self.owner_of(session_id).ok()?.begin_frame(session_id)
+        let mut frame = self.owner_of(session_id).ok()?.begin_frame(session_id)?;
+        if self.webgpu_sessions.contains(&session_id) {
+            for view in &mut frame.views {
+                view.projection_matrix = depth_from_zero(view.projection_matrix);
+            }
+        }
+        Some(frame)
+    }
+
+    /// The GPU a headset is on, for an XR-compatible WebGPU adapter. None without a headset.
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    pub fn vulkan_device(&mut self, instance: *const std::ffi::c_void) -> Option<XrVulkanDevice> {
+        self.openxr.vulkan_device(instance)
+    }
+
+    /// `vulkan_device` for Direct3D 12: the adapter's LUID.
+    #[cfg(target_os = "windows")]
+    pub fn d3d12_adapter(&mut self) -> Option<u64> {
+        self.openxr.d3d12_adapter()
     }
 
     pub fn poll_events(&mut self, session_id: u32) -> Vec<XrNativeEvent> {
@@ -274,6 +309,16 @@ pub fn runtime() -> &'static Mutex<XrRuntimeManager> {
 
 #[cfg(test)]
 mod tests {
+    use crate::types::{XrColorFormat, XrSwapchainImages};
+
+    fn side_by_side(width: u32, height: u32) -> XrSwapchainInit {
+        XrSwapchainInit {
+            width,
+            height,
+            images: XrSwapchainImages::SideBySide,
+        }
+    }
+
     use super::*;
     use crate::math::{perspective_asymmetric, perspective_symmetric, RigidTransform};
     use crate::types::*;
@@ -413,7 +458,9 @@ mod tests {
         assert_eq!(xr.bounds_geometry(id).unwrap().len(), 16);
 
         assert_eq!(
-            xr.create_swapchain(id, 2048, 1024, None).unwrap().width,
+            xr.create_swapchain(id, &side_by_side(2048, 1024), None)
+                .unwrap()
+                .width,
             2048
         );
         xr.emulated
@@ -509,5 +556,41 @@ mod tests {
         assert!(XrSessionMode::from_code(3).is_err());
         assert_eq!("screen".parse(), Ok(XrTargetRayMode::Screen));
         assert!("laser".parse::<XrTargetRayMode>().is_err());
+    }
+
+    #[test]
+    fn webgpu_sessions_have_a_layer_per_eye_and_depth_from_zero() {
+        let mut xr = XrRuntimeManager::new();
+        xr.set_emulated(true);
+        let init = XrSessionInit {
+            required: XrFeatures::WEBGPU,
+            ..XrSessionInit::new(XrSessionMode::Inline)
+        };
+        assert_eq!(
+            xr.request_session(&init).unwrap_err().name,
+            "NotSupportedError"
+        );
+        let init = XrSessionInit {
+            mode: XrSessionMode::ImmersiveVr,
+            ..init
+        };
+        let id = xr.request_session(&init).unwrap().session_id;
+        xr.update_render_state(id, 0.5, 100.0, None).unwrap();
+        let swapchain = XrSwapchainInit {
+            images: XrSwapchainImages::Layered {
+                format: XrColorFormat::Rgba8Unorm,
+                usage: 0x10,
+            },
+            ..side_by_side(1024, 1024)
+        };
+        xr.create_swapchain(id, &swapchain, None).unwrap();
+        let frame = xr.begin_frame(id).unwrap();
+        for view in &frame.views {
+            assert_eq!((view.viewport.x, view.viewport.width), (0, 1024));
+            let m = view.projection_matrix;
+            let depth = |z: f64| (m[10] * z + m[14]) / (m[11] * z + m[15]);
+            assert!(depth(-0.5).abs() < 1e-9);
+            assert!((depth(-100.0) - 1.0).abs() < 1e-9);
+        }
     }
 }

@@ -1,7 +1,7 @@
 use crate::graphics::XrGraphicsBinding;
 use crate::types::{
     XrError, XrNativeEvent, XrNativeFrame, XrSessionInfo, XrSessionInit, XrSessionMode,
-    XrSwapchainInfo,
+    XrSwapchainInfo, XrSwapchainInit,
 };
 
 pub trait XrBackend: Send {
@@ -35,15 +35,20 @@ pub trait XrBackend: Send {
         None
     }
 
-    /// `binding` is the WebGL context the layer belongs to.
+    /// `binding` is what the layer renders with.
     fn create_swapchain(
         &mut self,
         session_id: u32,
         swapchain_id: u32,
-        width: u32,
-        height: u32,
+        init: &XrSwapchainInit,
         binding: Option<XrGraphicsBinding>,
     ) -> Result<XrSwapchainInfo, XrError>;
+
+    /// The runtime's images as `VkImage` or `ID3D12Resource*`. None if it has none, as when
+    /// emulated.
+    fn swapchain_images(&self, _session_id: u32, _swapchain_id: u32) -> Vec<u64> {
+        Vec::new()
+    }
 
     fn destroy_swapchain(&mut self, _session_id: u32, _swapchain_id: u32) {}
 

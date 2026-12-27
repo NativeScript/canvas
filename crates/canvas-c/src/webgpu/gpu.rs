@@ -47,6 +47,8 @@ pub struct CanvasGPURequestAdapterOptions {
     pub feature_level: CanvasGPUFeatureLevel,
     /// Report the backend's own limits, not the capped ones ([`browser_limits`]).
     pub native_limits: bool,
+    /// The headset's GPU, for a device that can draw to an XR session.
+    pub xr_compatible: bool,
 }
 
 impl Default for CanvasGPURequestAdapterOptions {
@@ -56,6 +58,7 @@ impl Default for CanvasGPURequestAdapterOptions {
             force_fallback_adapter: false,
             feature_level: CanvasGPUFeatureLevel::Core,
             native_limits: false,
+            xr_compatible: false,
         }
     }
 }
@@ -248,7 +251,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_request_adapter(
     let instance = Arc::from_raw(instance);
     let inner = Arc::clone(instance.instance());
     std::thread::spawn(move || {
-        let adapter_id = {
+        let any_adapter = || {
             #[cfg(any(target_os = "ios", target_os = "macos", target_os = "visionos", target_os = "tvos"))]
             {
                 inner.request_adapter(&opts, wgt::Backends::METAL)
@@ -289,7 +292,14 @@ pub unsafe extern "C" fn canvas_native_webgpu_request_adapter(
             }
         };
 
-        let adapter = adapter_id.map(|adapter| {
+        let headset = if options.xr_compatible {
+            super::xr::headset_adapter(&inner)
+        } else {
+            None
+        };
+        let found = headset.unwrap_or_else(|| Some((any_adapter().ok()?, Vec::new())));
+
+        let adapter = found.map(|(adapter, xr_extensions)| {
             let mut features = build_features(adapter.features());
             // Only the GL backend is limited to compatibility.
             let feature_level = if adapter.get_info().backend == wgt::Backend::Gl {
@@ -312,6 +322,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_request_adapter(
                 feature_level: feature_level.into(),
                 features,
                 limits,
+                xr_extensions,
             };
             Arc::into_raw(Arc::new(ret))
         });

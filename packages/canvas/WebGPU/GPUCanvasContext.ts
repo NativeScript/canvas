@@ -24,7 +24,6 @@ export class GPUCanvasContext implements CanvasRenderingContext {
 	private _swapchainViews: GPUTextureView[] = [];
 	private _swapchainTextures: GPUTexture[] = [];
 
-	/** @internal */
 	_registerSwapchainView(view: GPUTextureView) {
 		this._swapchainViews.push(view);
 	}
@@ -128,6 +127,9 @@ export class GPUCanvasContext implements CanvasRenderingContext {
 		}
 
 		this[device_] = options.device;
+		if (options.device) {
+			options.device.__canvasContext = this;
+		}
 
 		const nativeOpts: any = {
 			device: options?.device?.[native_],

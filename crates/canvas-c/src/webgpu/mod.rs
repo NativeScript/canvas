@@ -83,3 +83,4 @@ pub mod prelude;
 pub(crate) mod present_blit;
 pub(crate) mod queue_thread;
 pub mod structs;
+pub(crate) mod xr;

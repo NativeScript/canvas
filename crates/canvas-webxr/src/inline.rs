@@ -13,7 +13,7 @@ use crate::screen_input::ScreenInput;
 use crate::types::{
     XrEnvironmentBlendMode, XrError, XrEye, XrFeatures, XrInteractionMode, XrNativeEvent,
     XrNativeFrame, XrNativePose, XrNativeView, XrNativeViewport, XrSessionInfo, XrSessionInit,
-    XrSessionMode, XrSwapchainInfo, XrVisibilityState,
+    XrSessionMode, XrSwapchainInfo, XrSwapchainInit, XrVisibilityState,
 };
 
 struct InlineSession {
@@ -122,13 +122,12 @@ impl XrBackend for InlineBackend {
         &mut self,
         session_id: u32,
         swapchain_id: u32,
-        width: u32,
-        height: u32,
+        init: &XrSwapchainInit,
         _binding: Option<XrGraphicsBinding>,
     ) -> Result<XrSwapchainInfo, XrError> {
         let session = self.session(session_id)?;
-        session.width = width.max(1);
-        session.height = height.max(1);
+        session.width = init.width.max(1);
+        session.height = init.height.max(1);
         Ok(XrSwapchainInfo {
             swapchain_id,
             width: session.width,

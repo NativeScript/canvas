@@ -45,20 +45,59 @@ import { xr, XRWebGLLayer } from '@nativescript/canvas-webxr';
 
 Or call `installWebXRGlobals()` for the same globals.
 
+### WebGPU
+
+Immersive sessions can be drawn with WebGPU through the [WebXR/WebGPU binding](https://immersive-web.github.io/webxr-webgpu-binding/). Each eye is an array layer of the projection layer's texture, and `view.projectionMatrix` has WebGPU's depth range, 0 to 1.
+
+```ts
+const session = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['webgpu'] });
+const adapter = await navigator.gpu.requestAdapter({ xrCompatible: true });
+const device = await adapter.requestDevice();
+const binding = new XRGPUBinding(session, device);
+const layer = binding.createProjectionLayer({
+	colorFormat: binding.getPreferredColorFormat(),
+	depthStencilFormat: 'depth24plus',
+});
+session.updateRenderState({ layers: [layer] });
+const space = await session.requestReferenceSpace('local');
+
+session.requestAnimationFrame(function onFrame(time, frame) {
+	session.requestAnimationFrame(onFrame);
+	const pose = frame.getViewerPose(space);
+	if (!pose) return;
+	const encoder = device.createCommandEncoder();
+	for (const view of pose.views) {
+		const image = binding.getViewSubImage(layer, view);
+		const eye = image.getViewDescriptor();
+		const pass = encoder.beginRenderPass({
+			colorAttachments: [{ view: image.colorTexture.createView(eye), loadOp: 'clear', storeOp: 'store' }],
+			depthStencilAttachment: { view: image.depthStencilTexture.createView(eye), depthLoadOp: 'clear', depthClearValue: 1, depthStoreOp: 'store' },
+		});
+		const { x, y, width, height } = image.viewport;
+		pass.setViewport(x, y, width, height, 0, 1);
+		// Draw with view.projectionMatrix and view.transform.inverse.matrix.
+		pass.end();
+	}
+	device.queue.submit([encoder.finish()]);
+});
+```
+
+The texture holds an earlier frame's image until it is drawn to, so start with `loadOp: 'clear'`. A session has one projection layer. The `layers` and `space-warp` features are not supported.
+
 ## Platforms
 
 | Platform | `inline` | `immersive-vr` | `immersive-ar` |
 | --- | --- | --- | --- |
-| Android | Rotation sensors | OpenXR | OpenXR, on headsets with a see-through blend mode |
+| Android | Rotation sensors | OpenXR | OpenXR, on headsets with passthrough or a see-through display |
 | iOS | Core Motion | No | ARKit |
 | visionOS, tvOS, Mac Catalyst | Yes | No | No |
-| Windows x64 | Yes | OpenXR (Direct3D 11) | OpenXR, on headsets with a see-through blend mode |
-| Linux | Yes | OpenXR (EGL) | OpenXR, on headsets with a see-through blend mode |
+| Windows x64 | Yes | OpenXR (Direct3D) | OpenXR, on headsets with a see-through blend mode |
+| Linux | Yes | OpenXR | OpenXR, on headsets with a see-through blend mode |
 | Windows arm64, Xbox | Yes | No | No |
 
 `isSessionSupported()` answers for the device the app runs on. Without an OpenXR runtime, only `inline` is supported.
 
-Sessions render with WebGL and WebGL2. There is no WebGPU layer yet.
+Sessions render with WebGL and WebGL2, or with WebGPU when requested with the `webgpu` feature. On Windows, WebGPU sessions use Direct3D 12; on Android and Linux, Vulkan.
 
 ### Android
 
@@ -70,7 +109,7 @@ A headset opens an activity as an immersive app when its intent filter in `App_R
 <category android:name="org.khronos.openxr.intent.category.IMMERSIVE_HMD" />
 ```
 
-Meta Quest shows its passthrough through an extension this package does not use, so `immersive-ar` is not supported there.
+On Meta Quest, `immersive-ar` shows the room through the headset's passthrough (`XR_FB_passthrough`).
 
 ### iOS
 
@@ -82,6 +121,12 @@ Meta Quest shows its passthrough through an extension this package does not use,
 ```
 
 The camera is shown under the canvas and the layer's `framebuffer` is `null`: draw to the canvas, made with `alpha: true`, and clear with an alpha of 0. Touches arrive as `screen` input sources.
+
+With WebGPU, configure the canvas with the device before `createProjectionLayer()`, with `alphaMode: 'premultiplied'` and the layer's color format. The layer's `colorTexture` is then the canvas's current texture:
+
+```ts
+context.configure({ device, format: binding.getPreferredColorFormat(), alphaMode: 'premultiplied' });
+```
 
 ### Windows
 

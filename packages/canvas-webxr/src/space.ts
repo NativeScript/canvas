@@ -5,11 +5,8 @@ import type { XRDOMPointReadOnlyLike, XRReferenceSpaceType } from './types';
 export type XRSpaceKind = 'reference' | 'target-ray' | 'grip';
 
 export class XRSpace extends XREventTarget {
-	/** @internal */
 	readonly __session: any;
-	/** @internal */
 	readonly __kind: XRSpaceKind;
-	/** @internal */
 	readonly __inputSourceId: number | null;
 
 	constructor(session: any, kind: XRSpaceKind = 'reference', inputSourceId: number | null = null) {
@@ -21,9 +18,7 @@ export class XRSpace extends XREventTarget {
 }
 
 export class XRReferenceSpace extends XRSpace {
-	/** @internal */
 	readonly __referenceSpaceType: XRReferenceSpaceType;
-	/** @internal */
 	readonly __originOffset: XRRigidTransform;
 
 	constructor(session: any, type: XRReferenceSpaceType, originOffset: XRRigidTransform = IDENTITY_TRANSFORM) {

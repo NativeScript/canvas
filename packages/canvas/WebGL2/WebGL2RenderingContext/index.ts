@@ -16,6 +16,7 @@ import { WebGLBuffer } from '../../WebGL/WebGLBuffer';
 import { ImageAsset, fromSvgSource } from '../../ImageAsset';
 import { ImageSource, Screen } from '@nativescript/core';
 import { WebGL2RenderingContextBase } from './common';
+import { installConstants } from '../../WebGL/WebGLRenderingContext';
 import { ImageBitmap } from '../../ImageBitmap';
 
 import { Helpers } from '../../helpers';
@@ -339,7 +340,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 	getIndexedParameter(target: number, index: number): any {
 		const param = this.native.getIndexedParameter(target, index);
 		if (target === this.TRANSFORM_FEEDBACK_BUFFER_BINDING || target === this.UNIFORM_BUFFER_BINDING) {
-			return new WebGLBuffer(param);
+			return param?.__id ? new WebGLBuffer(param) : null;
 		}
 		return param;
 	}
@@ -860,3 +861,4 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 
 // WebGL2-only overloads.
 installSourceOffsets(WebGL2RenderingContext.prototype);
+installConstants(WebGL2RenderingContext);

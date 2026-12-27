@@ -348,7 +348,7 @@ pub(crate) fn get_parameter_inner<'env>(
       (ret).to_js(env)
     }
     UNPACK_PREMULTIPLY_ALPHA_WEBGL => {
-      let ret = canvas_c::canvas_native_webgl_state_get_premultiplied_alpha(state);
+      let ret = canvas_c::canvas_native_webgl_result_get_bool(result);
       (ret).to_js(env)
     }
     gl_bindings::BLEND
@@ -410,6 +410,15 @@ pub(crate) fn get_parameter_inner<'env>(
         .into_string()
         .map_err(|v| Error::from_reason(v.utf8_error().to_string()))?;
       (ret).to_js(env)
+    }
+
+    // MAX_TEXTURE_MAX_ANISOTROPY_EXT
+    0x84FF => {
+      let max = canvas_c::canvas_native_webgl_result_get_f32(result);
+      if max < 1.0 {
+        return Null.to_js(env);
+      }
+      max.to_js(env)
     }
 
     // GPU_DISJOINT_EXT, TIMESTAMP_EXT (EXT_disjoint_timer_query)

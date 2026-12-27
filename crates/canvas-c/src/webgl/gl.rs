@@ -2169,6 +2169,7 @@ pub extern "C" fn canvas_native_webgl_result_get_i32(result: *const WebGLResult)
     let result = unsafe { &*result };
     match result.0 {
         canvas_webgl::prelude::WebGLResult::I32(value) => value,
+        canvas_webgl::prelude::WebGLResult::U32(value) => value as i32,
         _ => 0,
     }
 }

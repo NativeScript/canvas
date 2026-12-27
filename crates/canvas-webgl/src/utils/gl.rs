@@ -61,45 +61,20 @@ pub fn flip_in_place(pixels: *mut u8, length: usize, bytes_per_row: usize, heigh
 #[allow(unused)]
 pub fn flip_in_place_integer(pixels: *mut u32, length: usize, bytes_per_row: usize, height: usize) {
     let mut slice = unsafe { std::slice::from_raw_parts_mut(pixels, length) };
-    flip_pixels_integer(slice, height)
+    flip_pixels(slice, height)
 }
 
-fn flip_pixels(pixels: &'_ mut [u8], rows: usize) {
-    let bytes_per_row = pixels.len() / rows;
-    let (first_half, second_half) = pixels.split_at_mut(pixels.len() / 2);
-    let top_rows = first_half.chunks_mut(bytes_per_row);
-    let bot_rows = second_half.chunks_mut(bytes_per_row).rev();
-    for (top, bot) in top_rows.zip(bot_rows) {
-        // Use cache-line-sized swaps (64 bytes) for better memory throughput
-        const SWAP_SIZE: usize = 64;
-        let mut i_tops = top.chunks_exact_mut(SWAP_SIZE);
-        let mut i_bots = bot.chunks_exact_mut(SWAP_SIZE);
-        for (i_top, i_bot) in Iterator::zip(i_tops.by_ref(), i_bots.by_ref()) {
-            // swap_nonoverlapping is optimized by the compiler for large blocks
-            unsafe {
-                std::ptr::swap_nonoverlapping(i_top.as_mut_ptr(), i_bot.as_mut_ptr(), SWAP_SIZE);
-            }
-        }
-        for (b_top, b_bot) in Iterator::zip(
-            i_tops.into_remainder().iter_mut(),
-            i_bots.into_remainder().iter_mut(),
-        ) {
-            std::mem::swap(b_top, b_bot);
-        }
+fn flip_pixels<T>(pixels: &mut [T], rows: usize) {
+    let row = pixels.len().checked_div(rows).unwrap_or(0);
+    if row == 0 {
+        return;
     }
-}
-
-fn flip_pixels_integer(pixels: &'_ mut [u32], rows: usize) {
-    let values_per_row = pixels.len() / rows;
-    let (first_half, second_half) = pixels.split_at_mut(pixels.len() / 2);
-
-    let top_rows = first_half.chunks_mut(values_per_row);
-    let bot_rows = second_half.chunks_mut(values_per_row).rev();
-
-    for (top, bot) in top_rows.zip(bot_rows) {
-        for (i_top, i_bot) in Iterator::zip(top.iter_mut(), bot.iter_mut()) {
-            std::mem::swap(i_top, i_bot);
-        }
+    let (top, rest) = pixels[..row * rows].split_at_mut(row * (rows / 2));
+    for (a, b) in top
+        .chunks_exact_mut(row)
+        .zip(rest.chunks_exact_mut(row).rev())
+    {
+        a.swap_with_slice(b);
     }
 }
 
@@ -140,5 +115,30 @@ pub fn bytes_per_pixel(pixel_type: u32, format: u32) -> u32 {
         gl_bindings::DEPTH_COMPONENT => 4, // Typically 32 bits for depth
         gl_bindings::DEPTH_STENCIL => 4,   // 32 bits for depth and stencil
         _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::flip_pixels;
+
+    #[test]
+    fn flips_even_and_odd_heights() {
+        let mut even = [1u8, 2, 3, 4, 5, 6, 7, 8];
+        flip_pixels(&mut even, 4);
+        assert_eq!(even, [7, 8, 5, 6, 3, 4, 1, 2]);
+
+        let mut odd = [1u8, 2, 3, 4, 5, 6, 7, 8, 9];
+        flip_pixels(&mut odd, 3);
+        assert_eq!(odd, [7, 8, 9, 4, 5, 6, 1, 2, 3]);
+    }
+
+    #[test]
+    fn leaves_one_row_and_empty_buffers() {
+        let mut one = [1u8, 2, 3];
+        flip_pixels(&mut one, 1);
+        assert_eq!(one, [1, 2, 3]);
+        flip_pixels::<u8>(&mut [], 0);
+        flip_pixels::<u8>(&mut [], 4);
     }
 }

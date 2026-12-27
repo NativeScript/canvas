@@ -1919,3 +1919,15 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 }
 
 export class WebGLRenderingContext extends WebGLRenderingContextBase {}
+
+export function installConstants(target: Function): void {
+	for (let proto = target.prototype; proto && proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
+		for (const name of Object.getOwnPropertyNames(proto)) {
+			if (/^[A-Z][A-Z0-9_]*$/.test(name) && !Object.prototype.hasOwnProperty.call(target, name)) {
+				Object.defineProperty(target, name, { value: proto[name], enumerable: true });
+			}
+		}
+	}
+}
+
+installConstants(WebGLRenderingContext);

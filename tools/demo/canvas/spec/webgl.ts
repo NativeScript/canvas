@@ -4,7 +4,7 @@
  */
 
 import { suite, test, ok, equal, notEqual, closeTo, oneOf, arrayEqual, throws, makeCanvas } from './harness';
-import { WebGLRenderingContext, WebGL2RenderingContext } from '@nativescript/canvas';
+import { ImageAsset, WebGLRenderingContext, WebGL2RenderingContext } from '@nativescript/canvas';
 
 function makeGL(version: 1 | 2, options?: any) {
 	const canvas = makeCanvas(64, 64);
@@ -1055,6 +1055,24 @@ function registerCommon(version: 1 | 2) {
 	});
 
 	suite(`${label}.draw`, () => {
+		test('clear honours colorMask and leaves the masks and clear values alone', () => {
+			const { gl } = makeGL(version);
+			gl.clearColor(1, 1, 1, 1);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+			gl.colorMask(true, false, false, false);
+			gl.depthMask(false);
+			gl.clearDepth(0.25);
+			gl.clearColor(0, 0, 0, 0);
+			gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+			const pixels = new Uint8Array(4);
+			gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+			arrayEqual(Array.from(pixels), [0, 255, 255, 255]);
+			arrayEqual(Array.from(gl.getParameter(gl.COLOR_WRITEMASK)), [true, false, false, false]);
+			equal(gl.getParameter(gl.DEPTH_WRITEMASK), false, 'depthMask');
+			equal(gl.getParameter(gl.DEPTH_CLEAR_VALUE), 0.25, 'clearDepth');
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
 		test('clear + readPixels round trip an exact colour', () => {
 			const { gl } = makeGL(version);
 			gl.clearColor(1, 0, 0, 1);
@@ -1307,6 +1325,237 @@ function registerCommon(version: 1 | 2) {
 			equal(gl.getError(), gl.NO_ERROR);
 			equal(gl.getParameter(gl.UNPACK_ALIGNMENT), 8, 'UNPACK_ALIGNMENT');
 			equal(gl.getParameter(gl.PACK_ALIGNMENT), 2, 'PACK_ALIGNMENT');
+		});
+
+		test('EXT_texture_filter_anisotropic gives its maximum', () => {
+			const { gl } = makeGL(version);
+			const ext = gl.getExtension('EXT_texture_filter_anisotropic');
+			if (!ext) return;
+			const max = gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
+			ok(max >= 2, `maximum ${max}`);
+			gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+			gl.texParameterf(gl.TEXTURE_2D, ext.TEXTURE_MAX_ANISOTROPY_EXT, max);
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
+		test('UNPACK_PREMULTIPLY_ALPHA_WEBGL reads back', () => {
+			const { gl } = makeGL(version);
+			equal(gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL), false, 'initially');
+			gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+			equal(gl.getParameter(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL), true, 'set');
+		});
+
+		test('shader variables start at zero', () => {
+			const { gl } = makeGL(version);
+			const source = `precision mediump float;
+uniform vec4 uColor;
+vec3 light;
+float total;
+void add() { light += uColor.rgb; total += 1.0; }
+void main() {
+	vec3 local;
+	local += light;
+	add();
+	gl_FragColor = vec4(local + light, total);
+}`;
+			const program = buildProgram(gl, VERTEX, source);
+			gl.useProgram(program);
+			gl.uniform4f(gl.getUniformLocation(program, 'uColor'), 0, 1, 0, 1);
+			gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+			gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+			gl.enableVertexAttribArray(0);
+			gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+			gl.drawArrays(gl.TRIANGLES, 0, 3);
+			const px = new Uint8Array(4);
+			gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+			arrayEqual(Array.from(px), [0, 255, 0, 255]);
+			const shader = gl.getAttachedShaders(program).find((s: any) => gl.getShaderParameter(s, gl.SHADER_TYPE) === gl.FRAGMENT_SHADER);
+			equal(gl.getShaderSource(shader), source, 'getShaderSource');
+		});
+
+		test('an RGB image upload ignores UNPACK_ALIGNMENT', () => {
+			const { gl } = makeGL(version);
+			const [width, height] = [3, 3];
+			const pixels = new Uint8Array(width * height * 4).map((_, i) => (i % 4 === 3 ? 255 : i * 5));
+			const image = new ImageAsset();
+			ok(image.loadFromBytesSync(width, height, pixels), 'loadFromBytesSync');
+			const check = (name: string) => {
+				equal(gl.getError(), gl.NO_ERROR, name);
+				gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+				gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D), 0);
+				const read = new Uint8Array(pixels.length);
+				gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, read);
+				arrayEqual(Array.from(read), Array.from(pixels), name);
+				equal(gl.getParameter(gl.UNPACK_ALIGNMENT), 4, 'UNPACK_ALIGNMENT');
+			};
+			gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, image);
+			check('texImage2D');
+			gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, width, height, 0, gl.RGB, gl.UNSIGNED_BYTE, null);
+			gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGB, gl.UNSIGNED_BYTE, image);
+			check('texSubImage2D');
+		});
+
+		test('UNPACK_FLIP_Y_WEBGL turns every row over, at odd heights too', () => {
+			const { gl } = makeGL(version);
+			const width = 5;
+			for (const height of [1, 2, 3, 7]) {
+				const pixels = new Uint8Array(width * height * 4).map((_, i) => (i % 4 === 3 ? 255 : i));
+				const flipped: number[] = [];
+				for (let y = height - 1; y >= 0; y--) flipped.push(...Array.from(pixels.subarray(y * width * 4, (y + 1) * width * 4)));
+				const upload = (name: string, run: () => void) => {
+					gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+					gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+					run();
+					gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+					gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, gl.getParameter(gl.TEXTURE_BINDING_2D), 0);
+					const read = new Uint8Array(pixels.length);
+					gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, read);
+					arrayEqual(Array.from(read), flipped, `${name}, ${height} rows`);
+				};
+				const image = new ImageData(new Uint8ClampedArray(pixels), width, height);
+				upload('texImage2D', () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels));
+				upload('texImage2D with ImageData', () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image));
+				upload('texSubImage2D', () => {
+					gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+					gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+				});
+			}
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
+		test('a vertex array keeps its attributes', () => {
+			const { gl } = makeGL(version);
+			const ext = version === 1 ? gl.getExtension('OES_vertex_array_object') : null;
+			ok(version === 2 || ext, 'OES_vertex_array_object');
+			const bind = (array: any) => (ext ? ext.bindVertexArrayOES(array) : gl.bindVertexArray(array));
+			const program = buildProgram(gl);
+			gl.useProgram(program);
+			gl.uniform4f(gl.getUniformLocation(program, 'uColor'), 1, 1, 0, 1);
+			const array = ext ? ext.createVertexArrayOES() : gl.createVertexArray();
+			bind(array);
+			gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+			gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+			gl.enableVertexAttribArray(0);
+			gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+			bind(null);
+			equal(gl.getVertexAttrib(0, gl.VERTEX_ATTRIB_ARRAY_ENABLED), false, 'the default array');
+			bind(array);
+			gl.drawArrays(gl.TRIANGLES, 0, 3);
+			const px = new Uint8Array(4);
+			gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+			arrayEqual(Array.from(px), [255, 255, 0, 255]);
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
+		test('instances step through an attribute with a divisor', () => {
+			const { gl } = makeGL(version);
+			const ext = version === 1 ? gl.getExtension('ANGLE_instanced_arrays') : null;
+			ok(version === 2 || ext, 'ANGLE_instanced_arrays');
+			const program = buildProgram(gl, 'attribute vec2 aPos; attribute vec2 aOffset; void main() { gl_Position = vec4(aPos + aOffset, 0.0, 1.0); }');
+			gl.useProgram(program);
+			gl.uniform4f(gl.getUniformLocation(program, 'uColor'), 0, 1, 1, 1);
+			const attribute = (name: string, data: number[], divisor: number) => {
+				const location = gl.getAttribLocation(program, name);
+				gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+				gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+				gl.enableVertexAttribArray(location);
+				gl.vertexAttribPointer(location, 2, gl.FLOAT, false, 0, 0);
+				if (ext) ext.vertexAttribDivisorANGLE(location, divisor);
+				else gl.vertexAttribDivisor(location, divisor);
+			};
+			attribute('aPos', [-1, -1, 0, -1, -1, 0, 0, 0], 0);
+			attribute('aOffset', [0, 0, 1, 1], 1);
+			gl.clearColor(0, 0, 0, 1);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+			if (ext) ext.drawArraysInstancedANGLE(gl.TRIANGLE_STRIP, 0, 4, 2);
+			else gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 2);
+			equal(gl.getError(), gl.NO_ERROR);
+			const at = (x: number, y: number) => {
+				const px = new Uint8Array(4);
+				gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+				return Array.from(px);
+			};
+			arrayEqual(at(16, 16), [0, 255, 255, 255], 'first instance');
+			arrayEqual(at(48, 48), [0, 255, 255, 255], 'second instance');
+			arrayEqual(at(48, 16), [0, 0, 0, 255], 'between them');
+		});
+
+		test('getVertexAttrib and getVertexAttribOffset give the pointer', () => {
+			const { gl } = makeGL(version);
+			gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+			gl.bufferData(gl.ARRAY_BUFFER, 64, gl.STATIC_DRAW);
+			gl.vertexAttribPointer(1, 3, gl.SHORT, true, 8, 24);
+			equal(gl.getVertexAttrib(1, gl.VERTEX_ATTRIB_ARRAY_TYPE), gl.SHORT, 'type');
+			equal(gl.getVertexAttrib(1, gl.VERTEX_ATTRIB_ARRAY_STRIDE), 8, 'stride');
+			equal(gl.getVertexAttribOffset(1, gl.VERTEX_ATTRIB_ARRAY_POINTER), 24, 'offset');
+		});
+
+		test('the constants are on the class too', () => {
+			const { gl } = makeGL(version);
+			const type: any = version === 1 ? WebGLRenderingContext : WebGL2RenderingContext;
+			const names = ['TEXTURE_2D', 'COLOR_BUFFER_BIT', ...(version === 2 ? ['SRGB8', 'SRGB8_ALPHA8', 'RGBA8'] : [])];
+			for (const name of names) {
+				equal(type[name], gl[name], name);
+			}
+			equal('SRGB8_ALPHA8' in WebGLRenderingContext, false, 'WebGL1');
+		});
+
+		test('a new depth renderbuffer starts at 1, whatever the clear state', () => {
+			const { gl } = makeGL(version);
+			gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 4, 4, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+			const texture = gl.getParameter(gl.TEXTURE_BINDING_2D);
+			const framebuffer = gl.createFramebuffer();
+			gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+			gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+			gl.viewport(0, 0, 4, 4);
+			const program = buildProgram(gl);
+			gl.useProgram(program);
+			gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+			gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+			const pos = gl.getAttribLocation(program, 'aPos');
+			gl.enableVertexAttribArray(pos);
+			gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
+			gl.uniform4f(gl.getUniformLocation(program, 'uColor'), 1, 1, 1, 1);
+			gl.enable(gl.DEPTH_TEST);
+
+			gl.clearDepth(0);
+			gl.depthMask(false);
+			gl.scissor(0, 0, 1, 1);
+			gl.enable(gl.SCISSOR_TEST);
+			const formats =
+				version === 1
+					? [[gl.DEPTH_COMPONENT16, gl.DEPTH_ATTACHMENT]]
+					: [
+							[gl.DEPTH_COMPONENT16, gl.DEPTH_ATTACHMENT],
+							[gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT],
+							[gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL_ATTACHMENT],
+						];
+			for (const [format, attachment] of formats) {
+				const renderbuffer = gl.createRenderbuffer();
+				gl.bindRenderbuffer(gl.RENDERBUFFER, renderbuffer);
+				gl.renderbufferStorage(gl.RENDERBUFFER, format, 4, 4);
+				equal(gl.getParameter(gl.FRAMEBUFFER_BINDING), framebuffer, 'framebuffer binding');
+				equal(gl.getParameter(gl.DEPTH_CLEAR_VALUE), 0, 'clearDepth');
+				equal(gl.getParameter(gl.DEPTH_WRITEMASK), false, 'depthMask');
+				equal(gl.isEnabled(gl.SCISSOR_TEST), true, 'scissor');
+				gl.framebufferRenderbuffer(gl.FRAMEBUFFER, attachment, gl.RENDERBUFFER, renderbuffer);
+				gl.disable(gl.SCISSOR_TEST);
+				gl.clearColor(0, 0, 0, 0);
+				gl.clear(gl.COLOR_BUFFER_BIT);
+				gl.drawArrays(gl.TRIANGLES, 0, 3);
+				const pixels = new Uint8Array(4 * 4 * 4);
+				gl.readPixels(0, 0, 4, 4, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+				ok(
+					pixels.every((v) => v === 255),
+					`format 0x${format.toString(16)}: ${pixels.subarray(0, 8)}`,
+				);
+				gl.enable(gl.SCISSOR_TEST);
+				gl.framebufferRenderbuffer(gl.FRAMEBUFFER, attachment, gl.RENDERBUFFER, null);
+			}
+			equal(gl.getError(), gl.NO_ERROR);
 		});
 
 		test('texImage2D with no data starts transparent black', () => {
@@ -1805,6 +2054,87 @@ export function registerWebGLSpec() {
 	});
 
 	suite('webgl2.only', () => {
+		function coloured(gl: any, target: number, color: number[], samples = 0) {
+			const framebuffer = gl.createFramebuffer();
+			gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+			gl.bindRenderbuffer(gl.RENDERBUFFER, gl.createRenderbuffer());
+			gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, 64, 64);
+			gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, gl.getParameter(gl.RENDERBUFFER_BINDING));
+			gl.clearColor(...color);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+			gl.bindFramebuffer(target, framebuffer);
+			return framebuffer;
+		}
+
+		function pixel(gl: any): number[] {
+			const px = new Uint8Array(4);
+			gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+			return Array.from(px);
+		}
+
+		test('getIndexedParameter gives the buffer range', () => {
+			const { gl } = makeGL(2);
+			equal(gl.getIndexedParameter(gl.UNIFORM_BUFFER_BINDING, 1), null, 'unbound');
+			const buffer = gl.createBuffer();
+			gl.bindBuffer(gl.UNIFORM_BUFFER, buffer);
+			gl.bufferData(gl.UNIFORM_BUFFER, new Float32Array(1024).fill(7), gl.STATIC_DRAW);
+			gl.bindBufferRange(gl.UNIFORM_BUFFER, 1, buffer, 1024, 256);
+			equal(gl.getIndexedParameter(gl.UNIFORM_BUFFER_START, 1), 1024, 'start');
+			equal(gl.getIndexedParameter(gl.UNIFORM_BUFFER_SIZE, 1), 256, 'size');
+			gl.bindBuffer(gl.COPY_READ_BUFFER, gl.getIndexedParameter(gl.UNIFORM_BUFFER_BINDING, 1));
+			const data = new Float32Array(1);
+			gl.getBufferSubData(gl.COPY_READ_BUFFER, 1024, data);
+			equal(data[0], 7, 'contents');
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
+		test('a multisampled framebuffer resolves to the canvas', () => {
+			const { gl } = makeGL(2, { antialias: false });
+			coloured(gl, gl.READ_FRAMEBUFFER, [0, 1, 0, 1], 4);
+			gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+			gl.blitFramebuffer(0, 0, 64, 64, 0, 0, 64, 64, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+			equal(gl.getError(), gl.NO_ERROR);
+			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+			arrayEqual(pixel(gl), [0, 255, 0, 255]);
+		});
+
+		test('binding null for reading keeps the framebuffer drawn to', () => {
+			const { gl } = makeGL(2, { antialias: false });
+			gl.clearColor(1, 0, 0, 1);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+			coloured(gl, gl.DRAW_FRAMEBUFFER, [0, 0, 0, 1]);
+			gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+			gl.clearColor(0, 0, 1, 1);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+			arrayEqual(pixel(gl), [255, 0, 0, 255], 'canvas');
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
+		test('the canvas is drawn to once the framebuffer bound is deleted', () => {
+			const { gl } = makeGL(2, { antialias: false });
+			gl.deleteFramebuffer(coloured(gl, gl.FRAMEBUFFER, [0, 0, 0, 1]));
+			gl.clearColor(1, 1, 0, 1);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+			arrayEqual(pixel(gl), [255, 255, 0, 255]);
+			equal(gl.getError(), gl.NO_ERROR);
+		});
+
+		test("the canvas's buffers go by BACK, COLOR, DEPTH and STENCIL", () => {
+			const { gl } = makeGL(2, { antialias: false, depth: true, stencil: true });
+			gl.drawBuffers([gl.NONE]);
+			gl.drawBuffers([gl.BACK]);
+			gl.readBuffer(gl.BACK);
+			equal(gl.getError(), gl.NO_ERROR, 'drawBuffers and readBuffer');
+			gl.clearColor(0, 1, 1, 1);
+			gl.clear(gl.COLOR_BUFFER_BIT);
+			arrayEqual(pixel(gl), [0, 255, 255, 255]);
+			equal(gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.BACK, gl.FRAMEBUFFER_ATTACHMENT_RED_SIZE), 8, 'red bits');
+			gl.invalidateFramebuffer(gl.FRAMEBUFFER, [gl.DEPTH, gl.STENCIL]);
+			gl.invalidateSubFramebuffer(gl.FRAMEBUFFER, [gl.COLOR], 0, 0, 8, 8);
+			equal(gl.getError(), gl.NO_ERROR, 'invalidate');
+		});
+
 		test('the WebGL2 setters ignore a null location; delete and is accept null', () => {
 			const { gl } = makeGL(2);
 			gl.useProgram(buildProgram(gl));

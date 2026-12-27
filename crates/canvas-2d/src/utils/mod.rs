@@ -5,7 +5,6 @@ use skia_safe::Rect;
 pub mod color;
 pub(crate) mod dimensions;
 pub(crate) mod geometry;
-pub mod gl;
 pub mod image;
 
 //  https://github.com/samizdatco/skia-canvas/blob/35ac526e8b428579f84b7d9557f032cbf5e04883/src/utils.rs#L146

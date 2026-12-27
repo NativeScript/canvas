@@ -98,7 +98,7 @@ impl Drop for SavedBindings {
     }
 }
 
-fn extension(name: &str) -> bool {
+pub(crate) fn extension(name: &str) -> bool {
     // ANGLE's extensions are off until asked for.
     #[cfg(target_os = "windows")]
     return crate::angle::enable_gl_extension(name);
@@ -441,6 +441,15 @@ impl WebGLState {
         let opaque = self.is_xr_framebuffer_bound(gl_bindings::DRAW_FRAMEBUFFER);
         if opaque != was_opaque {
             self.set_srgb_encoding(!opaque);
+        }
+    }
+
+    #[cfg(any(target_os = "ios", target_os = "visionos", target_os = "tvos"))]
+    pub(crate) fn is_default_framebuffer_bound(&self, target: u32) -> bool {
+        let xr = self.xr();
+        match target {
+            gl_bindings::READ_FRAMEBUFFER => xr.read == 0,
+            _ => xr.draw == 0,
         }
     }
 

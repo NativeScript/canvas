@@ -31,7 +31,7 @@ pub unsafe extern "system" fn Java_org_nativescript_canvas_TNSWebGL2RenderingCon
         env.get_direct_buffer_capacity(&pixels),
     ) {
         let buf = unsafe { std::slice::from_raw_parts_mut(buf, size) };
-        canvas_2d::utils::gl::flip_in_place_3d(
+        canvas_webgl::utils::gl::flip_in_place_3d(
             buf.as_mut_ptr(),
             buf.len(),
             bytesPerPixel as usize,
@@ -55,10 +55,10 @@ fn texImage3D(
     buf: &mut [u8],
 ) {
     if flipY {
-        canvas_2d::utils::gl::flip_in_place_3d(
+        canvas_webgl::utils::gl::flip_in_place_3d(
             buf.as_mut_ptr(),
             buf.len(),
-            canvas_2d::utils::gl::bytes_per_pixel(image_type as u32, format as u32) as usize
+            canvas_webgl::utils::gl::bytes_per_pixel(image_type as u32, format as u32) as usize
                 * width as usize,
             height as usize,
             depth as usize,
@@ -381,10 +381,10 @@ pub unsafe extern "system" fn Java_org_nativescript_canvas_TNSWebGL2RenderingCon
     asset.with_bytes_dimension(|bytes, dimension|{
         if flipY == JNI_TRUE {
             let mut data_array = bytes.to_vec();
-            canvas_2d::utils::gl::flip_in_place_3d(
+            canvas_webgl::utils::gl::flip_in_place_3d(
                 data_array.as_mut_ptr(),
                 data_array.len(),
-                canvas_2d::utils::gl::bytes_per_pixel(image_type as u32, format as u32) as usize
+                canvas_webgl::utils::gl::bytes_per_pixel(image_type as u32, format as u32) as usize
                     * dimension.0 as usize,
                 dimension.1 as usize,
                 depth as usize,
@@ -438,10 +438,10 @@ pub unsafe extern "system" fn Java_org_nativescript_canvas_TNSWebGL2RenderingCon
     if let Some(mut data) = super::super::image::get_bytes_from_bitmap(env, bitmap) {
         if !data.0.is_empty() {
             if flipY == JNI_TRUE {
-                canvas_2d::utils::gl::flip_in_place_3d(
+                canvas_webgl::utils::gl::flip_in_place_3d(
                     data.0.as_mut_ptr(),
                     data.0.len(),
-                    canvas_2d::utils::gl::bytes_per_pixel(image_type as u32, format as u32)
+                    canvas_webgl::utils::gl::bytes_per_pixel(image_type as u32, format as u32)
                         as usize
                         * data.1.width() as usize,
                     data.1.height() as usize,
@@ -480,10 +480,10 @@ fn texSubImage3D(
 ) {
     if flipY {
         let mut buf = buf.to_vec();
-        canvas_2d::utils::gl::flip_in_place_3d(
+        canvas_webgl::utils::gl::flip_in_place_3d(
             buf.as_mut_ptr(),
             buf.len(),
-            canvas_2d::utils::gl::bytes_per_pixel(image_type as u32, format as u32) as usize
+            canvas_webgl::utils::gl::bytes_per_pixel(image_type as u32, format as u32) as usize
                 * width as usize,
             height as usize,
             depth as usize,
@@ -838,10 +838,10 @@ pub unsafe extern "system" fn Java_org_nativescript_canvas_TNSWebGL2RenderingCon
     asset.with_bytes_dimension(|bytes, dimension|{
         if flipY == JNI_TRUE {
             let mut data_array = bytes.to_vec();
-            canvas_2d::utils::gl::flip_in_place_3d(
+            canvas_webgl::utils::gl::flip_in_place_3d(
                 data_array.as_mut_ptr(),
                 data_array.len(),
-                canvas_2d::utils::gl::bytes_per_pixel(image_type as u32, format as u32) as usize
+                canvas_webgl::utils::gl::bytes_per_pixel(image_type as u32, format as u32) as usize
                     * dimension.0 as usize,
                 dimension.1 as usize,
                 depth as usize,
@@ -898,10 +898,10 @@ pub unsafe extern "system" fn Java_org_nativescript_canvas_TNSWebGL2RenderingCon
     if let Some(mut data) = data {
         if !data.0.is_empty() {
             if flipY == JNI_TRUE {
-                canvas_2d::utils::gl::flip_in_place_3d(
+                canvas_webgl::utils::gl::flip_in_place_3d(
                     data.0.as_mut_ptr(),
                     data.0.len(),
-                    canvas_2d::utils::gl::bytes_per_pixel(image_type as u32, format as u32)
+                    canvas_webgl::utils::gl::bytes_per_pixel(image_type as u32, format as u32)
                         as usize
                         * data.1.width() as usize,
                     data.1.height() as usize,

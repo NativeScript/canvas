@@ -6,3 +6,7 @@
 	path = crates/canvas-jolt/JoltPhysics
 	url = https://github.com/jrouwe/JoltPhysics.git
 	shallow = true
+[submodule "crates/canvas-draco/draco"]
+	path = crates/canvas-draco/draco
+	url = https://github.com/google/draco.git
+	shallow = true

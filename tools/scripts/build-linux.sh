@@ -3,7 +3,8 @@
 # canvasnative.node (@nativescript/canvas), canvassvg.node (@nativescript/canvas-svg),
 # canvasmedia.node (@nativescript/canvas-media, GStreamer), canvasgamepad.node
 # (@nativescript/canvas-gamepad), audiocontext.node (@nativescript/audio-context), canvasrapier3d.node
-# (@nativescript/canvas-rapier3d), canvasrapier2d.node (@nativescript/canvas-rapier2d) and canvasjolt.node (@nativescript/canvas-jolt).
+# (@nativescript/canvas-rapier3d), canvasrapier2d.node (@nativescript/canvas-rapier2d), canvasjolt.node (@nativescript/canvas-jolt)
+# and canvasdraco.node (@nativescript/canvas-draco).
 #
 # Needs the GTK 4 (>= 4.6), EGL/GLES, fontconfig, freetype and ALSA development files, or
 # NS_SYSROOT pointing at a sysroot made by NativeScript/linux's
@@ -14,7 +15,7 @@
 #
 # Usage: tools/scripts/build-linux.sh [--debug] [crate...]
 #   crates: canvas-napi canvas-svg-napi canvas-media-napi canvas-gamepad-napi audio-context-napi
-#           canvas-rapier3d-napi canvas-rapier2d-napi canvas-jolt-napi (default: all)
+#           canvas-rapier3d-napi canvas-rapier2d-napi canvas-jolt-napi canvas-draco-napi (default: all)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
@@ -25,7 +26,7 @@ if [ "${1:-}" = "--debug" ]; then
     shift
 fi
 CRATES=("$@")
-[ ${#CRATES[@]} -eq 0 ] && CRATES=(canvas-napi canvas-svg-napi canvas-media-napi canvas-gamepad-napi audio-context-napi canvas-rapier3d-napi canvas-rapier2d-napi canvas-jolt-napi)
+[ ${#CRATES[@]} -eq 0 ] && CRATES=(canvas-napi canvas-svg-napi canvas-media-napi canvas-gamepad-napi audio-context-napi canvas-rapier3d-napi canvas-rapier2d-napi canvas-jolt-napi canvas-draco-napi)
 
 case "$(uname -m)" in
     x86_64) ARCH=x64; TRIPLE=x86_64-linux-gnu ;;
@@ -113,6 +114,7 @@ for CRATE in "${CRATES[@]}"; do
         canvas-rapier3d-napi) PACKAGE=packages/canvas-rapier3d; NAME=canvasrapier3d ;;
         canvas-rapier2d-napi) PACKAGE=packages/canvas-rapier2d; NAME=canvasrapier2d ;;
         canvas-jolt-napi) PACKAGE=packages/canvas-jolt; NAME=canvasjolt ;;
+        canvas-draco-napi) PACKAGE=packages/canvas-draco; NAME=canvasdraco ;;
         *) echo "unsupported crate: $CRATE" >&2; exit 1 ;;
     esac
     cargo build -p "$CRATE" --profile "$PROFILE"

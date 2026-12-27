@@ -15,7 +15,8 @@
 # entries but saves only into its own ref's scope, so nothing a release executes can
 # replace an entry that master's builds restore.
 #
-# iOS SwiftPM distribution: canvas, canvas-svg, audio-context, canvas-rapier3d, canvas-rapier2d and canvas-jolt
+# iOS SwiftPM distribution: canvas, canvas-svg, audio-context, canvas-rapier3d, canvas-rapier2d,
+# canvas-jolt and canvas-draco
 # reference two local `path` SwiftPM packages shipped inside the npm package (see their
 # nativescript.config.ts):
 #   * platforms/ios/NativeScriptV8: the header-only V8 shim (repo-root nativescript-v8/).
@@ -96,7 +97,7 @@ jobs:
       id-token: write # required for npm Trusted Publishing (OIDC) + provenance
     env:
       # Single source of truth for the packages to publish (space separated).
-      PACKAGES: 'audio-context canvas canvas-babylon canvas-chartjs canvas-media canvas-phaser canvas-phaser-ce canvas-pixi canvas-polyfill canvas-svg canvas-three canvas-gamepad canvas-webxr canvas-rapier3d canvas-rapier2d canvas-jolt'
+      PACKAGES: 'audio-context canvas canvas-babylon canvas-chartjs canvas-media canvas-phaser canvas-phaser-ce canvas-pixi canvas-polyfill canvas-svg canvas-three canvas-gamepad canvas-webxr canvas-rapier3d canvas-rapier2d canvas-jolt canvas-draco'
     steps:
       - uses: actions/checkout@v4
 
@@ -145,7 +146,7 @@ jobs:
       - name: Verify iOS SwiftPM shim in built packages
         run: |
           set -euo pipefail
-          for pkg in canvas canvas-svg audio-context canvas-rapier3d canvas-rapier2d canvas-jolt; do
+          for pkg in canvas canvas-svg audio-context canvas-rapier3d canvas-rapier2d canvas-jolt canvas-draco; do
             dir="dist/packages/$pkg/platforms/ios/NativeScriptV8"
             # Check real files, not just the directories: Headers/ also holds
             # the committed inspector/ + libffi trees, so an `-e Headers` test
@@ -187,11 +188,13 @@ jobs:
             canvas-rapier2d/platforms/android/canvasrapier2d-release.aar \
             canvas-rapier2d/platforms/ios/CanvasRapier2DBinary/CanvasRapier2D.xcframework/Info.plist \
             canvas-jolt/platforms/android/canvasjolt-release.aar \
-            canvas-jolt/platforms/ios/CanvasJoltBinary/CanvasJolt.xcframework/Info.plist; do
+            canvas-jolt/platforms/ios/CanvasJoltBinary/CanvasJolt.xcframework/Info.plist \
+            canvas-draco/platforms/android/canvasdraco-release.aar \
+            canvas-draco/platforms/ios/CanvasDracoBinary/CanvasDraco.xcframework/Info.plist; do
             [ -f "dist/packages/$f" ] || { echo "error: dist/packages/$f missing" >&2; exit 1; }
           done
           for arch in x64 arm64; do
-            for module in canvas/canvasnative canvas-svg/canvassvg audio-context/audiocontext canvas-media/canvasmedia canvas-gamepad/canvasgamepad canvas-rapier3d/canvasrapier3d canvas-rapier2d/canvasrapier2d canvas-jolt/canvasjolt; do
+            for module in canvas/canvasnative canvas-svg/canvassvg audio-context/audiocontext canvas-media/canvasmedia canvas-gamepad/canvasgamepad canvas-rapier3d/canvasrapier3d canvas-rapier2d/canvasrapier2d canvas-jolt/canvasjolt canvas-draco/canvasdraco; do
               pkg=${module%%/*}
               name=${module##*/}
               for f in "$pkg/platforms/windows/$arch/$name.node" "$pkg/platforms/linux/lib/$arch/$name.node"; do
@@ -199,7 +202,7 @@ jobs:
               done
             done
           done
-          for module in canvas/canvasnative canvas-svg/canvassvg audio-context/audiocontext canvas-media/canvasmedia canvas-gamepad/canvasgamepad canvas-rapier3d/canvasrapier3d canvas-rapier2d/canvasrapier2d canvas-jolt/canvasjolt; do
+          for module in canvas/canvasnative canvas-svg/canvassvg audio-context/audiocontext canvas-media/canvasmedia canvas-gamepad/canvasgamepad canvas-rapier3d/canvasrapier3d canvas-rapier2d/canvasrapier2d canvas-jolt/canvasjolt canvas-draco/canvasdraco; do
             f="${module%%/*}/platforms/xbox/x64/${module##*/}.node"
             [ -f "dist/packages/$f" ] || { echo "error: dist/packages/$f missing" >&2; exit 1; }
           done

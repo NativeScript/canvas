@@ -1,0 +1,55 @@
+{
+	"name": "@nativescript/canvas-draco",
+	"version": "3.0.35",
+	"description": "Draco for NativeScript: the draco3d API on the native library, with no WebAssembly.",
+	"main": "index",
+	"typings": "index.d.ts",
+	"nativescript": {
+		"platforms": {
+			"ios": "6.0.0",
+			"android": "6.0.0",
+			"windows": "9.1.0",
+			"xbox": "0.1.0",
+			"linux": "0.1.0-alpha.2"
+		}
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/NativeScript/canvas.git"
+	},
+	"keywords": [
+		"NativeScript",
+		"draco",
+		"draco3d",
+		"three",
+		"gltf",
+		"3d",
+		"iOS",
+		"Android",
+		"Windows",
+		"Linux"
+	],
+	"author": {
+		"name": "NativeScript",
+		"email": "oss@nativescript.org"
+	},
+	"bugs": {
+		"url": "https://github.com/NativeScript/canvas/issues"
+	},
+	"peerDependencies": {
+		"playcanvas": "*",
+		"three": "*"
+	},
+	"peerDependenciesMeta": {
+		"playcanvas": {
+			"optional": true
+		},
+		"three": {
+			"optional": true
+		}
+	},
+	"license": "Apache-2.0",
+	"homepage": "https://github.com/NativeScript/canvas",
+	"readmeFilename": "README.md",
+	"bootstrapper": "@nativescript/plugin-seed"
+}

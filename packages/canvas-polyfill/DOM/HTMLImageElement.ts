@@ -221,36 +221,21 @@ export class HTMLImageElement extends HTMLElement {
 				const d = new TextDecoder();
 
 				if (async) {
-					d.decodeAsync(buffer)
-						.then((res) => {
-							if (typeof res === 'string') {
-								isSvg = res.indexOf('<svg') > -1;
-							}
-							return isSvg ? res : null;
-						})
-						.then((res) => {
-							if (typeof res === 'string') {
-								return this._asset.loadSvg(res).then((done: boolean) => {
-									this.width = this._asset.width;
-									this.height = this._asset.height;
-									this._settle(done);
-								});
-							}
+					const type: string = data.blob.type || '';
+					const raster = type.startsWith('image/') && type.indexOf('svg') < 0;
+					const text: Promise<any> = raster ? Promise.resolve(null) : d.decodeAsync(buffer).catch(() => null);
+					text
+						.then((res) => (typeof res === 'string' && res.indexOf('<svg') > -1 ? this._asset.loadSvg(res) : this._asset.loadFromEncodedBytes(buffer)))
+						.then((done: boolean) => {
+							this.width = this._asset.width;
+							this.height = this._asset.height;
+							this._settle(done);
 						})
 						.catch((e) => {
-							this._asset
-								.loadFromEncodedBytes(buffer)
-								.then((done: boolean) => {
-									this.width = this._asset.width;
-									this.height = this._asset.height;
-									this._settle(done);
-								})
-								.catch((e) => {
-									this.dispatchEvent({ type: 'error', target: this, error: e, e });
-									this._onerror?.();
-									this._loading = false;
-									this._dispatchDecode();
-								});
+							this.dispatchEvent({ type: 'error', target: this, error: e, e });
+							this._onerror?.();
+							this._loading = false;
+							this._dispatchDecode();
 						});
 				} else {
 					try {

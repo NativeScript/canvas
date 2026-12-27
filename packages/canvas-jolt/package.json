@@ -1,6 +1,6 @@
 {
 	"name": "@nativescript/canvas-jolt",
-	"version": "3.0.35",
+	"version": "3.1.0",
 	"description": "Jolt Physics for NativeScript: the JoltPhysics.js API on a native engine, with no WebAssembly.",
 	"main": "index",
 	"typings": "index.d.ts",

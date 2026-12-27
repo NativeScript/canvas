@@ -8,6 +8,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 
 #import "NSCAudioContext.h"
+#import "NSCMainThread.h"
 #import "NSCAudioFileStreamDecoder.h"
 #import <AudioContextNative/AudioContextNative.h>
 #import "NSCMediaElementSourceTap.h"
@@ -101,11 +102,7 @@ static void NSCAudioContext_prepareAudioSessionForPlayback(void) {
         }
     };
 
-    if ([NSThread isMainThread]) {
-        configure();
-    } else {
-        dispatch_sync(dispatch_get_main_queue(), configure);
-    }
+    NSCSyncOnMain(configure);
 }
 
 void NSCAudioContext_cancelScheduledResume(AVAudioEngine *engine) {
@@ -154,6 +151,37 @@ void NSCAudioContext_scheduleResumeOnEngineStart(AVAudioEngine *engine, double d
     }
 }
 
+
+static void NSCDetachNode(AVAudioNode *node, AVAudioEngine *engine) {
+    @try {
+        BOOL shouldDetach = NO;
+        NSSet<AVAudioNode *> *attached = nil;
+        if ([engine respondsToSelector:@selector(attachedNodes)]) {
+            @try {
+                attached = [engine attachedNodes];
+                if (attached && [attached containsObject:node]) shouldDetach = YES;
+            } @catch (NSException *e) {
+                attached = nil;
+            }
+        }
+        if (!shouldDetach) {
+            if (node.engine == engine) shouldDetach = YES;
+        }
+        if (shouldDetach) {
+            @try {
+                NSCLogDebug(@"NSCAudioContext: detachNode: attempting detach node=%p engine=%p attachedCount=%lu node.engine=%p stack:%@",
+                            node, engine, (unsigned long)(attached ? attached.count : 0), node.engine, [NSThread callStackSymbols]);
+                [engine detachNode:node];
+            } @catch (NSException *e) {
+                NSCLogDebug(@"NSCAudioContext: detachNode: detach threw: %@\nstack:%@", e, [NSThread callStackSymbols]);
+            }
+        } else {
+            NSCLogDebug(@"NSCAudioContext: detachNode: skip detach — node not attached to engine node=%p engine=%p node.engine=%p attachedCount=%lu stack:%@",
+                        node, engine, node.engine, (unsigned long)(attached ? attached.count : 0), [NSThread callStackSymbols]);
+        }
+    } @catch (NSException *e) {
+    }
+}
 
 @implementation NSCAudioContext {
     AVAudioEngine *_engine;
@@ -622,39 +650,11 @@ void NSCAudioContext_scheduleResumeOnEngineStart(AVAudioEngine *engine, double d
 - (void)detachNode:(AVAudioNode *)node fromEngine:(AVAudioEngine *)engine {
     if (!node || !engine) return;
     if (![NSThread isMainThread]) {
-        dispatch_sync(dispatch_get_main_queue(), ^{
-            [self detachNode:node fromEngine:engine];
-        });
+        // Not waited for: this is called from -dealloc. Later engine changes queue up behind it.
+        dispatch_async(dispatch_get_main_queue(), ^{ NSCDetachNode(node, engine); });
         return;
     }
-    @try {
-        BOOL shouldDetach = NO;
-        NSSet<AVAudioNode *> *attached = nil;
-        if ([engine respondsToSelector:@selector(attachedNodes)]) {
-            @try {
-                attached = [engine attachedNodes];
-                if (attached && [attached containsObject:node]) shouldDetach = YES;
-            } @catch (NSException *e) {
-                attached = nil;
-            }
-        }
-        if (!shouldDetach) {
-            if (node.engine == engine) shouldDetach = YES;
-        }
-        if (shouldDetach) {
-            @try {
-                NSCLogDebug(@"NSCAudioContext: detachNode: attempting detach node=%p engine=%p attachedCount=%lu node.engine=%p stack:%@",
-                            node, engine, (unsigned long)(attached ? attached.count : 0), node.engine, [NSThread callStackSymbols]);
-                [engine detachNode:node];
-            } @catch (NSException *e) {
-                NSCLogDebug(@"NSCAudioContext: detachNode: detach threw: %@\nstack:%@", e, [NSThread callStackSymbols]);
-            }
-        } else {
-            NSCLogDebug(@"NSCAudioContext: detachNode: skip detach — node not attached to engine node=%p engine=%p node.engine=%p attachedCount=%lu stack:%@",
-                        node, engine, node.engine, (unsigned long)(attached ? attached.count : 0), [NSThread callStackSymbols]);
-        }
-    } @catch (NSException *e) {
-    }
+    NSCDetachNode(node, engine);
 }
 
 - (nullable NSCAudioBuffer *)decodeAudioData:(NSString *)base64 {
@@ -825,7 +825,7 @@ void NSCAudioContext_scheduleResumeOnEngineStart(AVAudioEngine *engine, double d
     if (_environmentNode) return;
     if (!_engine) return;
     if (![NSThread isMainThread]) {
-        dispatch_sync(dispatch_get_main_queue(), ^{
+        NSCSyncOnMain(^{
             [self ensureEnvironmentNodeAttached];
         });
         return;
@@ -1095,7 +1095,7 @@ void NSCAudioContext_scheduleResumeOnEngineStart(AVAudioEngine *engine, double d
         @synchronized (gEngineContextMap) { ctx = [gEngineContextMap objectForKey:engine]; }
         __block BOOL ok = NO;
         void (^start)(void) = ^{ ok = [ctx startDriver]; };
-        if ([NSThread isMainThread]) start(); else dispatch_sync(dispatch_get_main_queue(), start);
+        NSCSyncOnMain(start);
         if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(ok); });
         return ok;
     }
@@ -1109,15 +1109,11 @@ void NSCAudioContext_scheduleResumeOnEngineStart(AVAudioEngine *engine, double d
     __block BOOL ok = NO;
     @try {
         if (!engine.isInManualRenderingMode) NSCAudioContext_prepareAudioSessionForPlayback();
-        if ([NSThread isMainThread]) {
-            ok = [engine startAndReturnError:&err];
-        } else {
-            dispatch_sync(dispatch_get_main_queue(), ^{
-                NSError *innerErr = nil;
-                ok = [engine startAndReturnError:&innerErr];
-                if (innerErr) err = innerErr;
-            });
-        }
+        NSCSyncOnMain(^{
+            NSError *innerErr = nil;
+            ok = [engine startAndReturnError:&innerErr];
+            if (innerErr) err = innerErr;
+        });
         if (ok) {
             if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(YES); });
             return YES;
@@ -1152,15 +1148,11 @@ void NSCAudioContext_scheduleResumeOnEngineStart(AVAudioEngine *engine, double d
         __block BOOL ok2 = NO;
         @try {
             if (!eng.isInManualRenderingMode) NSCAudioContext_prepareAudioSessionForPlayback();
-            if ([NSThread isMainThread]) {
-                ok2 = [eng startAndReturnError:&e];
-            } else {
-                dispatch_sync(dispatch_get_main_queue(), ^{
-                    NSError *inner = nil;
-                    ok2 = [eng startAndReturnError:&inner];
-                    if (inner) e = inner;
-                });
-            }
+            NSCSyncOnMain(^{
+                NSError *inner = nil;
+                ok2 = [eng startAndReturnError:&inner];
+                if (inner) e = inner;
+            });
             if (ok2) { if (completion) completion(YES); return; }
             AVAudioTime *lrt = nil;
             @try { lrt = eng.outputNode.lastRenderTime; } @catch (NSException *ex) { lrt = nil; }

@@ -1,4 +1,5 @@
 #import "NSCMediaElementSourceTap.h"
+#import "NSCMainThread.h"
 #import "NSCAudioContext.h"
 #import "NSCAudioNode.h"
 #import "NSCAudioLog.h"
@@ -501,7 +502,7 @@ static void NSCTapProcess(MTAudioProcessingTapRef tap, CMItemCount numberFrames,
     return nil;
   if (![NSThread isMainThread]) {
     __block NSCMediaElementSourceTap *created = nil;
-    dispatch_sync(dispatch_get_main_queue(), ^{
+    NSCSyncOnMain(^{
       created = [NSCMediaElementSourceTap attachToPlayer:player
                                                  context:context];
     });

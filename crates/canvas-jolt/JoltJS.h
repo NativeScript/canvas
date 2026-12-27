@@ -428,11 +428,21 @@ public:
 		};
 #endif // JPH_ENABLE_ASSERTS
 
+#ifdef __EMSCRIPTEN__
 		// Create a factory
 		Factory::sInstance = new Factory();
 
 		// Register all Jolt physics types
 		RegisterTypes();
+#else // [canvas patch] Shared by every world, of every isolate, so it's done once and kept.
+		static const bool sRegistered = []
+		{
+			Factory::sInstance = new Factory();
+			RegisterTypes();
+			return true;
+		}();
+		(void)sRegistered;
+#endif
 
 		// Init temp allocator
 		mTempAllocator = new TempAllocatorImpl(inSettings.mTempAllocatorSize);
@@ -469,9 +479,11 @@ public:
 		delete mJobSystemSingleThreaded;
 #endif
 		delete mTempAllocator;
+#ifdef __EMSCRIPTEN__ // [canvas patch]
 		delete Factory::sInstance;
 		Factory::sInstance = nullptr;
 		UnregisterTypes();
+#endif
 #ifdef JPH_ENABLE_ASSERTS
 		sAssertFailedHandler = nullptr;
 #endif

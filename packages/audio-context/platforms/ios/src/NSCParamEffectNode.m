@@ -302,7 +302,7 @@ static void WriteParamInput(EffectRender *r, const AudioTimeStamp *ts, AUAudioFr
 #pragma mark - The audio unit
 
 // Bus format for the unit being instantiated; set around the synchronous instantiation.
-static AVAudioFormat *pendingFormat;
+static _Thread_local __unsafe_unretained AVAudioFormat *pendingFormat;
 
 @interface NSCParamEffectUnit : AUAudioUnit
 @property (nonatomic, readonly) EffectRender *render;

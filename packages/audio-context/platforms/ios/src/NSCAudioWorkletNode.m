@@ -294,8 +294,8 @@ static NSInteger PortChannels(NSInteger channels, NSInteger contextChannels) {
 #pragma mark - The audio unit
 
 // Bus formats for the unit being instantiated; set around the synchronous instantiation.
-static NSArray<AVAudioFormat *> *pendingInputs;
-static NSArray<AVAudioFormat *> *pendingOutputs;
+static _Thread_local __unsafe_unretained NSArray<AVAudioFormat *> *pendingInputs;
+static _Thread_local __unsafe_unretained NSArray<AVAudioFormat *> *pendingOutputs;
 
 @interface NSCWorkletUnit : AUAudioUnit
 @property (nonatomic, readonly) WorkletRender *render;
@@ -393,8 +393,8 @@ static AudioComponentDescription WorkletDescription(BOOL generator) {
 #pragma mark - Output taps
 
 // Bus formats for the tap being instantiated; set around the synchronous instantiation.
-static AVAudioFormat *pendingTapInput;
-static AVAudioFormat *pendingTapOutput;
+static _Thread_local __unsafe_unretained AVAudioFormat *pendingTapInput;
+static _Thread_local __unsafe_unretained AVAudioFormat *pendingTapOutput;
 
 // One output of a multi-output worklet: AVAudioEngine drops a unit's other output buses'
 // connections when one is connected, so each output pulls the unit's bus 0 and plays its own audio.
@@ -543,8 +543,10 @@ static AudioComponentDescription TapDescription(void) {
     // Only an effect pulls a bus; a worklet without inputs reads connected param audio a quantum late.
     BOOL hasParams = paramDefaults.count > 0 && inputs > 0;
     AVAudioFormat *paramFormat = ChannelFormat(sampleRate, contextChannels);
-    pendingInputs = hasParams ? [inFormats arrayByAddingObject:paramFormat] : inFormats;
-    pendingOutputs = outputs > 1 ? @[ outFormats[0] ] : outFormats;
+    NS_VALID_UNTIL_END_OF_SCOPE NSArray<AVAudioFormat *> *unitInputs = hasParams ? [inFormats arrayByAddingObject:paramFormat] : inFormats;
+    NS_VALID_UNTIL_END_OF_SCOPE NSArray<AVAudioFormat *> *unitOutputs = outputs > 1 ? @[ outFormats[0] ] : outFormats;
+    pendingInputs = unitInputs;
+    pendingOutputs = unitOutputs;
     // A registered in-process unit instantiates synchronously.
     AVAudioUnit *unit = inputs > 0
         ? [[AVAudioUnitEffect alloc] initWithAudioComponentDescription:WorkletDescription(NO)]

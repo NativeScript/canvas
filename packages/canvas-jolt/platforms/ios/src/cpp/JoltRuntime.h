@@ -27,14 +27,12 @@ extern const uint32_t kGroupCount;
 extern const Entry kEntries[];
 extern const uint32_t kEntryCount;
 
-/// Per thread, as each NativeScript isolate (main, workers) has its own.
 struct State {
-    v8::Isolate *isolate = nullptr;
     v8::Global<v8::Function> dispatcher;
     v8::Global<v8::Value> pending;
 };
 
-State &CurrentState();
+State &StateFor(v8::Isolate *isolate);
 
 inline v8::Local<v8::String> Str(v8::Isolate *isolate, const char *s) {
     return v8::String::NewFromUtf8(isolate, s != nullptr ? s : "").ToLocalChecked();
@@ -51,7 +49,7 @@ inline bool ThrowPending(v8::Isolate *isolate) {
         }
         case 2: {
             v8::HandleScope scope(isolate);
-            auto &state = CurrentState();
+            auto &state = StateFor(isolate);
             if (!state.pending.IsEmpty()) {
                 auto exception = state.pending.Get(isolate);
                 state.pending.Reset();

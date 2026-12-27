@@ -145,8 +145,8 @@ static void Mix(MixRender *r, const AudioTimeStamp *ts, AUAudioFrameCount frames
 }
 
 // Bus formats for the unit being instantiated; set around the synchronous instantiation.
-static AVAudioFormat *pendingInput;
-static AVAudioFormat *pendingOutput;
+static _Thread_local __unsafe_unretained AVAudioFormat *pendingInput;
+static _Thread_local __unsafe_unretained AVAudioFormat *pendingOutput;
 
 @interface NSCChannelMixUnit : AUAudioUnit
 @property (nonatomic, readonly) MixRender *render;
@@ -280,8 +280,10 @@ static AVAudioFormat *MixFormat(double rate, NSInteger channels) {
     });
     channels = MAX(1, MIN(channels, (NSInteger)MIX_CHANNELS));
     double rate = context.format.sampleRate > 0 ? context.format.sampleRate : 44100.0;
-    pendingInput = MixFormat(rate, 1);
-    pendingOutput = MixFormat(rate, channels);
+    NS_VALID_UNTIL_END_OF_SCOPE AVAudioFormat *input = MixFormat(rate, 1);
+    NS_VALID_UNTIL_END_OF_SCOPE AVAudioFormat *output = MixFormat(rate, channels);
+    pendingInput = input;
+    pendingOutput = output;
     // A registered in-process unit instantiates synchronously.
     AVAudioUnitEffect *unit = [[AVAudioUnitEffect alloc] initWithAudioComponentDescription:MixDescription()];
     pendingInput = nil;

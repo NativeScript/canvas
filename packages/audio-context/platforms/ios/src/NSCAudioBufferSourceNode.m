@@ -2,6 +2,7 @@
 #import <math.h>
 #import "NSCAudioContext.h"
 #import "NSCAudioLog.h"
+#import "NSCMainThread.h"
 
 // Shared with the render block; the block keeps it alive after the node is gone.
 typedef struct {
@@ -198,13 +199,9 @@ static AVAudioSourceNode *MakeSource(AVAudioFormat *format, NSMutableData *state
 
 - (void)attachSource:(AVAudioSourceNode *)source {
   AVAudioEngine *engine = self.context.engine;
-  if ([NSThread isMainThread]) {
+  NSCSyncOnMain(^{
     [engine attachNode:source];
-  } else {
-    dispatch_sync(dispatch_get_main_queue(), ^{
-      [engine attachNode:source];
-    });
-  }
+  });
 }
 
 - (BOOL)usesOutputStage { return YES; }

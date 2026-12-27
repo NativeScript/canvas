@@ -1,12 +1,24 @@
+#include <mutex>
+#include <new>
+#include <unordered_map>
 #include <vector>
 
 #include "JoltRuntime.h"
 
 namespace jolt {
 
-State &CurrentState() {
-    thread_local State state;
-    return state;
+State &StateFor(v8::Isolate *isolate) {
+    // By isolate, not by thread: JS runs on whichever thread has its isolate locked.
+    thread_local v8::Isolate *last = nullptr;
+    thread_local State *found = nullptr;
+    if (last != isolate) {
+        static std::mutex lock;
+        static auto &all = *new std::unordered_map<v8::Isolate *, State>();
+        std::lock_guard<std::mutex> guard(lock);
+        found = &all[isolate];
+        last = isolate;
+    }
+    return *found;
 }
 
 namespace {
@@ -14,10 +26,13 @@ namespace {
 constexpr uint32_t kMaxDispatchArgs = 16;
 
 double Dispatch(uint32_t impl, double self, uint32_t method, const double *args, uint32_t argc) {
-    auto &state = CurrentState();
-    v8::Isolate *isolate = state.isolate;
-    if (isolate == nullptr || state.dispatcher.IsEmpty() || v8::Isolate::TryGetCurrent() != isolate ||
-        argc + 3 > kMaxDispatchArgs) {
+    // Null on Jolt's own threads.
+    v8::Isolate *isolate = v8::Isolate::TryGetCurrent();
+    if (isolate == nullptr || argc + 3 > kMaxDispatchArgs) {
+        return 0;
+    }
+    auto &state = StateFor(isolate);
+    if (state.dispatcher.IsEmpty()) {
         return 0;
     }
     v8::HandleScope scope(isolate);
@@ -51,9 +66,7 @@ void SetDispatcher(const v8::FunctionCallbackInfo<v8::Value> &info) {
         isolate->ThrowException(v8::Exception::TypeError(Str(isolate, "setDispatcher expects a function")));
         return;
     }
-    auto &state = CurrentState();
-    state.isolate = isolate;
-    state.dispatcher.Reset(isolate, info[0].As<v8::Function>());
+    StateFor(isolate).dispatcher.Reset(isolate, info[0].As<v8::Function>());
     canvas_jolt_set_dispatch(Dispatch);
 }
 
@@ -129,6 +142,9 @@ void Install(v8::Isolate *isolate) {
     if (global->HasOwnProperty(context, name).FromMaybe(false)) {
         return;
     }
+    // Overwritten, not reset: what's there belonged to a worker's isolate that had this address, and
+    // its handles went with it.
+    new (&StateFor(isolate)) State();
     auto module = v8::Object::New(isolate);
     std::vector<v8::Local<v8::Object>> groups;
     groups.reserve(kGroupCount);

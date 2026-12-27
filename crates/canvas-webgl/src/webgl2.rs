@@ -1794,7 +1794,7 @@ pub fn canvas_native_webgl2_tex_storage2d(
 ) {
     state.make_current();
     unsafe {
-        gl_bindings::TexStorage2D(target, levels, internalformat, width, height);
+        crate::webgl::tex_storage_zeroed(state, target, levels, internalformat, width, height, None);
     }
 }
 
@@ -1809,7 +1809,15 @@ pub fn canvas_native_webgl2_tex_storage3d(
 ) {
     state.make_current();
     unsafe {
-        gl_bindings::TexStorage3D(target, levels, internalformat, width, height, depth);
+        crate::webgl::tex_storage_zeroed(
+            state,
+            target,
+            levels,
+            internalformat,
+            width,
+            height,
+            Some(depth),
+        );
     }
 }
 

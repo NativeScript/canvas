@@ -3007,8 +3007,59 @@ pub fn canvas_native_webgl_tex_image2d_none(
     }
 }
 
-/// `TexImage2D`, or `TexImage3D` with `depth`, with no data. WebGL textures start zeroed where
-/// GL leaves them undefined.
+/// Uploads from tightly packed memory, whatever unpack state the app has set.
+struct DefaultUnpack {
+    _rows: TightRows,
+    layout: Option<[i32; 5]>,
+    buffer: i32,
+}
+
+impl DefaultUnpack {
+    const LAYOUT: [u32; 5] = [
+        gl_bindings::UNPACK_ROW_LENGTH,
+        gl_bindings::UNPACK_IMAGE_HEIGHT,
+        gl_bindings::UNPACK_SKIP_PIXELS,
+        gl_bindings::UNPACK_SKIP_ROWS,
+        gl_bindings::UNPACK_SKIP_IMAGES,
+    ];
+
+    unsafe fn new(webgl2: bool) -> Self {
+        let mut buffer = 0;
+        let layout = webgl2.then(|| {
+            gl_bindings::GetIntegerv(gl_bindings::PIXEL_UNPACK_BUFFER_BINDING, &mut buffer);
+            if buffer != 0 {
+                gl_bindings::BindBuffer(gl_bindings::PIXEL_UNPACK_BUFFER, 0);
+            }
+            Self::LAYOUT.map(|pname| {
+                let mut value = 0;
+                gl_bindings::GetIntegerv(pname, &mut value);
+                gl_bindings::PixelStorei(pname, 0);
+                value
+            })
+        });
+        Self {
+            _rows: TightRows::new(),
+            layout,
+            buffer,
+        }
+    }
+}
+
+impl Drop for DefaultUnpack {
+    fn drop(&mut self) {
+        unsafe {
+            for (pname, value) in Self::LAYOUT.iter().zip(self.layout.iter().flatten()) {
+                gl_bindings::PixelStorei(*pname, *value);
+            }
+            if self.buffer != 0 {
+                gl_bindings::BindBuffer(gl_bindings::PIXEL_UNPACK_BUFFER, self.buffer as u32);
+            }
+        }
+    }
+}
+
+/// `TexImage2D`, or `TexImage3D` with `depth`, with no data. WebGL textures start zeroed, and at
+/// depth 1, where GL leaves them undefined.
 pub(crate) unsafe fn tex_image_zeroed(
     state: &WebGLState,
     target: u32,
@@ -3062,83 +3113,276 @@ pub(crate) unsafe fn tex_image_zeroed(
 
     let face = (gl_bindings::TEXTURE_CUBE_MAP_POSITIVE_X..=gl_bindings::TEXTURE_CUBE_MAP_NEGATIVE_Z)
         .contains(&target);
+    let buffers = match format {
+        gl_bindings::DEPTH_COMPONENT => gl_bindings::DEPTH_BUFFER_BIT,
+        gl_bindings::DEPTH_STENCIL => gl_bindings::DEPTH_BUFFER_BIT | gl_bindings::STENCIL_BUFFER_BIT,
+        _ => gl_bindings::COLOR_BUFFER_BIT,
+    };
     let clearable = depth.is_none()
         && (target == gl_bindings::TEXTURE_2D || face)
-        && (webgl2 || level == 0)
-        && format == gl_bindings::RGBA
-        && type_ == gl_bindings::UNSIGNED_BYTE
-        && (internalformat == gl_bindings::RGBA as i32 || internalformat == gl_bindings::RGBA8 as i32);
+        && if buffers == gl_bindings::COLOR_BUFFER_BIT {
+            (webgl2 || level == 0)
+                && format == gl_bindings::RGBA
+                && type_ == gl_bindings::UNSIGNED_BYTE
+                && (internalformat == gl_bindings::RGBA as i32
+                    || internalformat == gl_bindings::RGBA8 as i32)
+        } else {
+            webgl2
+        };
     if clearable {
-        allocate(std::ptr::null());
-        let error = gl_bindings::GetError();
-        if error != gl_bindings::NO_ERROR {
-            state.set_webgl_error(error);
+        if !allocated(state, || allocate(std::ptr::null())) {
             return;
         }
-        if clear_color_level(target, level, face, webgl2) {
+        if clear_levels(buffers, webgl2, target, level..level + 1, 1) {
             return;
         }
     }
 
-    let bytes = match type_ {
-        gl_bindings::FLOAT_32_UNSIGNED_INT_24_8_REV => 8,
-        _ => bytes_per_pixel(type_, format) as usize,
-    };
-    let size = (width as usize)
+    let count = (width as usize)
         .checked_mul(height as usize)
-        .and_then(|n| n.checked_mul(depth.unwrap_or(1) as usize))
-        .and_then(|n| n.checked_mul(bytes));
-    let Some(size) = size.filter(|size| *size > 0) else {
+        .and_then(|n| n.checked_mul(depth.unwrap_or(1) as usize));
+    let Some(pixels) = count.and_then(|count| initial_pixels(format, type_, count)) else {
         return allocate(std::ptr::null());
     };
-    let zeros = vec![0u8; size];
+    let _unpack = DefaultUnpack::new(webgl2);
+    allocate(pixels.as_ptr() as *const c_void);
+}
 
-    let _rows = TightRows::new();
-    const LAYOUT: [u32; 5] = [
-        gl_bindings::UNPACK_ROW_LENGTH,
-        gl_bindings::UNPACK_IMAGE_HEIGHT,
-        gl_bindings::UNPACK_SKIP_PIXELS,
-        gl_bindings::UNPACK_SKIP_ROWS,
-        gl_bindings::UNPACK_SKIP_IMAGES,
-    ];
-    let mut layout = [0; 5];
-    if webgl2 {
-        for (pname, value) in LAYOUT.iter().zip(layout.iter_mut()) {
-            gl_bindings::GetIntegerv(*pname, value);
-            gl_bindings::PixelStorei(*pname, 0);
+/// `TexStorage2D`, or `TexStorage3D` with `depth`, starting as [`tex_image_zeroed`] does.
+pub(crate) unsafe fn tex_storage_zeroed(
+    state: &WebGLState,
+    target: u32,
+    levels: i32,
+    internalformat: u32,
+    width: i32,
+    height: i32,
+    depth: Option<i32>,
+) {
+    let allocate = || match depth {
+        Some(depth) => {
+            gl_bindings::TexStorage3D(target, levels, internalformat, width, height, depth)
         }
+        None => gl_bindings::TexStorage2D(target, levels, internalformat, width, height),
+    };
+    // ANGLE (Windows) initializes resources itself.
+    if cfg!(target_os = "windows") {
+        return allocate();
+    }
+    if !allocated(state, allocate) {
+        return;
     }
 
-    allocate(zeros.as_ptr() as *const c_void);
+    let layers = depth.unwrap_or(1);
+    let block = compressed_block(internalformat);
+    if block.is_none() && clear_levels(attachments(internalformat), true, target, 0..levels, layers)
+    {
+        return;
+    }
 
-    if webgl2 {
-        for (pname, value) in LAYOUT.iter().zip(layout.iter()) {
-            gl_bindings::PixelStorei(*pname, *value);
+    let _unpack = DefaultUnpack::new(true);
+    let faces = if target == gl_bindings::TEXTURE_CUBE_MAP {
+        gl_bindings::TEXTURE_CUBE_MAP_POSITIVE_X..=gl_bindings::TEXTURE_CUBE_MAP_NEGATIVE_Z
+    } else {
+        target..=target
+    };
+    for level in 0..levels {
+        let (width, height) = ((width >> level).max(1), (height >> level).max(1));
+        let layers = layers_at(target, layers, level);
+        if let Some((block_width, block_height, bytes)) = block {
+            let blocks = (width as usize).div_ceil(block_width) * (height as usize).div_ceil(block_height);
+            let zeros = vec![0u8; blocks * bytes * layers as usize];
+            let (size, zeros) = (zeros.len() as i32, zeros.as_ptr() as *const c_void);
+            for face in faces.clone() {
+                if depth.is_some() {
+                    gl_bindings::CompressedTexSubImage3D(
+                        face, level, 0, 0, 0, width, height, layers, internalformat, size, zeros,
+                    );
+                } else {
+                    gl_bindings::CompressedTexSubImage2D(
+                        face, level, 0, 0, width, height, internalformat, size, zeros,
+                    );
+                }
+            }
+        } else if let Some((format, type_)) = upload_format(internalformat) {
+            let count = width as usize * height as usize * layers as usize;
+            let Some(pixels) = initial_pixels(format, type_, count) else {
+                break;
+            };
+            let pixels = pixels.as_ptr() as *const c_void;
+            for face in faces.clone() {
+                if depth.is_some() {
+                    gl_bindings::TexSubImage3D(
+                        face, level, 0, 0, 0, width, height, layers, format, type_, pixels,
+                    );
+                } else {
+                    gl_bindings::TexSubImage2D(
+                        face, level, 0, 0, width, height, format, type_, pixels,
+                    );
+                }
+            }
+        }
+    }
+    // The app did not make these calls.
+    for _ in 0..8 {
+        if gl_bindings::GetError() == gl_bindings::NO_ERROR {
+            break;
         }
     }
 }
 
-/// Clears `level` of the bound texture's `target` to transparent black through a framebuffer.
-/// `false` when the level cannot be a colour attachment.
-unsafe fn clear_color_level(target: u32, level: i32, face: bool, webgl2: bool) -> bool {
+/// Runs `allocate`, and returns whether GL accepted it. A refused call keeps the old storage.
+unsafe fn allocated(state: &WebGLState, allocate: impl FnOnce()) -> bool {
+    let earlier = gl_bindings::GetError();
+    if earlier != gl_bindings::NO_ERROR {
+        state.set_webgl_error(earlier);
+    }
+    allocate();
+    let error = gl_bindings::GetError();
+    if error != gl_bindings::NO_ERROR {
+        state.set_webgl_error(error);
+    }
+    error == gl_bindings::NO_ERROR
+}
+
+/// Zeros, or depth 1 with stencil 0.
+fn initial_pixels(format: u32, type_: u32, count: usize) -> Option<Vec<u8>> {
+    let pixel: &[u8] = match (format, type_) {
+        (gl_bindings::DEPTH_COMPONENT, gl_bindings::UNSIGNED_SHORT) => &[0xFF; 2],
+        (gl_bindings::DEPTH_COMPONENT, gl_bindings::FLOAT) => &1f32.to_ne_bytes(),
+        (gl_bindings::DEPTH_COMPONENT, _) => &[0xFF; 4],
+        (gl_bindings::DEPTH_STENCIL, gl_bindings::FLOAT_32_UNSIGNED_INT_24_8_REV) => {
+            &(1f32.to_bits() as u64).to_le_bytes()
+        }
+        (gl_bindings::DEPTH_STENCIL, _) => &0xFFFF_FF00u32.to_ne_bytes(),
+        _ => {
+            let size = count.checked_mul(bytes_per_pixel(type_, format) as usize)?;
+            return (size > 0).then(|| vec![0; size]);
+        }
+    };
+    count.checked_mul(pixel.len())?;
+    Some(pixel.repeat(count))
+}
+
+/// The format and type that upload a sized format GL cannot always render to.
+fn upload_format(internalformat: u32) -> Option<(u32, u32)> {
+    use gl_bindings::*;
+    Some(match internalformat {
+        SRGB8 => (RGB, UNSIGNED_BYTE),
+        R8_SNORM => (RED, BYTE),
+        RG8_SNORM => (RG, BYTE),
+        RGB8_SNORM => (RGB, BYTE),
+        RGBA8_SNORM => (RGBA, BYTE),
+        RGB9_E5 => (RGB, UNSIGNED_INT_5_9_9_9_REV),
+        R11F_G11F_B10F => (RGB, UNSIGNED_INT_10F_11F_11F_REV),
+        R16F => (RED, HALF_FLOAT),
+        RG16F => (RG, HALF_FLOAT),
+        RGB16F => (RGB, HALF_FLOAT),
+        RGBA16F => (RGBA, HALF_FLOAT),
+        R32F => (RED, FLOAT),
+        RG32F => (RG, FLOAT),
+        RGB32F => (RGB, FLOAT),
+        RGBA32F => (RGBA, FLOAT),
+        RGB8UI => (RGB_INTEGER, UNSIGNED_BYTE),
+        RGB8I => (RGB_INTEGER, BYTE),
+        RGB16UI => (RGB_INTEGER, UNSIGNED_SHORT),
+        RGB16I => (RGB_INTEGER, SHORT),
+        RGB32UI => (RGB_INTEGER, UNSIGNED_INT),
+        RGB32I => (RGB_INTEGER, INT),
+        _ => return None,
+    })
+}
+
+/// Width, height and bytes of a compressed format's block.
+fn compressed_block(internalformat: u32) -> Option<(usize, usize, usize)> {
+    const ASTC: [(usize, usize); 14] = [
+        (4, 4),
+        (5, 4),
+        (5, 5),
+        (6, 5),
+        (6, 6),
+        (8, 5),
+        (8, 6),
+        (8, 8),
+        (10, 5),
+        (10, 6),
+        (10, 8),
+        (10, 10),
+        (12, 10),
+        (12, 12),
+    ];
+    Some(match internalformat {
+        // S3TC, RGTC, BPTC, ETC2 and EAC
+        0x83F0..=0x83F1 | 0x8C4C..=0x8C4D | 0x8DBB..=0x8DBC => (4, 4, 8),
+        0x83F2..=0x83F3 | 0x8C4E..=0x8C4F | 0x8DBD..=0x8DBE | 0x8E8C..=0x8E8F => (4, 4, 16),
+        0x9270..=0x9271 | 0x9274..=0x9277 => (4, 4, 8),
+        0x9272..=0x9273 | 0x9278..=0x9279 => (4, 4, 16),
+        0x93B0..=0x93BD | 0x93D0..=0x93DD => {
+            let (width, height) = ASTC[(internalformat & 0xF) as usize];
+            (width, height, 16)
+        }
+        _ => return None,
+    })
+}
+
+/// Only a 3D texture has fewer layers at smaller levels.
+fn layers_at(target: u32, layers: i32, level: i32) -> i32 {
+    if target == gl_bindings::TEXTURE_3D {
+        (layers >> level).max(1)
+    } else {
+        layers
+    }
+}
+
+/// Clears `levels` of the texture bound to `target` through a framebuffer. `false` when they
+/// cannot be attached to one.
+unsafe fn clear_levels(
+    buffers: u32,
+    webgl2: bool,
+    target: u32,
+    levels: std::ops::Range<i32>,
+    layers: i32,
+) -> bool {
+    const POSITIVE_X: u32 = gl_bindings::TEXTURE_CUBE_MAP_POSITIVE_X;
+    let face = (POSITIVE_X..=gl_bindings::TEXTURE_CUBE_MAP_NEGATIVE_Z).contains(&target);
+    let cube = target == gl_bindings::TEXTURE_CUBE_MAP;
+    let layered = matches!(target, gl_bindings::TEXTURE_2D_ARRAY | gl_bindings::TEXTURE_3D);
     let mut texture = 0;
     gl_bindings::GetIntegerv(
-        if face {
-            gl_bindings::TEXTURE_BINDING_CUBE_MAP
-        } else {
-            gl_bindings::TEXTURE_BINDING_2D
+        match target {
+            gl_bindings::TEXTURE_2D_ARRAY => gl_bindings::TEXTURE_BINDING_2D_ARRAY,
+            gl_bindings::TEXTURE_3D => gl_bindings::TEXTURE_BINDING_3D,
+            _ if face || cube => gl_bindings::TEXTURE_BINDING_CUBE_MAP,
+            _ => gl_bindings::TEXTURE_BINDING_2D,
         },
         &mut texture,
     );
-    clear_attachments(gl_bindings::COLOR_BUFFER_BIT, webgl2, |binding| {
-        gl_bindings::FramebufferTexture2D(
-            binding,
-            gl_bindings::COLOR_ATTACHMENT0,
-            target,
-            texture as u32,
-            level,
-        );
+    let texture = texture as u32;
+    let images = levels.flat_map(|level| {
+        let count = if cube { 6 } else { layers_at(target, layers, level) };
+        (0..count).map(move |layer| (level, layer))
+    });
+    clear_attachments(buffers, webgl2, images, |binding, attachment, (level, layer)| {
+        if layered {
+            gl_bindings::FramebufferTextureLayer(binding, attachment, texture, level, layer);
+        } else {
+            let target = if cube { POSITIVE_X + layer as u32 } else { target };
+            gl_bindings::FramebufferTexture2D(binding, attachment, target, texture, level);
+        }
     })
+}
+
+/// The buffers that a sized format has.
+fn attachments(internal_format: u32) -> u32 {
+    match internal_format {
+        gl_bindings::DEPTH_COMPONENT16
+        | gl_bindings::DEPTH_COMPONENT24
+        | gl_bindings::DEPTH_COMPONENT32F => gl_bindings::DEPTH_BUFFER_BIT,
+        gl_bindings::DEPTH24_STENCIL8 | gl_bindings::DEPTH32F_STENCIL8 => {
+            gl_bindings::DEPTH_BUFFER_BIT | gl_bindings::STENCIL_BUFFER_BIT
+        }
+        gl_bindings::STENCIL_INDEX8 => gl_bindings::STENCIL_BUFFER_BIT,
+        _ => gl_bindings::COLOR_BUFFER_BIT,
+    }
 }
 
 /// WebGL storage starts cleared; GL leaves it undefined.
@@ -3151,51 +3395,49 @@ pub(crate) unsafe fn renderbuffer_storage_initialized(
     if cfg!(target_os = "windows") {
         return allocate();
     }
-    // A failed call keeps the old storage.
-    let earlier = gl_bindings::GetError();
-    if earlier != gl_bindings::NO_ERROR {
-        state.set_webgl_error(earlier);
-    }
-    allocate();
-    let error = gl_bindings::GetError();
-    if error != gl_bindings::NO_ERROR {
-        state.set_webgl_error(error);
+    if !allocated(state, allocate) {
         return;
     }
-
-    let buffers = match internal_format {
-        gl_bindings::DEPTH_COMPONENT16
-        | gl_bindings::DEPTH_COMPONENT24
-        | gl_bindings::DEPTH_COMPONENT32F => gl_bindings::DEPTH_BUFFER_BIT,
-        gl_bindings::DEPTH24_STENCIL8 | gl_bindings::DEPTH32F_STENCIL8 => {
-            gl_bindings::DEPTH_BUFFER_BIT | gl_bindings::STENCIL_BUFFER_BIT
-        }
-        gl_bindings::STENCIL_INDEX8 => gl_bindings::STENCIL_BUFFER_BIT,
-        _ => gl_bindings::COLOR_BUFFER_BIT,
-    };
     let mut renderbuffer = 0;
     gl_bindings::GetIntegerv(gl_bindings::RENDERBUFFER_BINDING, &mut renderbuffer);
-    let webgl2 = state.get_webgl_version() == WebGLVersion::V2;
-    clear_attachments(buffers, webgl2, |binding| {
+    clear_attachments(
+        attachments(internal_format),
+        state.get_webgl_version() == WebGLVersion::V2,
+        [()],
+        |binding, attachment, _| {
+            gl_bindings::FramebufferRenderbuffer(
+                binding,
+                attachment,
+                gl_bindings::RENDERBUFFER,
+                renderbuffer as u32,
+            )
+        },
+    );
+}
+
+/// Clears each of `images`, which `attach` puts on a framebuffer's attachment point. Returns
+/// `false` when the framebuffer is incomplete.
+unsafe fn clear_attachments<T: Copy>(
+    buffers: u32,
+    webgl2: bool,
+    images: impl IntoIterator<Item = T>,
+    attach: impl Fn(u32, u32, T),
+) -> bool {
+    let attach_all = |binding, image| {
         for (buffer, attachment) in [
             (gl_bindings::COLOR_BUFFER_BIT, gl_bindings::COLOR_ATTACHMENT0),
             (gl_bindings::DEPTH_BUFFER_BIT, gl_bindings::DEPTH_ATTACHMENT),
             (gl_bindings::STENCIL_BUFFER_BIT, gl_bindings::STENCIL_ATTACHMENT),
         ] {
             if buffers & buffer != 0 {
-                gl_bindings::FramebufferRenderbuffer(
-                    binding,
-                    attachment,
-                    gl_bindings::RENDERBUFFER,
-                    renderbuffer as u32,
-                );
+                attach(binding, attachment, image);
             }
         }
-    });
-}
-
-/// Returns `false` when the framebuffer is incomplete.
-unsafe fn clear_attachments(buffers: u32, webgl2: bool, attach: impl FnOnce(u32)) -> bool {
+    };
+    let mut images = images.into_iter();
+    let Some(first) = images.next() else {
+        return true;
+    };
     let (binding, binding_query) = if webgl2 {
         (gl_bindings::DRAW_FRAMEBUFFER, gl_bindings::DRAW_FRAMEBUFFER_BINDING)
     } else {
@@ -3207,7 +3449,7 @@ unsafe fn clear_attachments(buffers: u32, webgl2: bool, attach: impl FnOnce(u32)
     let mut framebuffer = 0;
     gl_bindings::GenFramebuffers(1, &mut framebuffer);
     gl_bindings::BindFramebuffer(binding, framebuffer);
-    attach(binding);
+    attach_all(binding, first);
     let complete = gl_bindings::CheckFramebufferStatus(binding) == gl_bindings::FRAMEBUFFER_COMPLETE;
     if complete {
         let mut color = [0f32; 4];
@@ -3236,6 +3478,10 @@ unsafe fn clear_attachments(buffers: u32, webgl2: bool, attach: impl FnOnce(u32)
             gl_bindings::Disable(gl_bindings::RASTERIZER_DISCARD);
         }
         clear_bound(buffers, binding, webgl2);
+        for image in images {
+            attach_all(binding, image);
+            clear_bound(buffers, binding, webgl2);
+        }
 
         gl_bindings::ClearColor(color[0], color[1], color[2], color[3]);
         gl_bindings::ColorMask(color_mask[0], color_mask[1], color_mask[2], color_mask[3]);

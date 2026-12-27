@@ -38,23 +38,13 @@ infer = "0.16.0"
 skia-safe.workspace = true
 image = { version = "0.25.5", optional = true }
 
-[target.'cfg(target_os="ios")'.dependencies]
-objc2 = { workspace = true, features = ["std"] }
-display-link = { version = "0.2.0" }
-wgpu-core = { workspace = true, features = ["wgsl", "metal"] }
-wgpu-hal = { workspace = true, features = ["metal"] }
-objc2-foundation = { workspace = true }
-objc2-metal = { workspace = true }
-
 [target.'cfg(target_os="macos")'.dependencies]
 objc2 = { workspace = true, features = ["std"] }
 wgpu-core = { workspace = true, features = ["wgsl", "metal"] }
 wgpu-hal = { workspace = true, features = ["metal"] }
 objc2-metal = { workspace = true }
 
-# visionOS: display-link 0.2 is gated to ios/macos only, so RAF uses a CADisplayLink
-# shim (see src/raf/visionos.rs) built directly on objc2-quartz-core instead.
-[target.'cfg(any(target_os="visionos", target_os="tvos"))'.dependencies]
+[target.'cfg(any(target_os="ios", target_os="visionos", target_os="tvos"))'.dependencies]
 wgpu-core = { workspace = true, features = ["wgsl", "metal"] }
 wgpu-hal = { workspace = true, features = ["metal"] }
 objc2 = { workspace = true, features = ["std"] }

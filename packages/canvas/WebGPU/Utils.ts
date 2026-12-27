@@ -10,6 +10,10 @@ import { GPUTexture } from './GPUTexture';
 import { GPUTextureView } from './GPUTextureView';
 import { GPUBindGroupDescriptor, GPUComputePassDescriptor, GPUComputePipelineDescriptor, GPUDepthStencilState, GPUFragmentState, GPUMultisampleState, GPUPrimitiveState, GPURenderPassColorAttachment, GPURenderPassDepthStencilAttachment, GPURenderPassDescriptor, GPURenderPassTimestampWrites, GPURenderPipelineDescriptor, GPUVertexState } from './Interfaces';
 
+export function parseOrigin(origin: any) {
+	return Array.isArray(origin) ? { x: origin[0] ?? 0, y: origin[1] ?? 0, z: origin[2] ?? 0 } : { ...origin };
+}
+
 export function parseVertexFormat(value: string) {
 	switch (value) {
 		case 'uint8':

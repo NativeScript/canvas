@@ -644,6 +644,21 @@ export function registerWebGPUSpec() {
 			ok(outerError, 'outer scope: unknown entry point');
 			target.destroy();
 		});
+
+		test('copies take origins as arrays', async () => {
+			const { device } = await getDevice();
+			const make = () => device.createTexture({ size: [4, 4, 2], format: 'rgba8unorm', usage: GPUTextureUsage.COPY_SRC | GPUTextureUsage.COPY_DST });
+			const [first, second] = [make(), make()];
+			const readback = device.createBuffer({ size: 256, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+			device.queue.writeTexture({ texture: first, origin: [1, 2, 1] }, new Uint8Array([10, 20, 30, 40]), { bytesPerRow: 4 }, [1, 1, 1]);
+			const encoder = device.createCommandEncoder();
+			encoder.copyTextureToTexture({ texture: first, origin: [1, 2, 1] }, { texture: second, origin: [3, 0, 1] }, [1, 1, 1]);
+			encoder.copyTextureToBuffer({ texture: second, origin: [3, 0, 1] }, { buffer: readback, bytesPerRow: 256 }, [1, 1, 1]);
+			device.queue.submit([encoder.finish()]);
+			await readback.mapAsync(GPUMapMode.READ);
+			arrayEqual(new Uint8Array(readback.getMappedRange()).slice(0, 4), [10, 20, 30, 40], 'the texel');
+			readback.unmap();
+		});
 	});
 
 	suite('webgpu.video', () => {

@@ -706,7 +706,7 @@ export class DemoSharedCanvasBabylon extends DemoSharedBase {
 		var skybox = BABYLON.Mesh.CreateBox('skyBox', 5000.0, scene);
 		var skyboxMaterial = new BABYLON.StandardMaterial('skyBox', scene);
 		skyboxMaterial.backFaceCulling = false;
-		skyboxMaterial.reflectionTexture = new BABYLON.CubeTexture(this.root + '/images/skybox/TropicalSunnyDay', scene);
+		skyboxMaterial.reflectionTexture = new BABYLON.CubeTexture(this.root + '/images/skybox/TropicalSunnyDay/TropicalSunnyDay', scene);
 		skyboxMaterial.reflectionTexture.coordinatesMode = BABYLON.Texture.SKYBOX_MODE;
 		skyboxMaterial.diffuseColor = new BABYLON.Color3(0, 0, 0);
 		skyboxMaterial.specularColor = new BABYLON.Color3(0, 0, 0);

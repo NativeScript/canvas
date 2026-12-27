@@ -16,9 +16,13 @@ export class DemoSharedCanvasPhaser extends DemoSharedBase {
 
 	canvasLoaded(args) {
 		this.canvas = args.object;
-		//this.initFlappyBird();
-		this.initBreakOut();
-		//	this.initMuyBridge();
+		const start = () => {
+			//this.initFlappyBird();
+			this.initBreakOut();
+			//	this.initMuyBridge();
+		};
+		if (this.canvas.clientWidth) start();
+		else this.canvas.once('layoutChanged', start);
 	}
 
 	initFlappyBird() {

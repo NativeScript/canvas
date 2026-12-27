@@ -101,6 +101,10 @@ export class Style {
 		return value == null ? '' : String(value);
 	}
 
+	getPropertyPriority(_property: string): string {
+		return '';
+	}
+
 	removeProperty(property: string): string {
 		const value = this._values.get(property);
 		this._values.delete(property);

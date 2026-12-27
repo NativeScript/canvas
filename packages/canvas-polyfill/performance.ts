@@ -25,10 +25,7 @@ if (!(global as any).performance || !(global as any).performance.now) {
 			unloadEventStart: -1,
 		},
 		now() {
-			if (__APPLE__) {
-				return performance.now();
-			}
-			return __time();
+			return typeof __time === 'function' ? __time() : Date.now();
 		},
 		toJSON() {
 			return {

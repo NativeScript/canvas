@@ -1092,9 +1092,9 @@ fn main() -> @location(0) vec4f {
 		// image.src = `https://source.unsplash.com/random/${width}x${height}`;
 	}
 
-	playCanvas(canvas) {
+	async playCanvas(canvas) {
 		require('@nativescript/canvas-polyfill');
-		const pc = require('playcanvas');
+		const pc = await import('playcanvas');
 		const app = new pc.Application(canvas, {});
 
 		// fill the available space at full resolution
@@ -1106,7 +1106,7 @@ fn main() -> @location(0) vec4f {
 
 		// create box entity
 		const box = new pc.Entity('cube');
-		box.addComponent('model', {
+		box.addComponent('render', {
 			type: 'box',
 		});
 		app.root.addChild(box);

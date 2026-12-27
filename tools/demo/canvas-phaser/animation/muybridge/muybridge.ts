@@ -1,10 +1,13 @@
+import { fillView } from '../../games/size';
+
 declare var Phaser;
 
 export function setupGame(canvas) {
   (global as any).__debug_browser_polyfill_image = true;
-  var game = require("@nativescript/canvas-phaser").Game({
+  const Phaser = require('phaser');
+  new Phaser.Game({
     canvas,
-    // height: 600,
+    ...fillView(canvas, 1071),
     type: 2,
     backgroundColor: '#efefef',
     scene: {

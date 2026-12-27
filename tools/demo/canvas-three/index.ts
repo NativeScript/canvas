@@ -369,8 +369,8 @@ export class DemoSharedCanvasThree extends DemoSharedBase {
 	}
 
 	async webgpu_cube(canvas: Canvas) {
-		var camera: THREE.PerspectiveCamera, scene: THREE.Scene, renderer: any;
-		var geometry: THREE.BoxGeometry, material: THREE.MeshNormalMaterial, mesh: THREE.Mesh;
+		const THREE = require('three/webgpu');
+		let camera, scene, renderer, geometry, material, mesh;
 
 		function animate() {
 			mesh.rotation.x += 0.01;
@@ -393,8 +393,7 @@ export class DemoSharedCanvasThree extends DemoSharedBase {
 		mesh = new THREE.Mesh(geometry, material);
 		scene.add(mesh);
 
-		//@ts-ignore
-		renderer = new THREE.WebGLRenderer({ canvas, outputBufferType: THREE.UnsignedByteType });
+		renderer = new THREE.WebGPURenderer({ canvas });
 
 		await renderer.init();
 		renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);

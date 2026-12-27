@@ -378,7 +378,9 @@ class Async2 {
 										.allocateDirect(responseBody.contentLength().toInt())
 										.order(ByteOrder.nativeOrder())
 
-									source.read(stream!!)
+									// A read returns one segment at most.
+									while (stream!!.hasRemaining() && source.read(stream) != -1) {
+									}
 									stream?.rewind()
 								}
 
@@ -906,7 +908,8 @@ class Async2 {
 						stream = FileInputStream(file)
 						val channel = stream.channel
 						buffer = ByteBuffer.allocateDirect(stream.available())
-						channel.read(buffer)
+						while (buffer.hasRemaining() && channel.read(buffer) != -1) {
+						}
 					} catch (e: FileNotFoundException) {
 						isError = true
 						callback.onError(e.message, e)

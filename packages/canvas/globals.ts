@@ -10,9 +10,21 @@ import { CanvasRenderingContext2D } from './Canvas2D/CanvasRenderingContext2D';
 import { WebGLRenderingContext } from './WebGL/WebGLRenderingContext';
 import { WebGL2RenderingContext } from './WebGL2/WebGL2RenderingContext';
 import { GPUAccelerationStructureFlags, GPUAccelerationStructureGeometryFlags, GPUAccelerationStructureInstanceFlags, GPUBufferUsage, GPUColorWrite, GPUMapMode, GPUShaderStage, GPUTextureUsage } from './WebGPU/Constants';
+import * as WebGPU from './WebGPU';
+
+function webGPUInterfaces() {
+	const interfaces = {};
+	for (const name of Object.keys(WebGPU)) {
+		if (name.startsWith('GPU') && typeof WebGPU[name] === 'function') {
+			interfaces[name] = WebGPU[name];
+		}
+	}
+	return interfaces;
+}
 
 export function installCanvasGlobals() {
 	const values = {
+		...webGPUInterfaces(),
 		OffscreenCanvas,
 		OffscreenCanvasRenderingContext2D,
 		CanvasRenderingContext2D,

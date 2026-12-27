@@ -304,7 +304,7 @@ export class Element extends Node {
 	}
 
 	private get __selectorContext() {
-		return (<any>this)._xmlDom?.documentElement ?? (<any>this)._xmlDom ?? this.__instance ?? this.nativeElement?.__domElement;
+		return (<any>this)._xmlDom?.documentElement ?? (<any>this)._xmlDom ?? (<any>this).__domElement ?? this.__instance ?? this.nativeElement?.__domElement;
 	}
 
 	querySelector(selector: string) {

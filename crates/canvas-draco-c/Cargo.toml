@@ -1,0 +1,13 @@
+[package]
+name = "canvas-draco-c"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Draco with the draco3d C glue, as one static library for the @nativescript/canvas-draco bindings."
+
+[lib]
+name = "canvasdraco"
+crate-type = ["staticlib", "rlib"]
+
+[build-dependencies]
+cc = { version = "1.2", features = ["parallel"] }

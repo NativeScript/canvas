@@ -6,8 +6,7 @@ import { DemoSharedBase } from '../utils';
 // import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader';
 // import { VertexNormalsHelper } from 'three/examples/jsm/helpers/VertexNormalsHelper';
 // import { VertexTangentsHelper } from 'three/examples/jsm/helpers/VertexTangentsHelper';
-import { DRACOLoader } from './custom/DRACOLoader';
-//import {DRACOLoader} from 'three/examples/jsm/loaders/DRACOLoader';
+import { DRACOLoader } from '@nativescript/canvas-draco/three';
 // import { FirstPersonControls } from 'three/examples/jsm/controls/FirstPersonControls';
 // import { Points } from 'three';
 // import { Water } from 'three/examples/jsm/objects/Water';
@@ -42,7 +41,6 @@ import { WebGPURenderer } from 'three/webgpu';
 
 import { PositionalAudioHelper } from 'three/addons/helpers/PositionalAudioHelper';
 
-// import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls';
@@ -1103,8 +1101,6 @@ export class DemoSharedCanvasThree extends DemoSharedBase {
 			//
 
 			const dracoLoader = new DRACOLoader();
-			dracoLoader.setDecoderPath(root + '/js/libs/draco/gltf/');
-			dracoLoader.setDecoderConfig({ type: 'js' });
 			const loader = new GLTFLoader();
 			loader.setDRACOLoader(dracoLoader);
 			loader.setPath(root + '/models/gltf/');
@@ -2892,8 +2888,6 @@ export class DemoSharedCanvasThree extends DemoSharedBase {
 			const shadow = new THREE.TextureLoader().load(root + '/models/gltf/ferrari_ao.png');
 			// almost working
 			const dracoLoader = new DRACOLoader();
-			dracoLoader.setDecoderPath(root + '/js/libs/draco/gltf/');
-			dracoLoader.setDecoderConfig({ type: 'js' });
 
 			const loader = new GLTFLoader();
 			loader.setDRACOLoader(dracoLoader);
@@ -2986,8 +2980,6 @@ export class DemoSharedCanvasThree extends DemoSharedBase {
 		scene.add(light);
 
 		const dracoLoader = new DRACOLoader();
-		dracoLoader.setDecoderPath(this.root + '/js/libs/draco/gltf/');
-		dracoLoader.setDecoderConfig({ type: 'js' });
 
 		const loader = new GLTFLoader();
 		loader.setDRACOLoader(dracoLoader);

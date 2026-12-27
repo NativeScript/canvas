@@ -1,0 +1,4 @@
+module NSCCanvasDraco {
+    header "NSCCanvasDraco.h"
+    export *
+}

@@ -1,0 +1,97 @@
+{
+	"name": "canvas-draco",
+	"$schema": "../../node_modules/nx/schemas/project-schema.json",
+	"projectType": "library",
+	"sourceRoot": "packages/canvas-draco",
+	"tags": [],
+	"targets": {
+		"build": {
+			"executor": "@nx/js:tsc",
+			"options": {
+				"outputPath": "dist/packages/canvas-draco",
+				"tsConfig": "packages/canvas-draco/tsconfig.json",
+				"packageJson": "packages/canvas-draco/package.json",
+				"main": "packages/canvas-draco/index.ts",
+				"assets": [
+					"packages/canvas-draco/*.md",
+					"packages/canvas-draco/nativescript.config.ts",
+					"LICENSE",
+					{
+						"glob": "**/*",
+						"input": "packages/canvas-draco/platforms/",
+						"output": "./platforms/"
+					},
+					{
+						"glob": "Package.swift",
+						"input": "nativescript-v8/",
+						"output": "./platforms/ios/NativeScriptV8/"
+					},
+					{
+						"glob": "**/*",
+						"input": "nativescript-v8/Headers/",
+						"output": "./platforms/ios/NativeScriptV8/Headers/",
+						"ignore": [
+							"**/.gitignore"
+						]
+					},
+					{
+						"glob": "**/*",
+						"input": "nativescript-v8/Sources/",
+						"output": "./platforms/ios/NativeScriptV8/Sources/"
+					}
+				],
+				"dependsOn": [
+					{
+						"target": "build.all",
+						"projects": "dependencies"
+					}
+				]
+			}
+		},
+		"build.all": {
+			"executor": "nx:run-commands",
+			"options": {
+				"commands": [
+					"node tools/scripts/build-finish.ts canvas-draco"
+				],
+				"parallel": false
+			},
+			"outputs": [
+				"{workspaceRoot}/dist/packages/canvas-draco"
+			],
+			"dependsOn": [
+				{
+					"target": "build.all",
+					"dependencies": true
+				},
+				{
+					"target": "build"
+				}
+			]
+		},
+		"focus": {
+			"executor": "nx:run-commands",
+			"options": {
+				"commands": [
+					"nx g @nativescript/plugin-tools:focus-packages canvas-draco"
+				],
+				"parallel": false
+			}
+		},
+		"lint": {
+			"executor": "@nx/eslint:lint"
+		},
+		"build.native.ios.framework.release": {
+			"outputs": [
+				"{workspaceRoot}/dist/packages"
+			],
+			"options": {
+				"commands": [
+					"tools/scripts/build-physics-apple.sh canvas-draco-c CanvasDraco canvas-draco"
+				],
+				"parallel": false
+			},
+			"executor": "nx:run-commands"
+		}
+	}
+}

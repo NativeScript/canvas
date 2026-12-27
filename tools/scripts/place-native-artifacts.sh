@@ -21,7 +21,8 @@ for pair in canvas-android/canvas-release.aar:canvas \
             audio-context-android/audiocontext-release.aar:audio-context \
             canvas-rapier3d-android/canvasrapier3d-release.aar:canvas-rapier3d \
             canvas-rapier2d-android/canvasrapier2d-release.aar:canvas-rapier2d \
-            canvas-jolt-android/canvasjolt-release.aar:canvas-jolt; do
+            canvas-jolt-android/canvasjolt-release.aar:canvas-jolt \
+            canvas-draco-android/canvasdraco-release.aar:canvas-draco; do
     src=${pair%%:*}
     need "$src"
     dest="${pair##*:}/platforms/android"
@@ -36,7 +37,8 @@ for triple in canvas-ios:canvas:CanvasNative \
               audio-context-ios:audio-context:AudioContextNative \
               canvas-rapier3d-ios:canvas-rapier3d:CanvasRapier3D \
               canvas-rapier2d-ios:canvas-rapier2d:CanvasRapier2D \
-              canvas-jolt-ios:canvas-jolt:CanvasJolt; do
+              canvas-jolt-ios:canvas-jolt:CanvasJolt \
+              canvas-draco-ios:canvas-draco:CanvasDraco; do
     IFS=: read -r artifact pkg framework <<< "$triple"
     need "$artifact/$artifact.tar.gz"
     dest="$pkg/platforms/ios/${framework}Binary"
@@ -44,7 +46,7 @@ for triple in canvas-ios:canvas:CanvasNative \
     tar -xzf "$ARTIFACTS/$artifact/$artifact.tar.gz" -C "$dest"
 done
 
-MODULES="canvas/canvasnative canvas-svg/canvassvg audio-context/audiocontext canvas-media/canvasmedia canvas-gamepad/canvasgamepad canvas-rapier3d/canvasrapier3d canvas-rapier2d/canvasrapier2d canvas-jolt/canvasjolt"
+MODULES="canvas/canvasnative canvas-svg/canvassvg audio-context/audiocontext canvas-media/canvasmedia canvas-gamepad/canvasgamepad canvas-rapier3d/canvasrapier3d canvas-rapier2d/canvasrapier2d canvas-jolt/canvasjolt canvas-draco/canvasdraco"
 for arch in x64 arm64; do
     for module in $MODULES; do
         pkg=${module%%/*}

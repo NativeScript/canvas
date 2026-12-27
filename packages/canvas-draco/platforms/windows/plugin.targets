@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <PropertyGroup>
+    <_NSCanvasDracoArch Condition="'$(NSLibPlatform)' != ''">$(NSLibPlatform)</_NSCanvasDracoArch>
+    <_NSCanvasDracoArch Condition="'$(_NSCanvasDracoArch)' == '' and ('$(Platform)' == 'ARM64' or '$(Platform)' == 'arm64')">arm64</_NSCanvasDracoArch>
+    <!-- x64 when $(Platform) is unset/AnyCPU during evaluation. -->
+    <_NSCanvasDracoArch Condition="'$(_NSCanvasDracoArch)' == '' or '$(_NSCanvasDracoArch)' == 'x86_64'">x64</_NSCanvasDracoArch>
+    <_NSCanvasDracoDir>$(MSBuildThisFileDirectory)$(_NSCanvasDracoArch)\</_NSCanvasDracoDir>
+  </PropertyGroup>
+
+  <!-- An explicit Copy: with EnableMsixTooling, Content items do not reliably reach $(OutDir). -->
+  <Target Name="CopyNativeScriptCanvasDraco" AfterTargets="Build">
+    <ItemGroup>
+      <_NSCanvasDracoFiles Include="$(_NSCanvasDracoDir)*.node" />
+    </ItemGroup>
+    <Warning Text="[@nativescript/canvas-draco] No native module for $(_NSCanvasDracoArch) in $(_NSCanvasDracoDir); build it with `make windows-draco`." Condition="!Exists('$(_NSCanvasDracoDir)canvasdraco.node')" />
+    <Copy SourceFiles="@(_NSCanvasDracoFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

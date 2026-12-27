@@ -1,5 +1,5 @@
 import { EventData, Observable, Page } from '@nativescript/core';
-import { runCanvasPerf, runWebGLPerf, runWebGPUPerf, runImageBitmapPerf, profileDemo, swarm, touchParticles, runBoundsProbe, runCallBound, runWebGPUSample, runPhysicsBench } from '@demo/shared';
+import { runCanvasPerf, runWebGLPerf, runWebGPUPerf, runImageBitmapPerf, profileDemo, swarm, touchParticles, runBoundsProbe, runCallBound, runWebGPUSample, runPhysicsBench, runDracoBench } from '@demo/shared';
 import { launchArgs } from '../launch-args';
 
 export function navigatingTo(args: EventData) {
@@ -28,6 +28,8 @@ export function navigatingTo(args: EventData) {
  * native view on Android (BOUNDS| lines).
  *
  * `--es suite physics` times Rapier and Jolt stepping 1,000 boxes (PHYS| lines).
+ *
+ * `--es suite draco` times Draco decoding (DRACO| lines).
  *
  * `--es suite webgpu:<sample>` runs one of the WebGPU samples (`WEBGPU_SAMPLES`,
  * e.g. `webgpu:rotatingCube`) on this page's canvas.
@@ -106,6 +108,8 @@ class PerfModel extends Observable {
 					this.set('status', suite === 'alpha' ? 'alpha: magenta around a red square' : 'alpha-webgl: a red top-left quarter on magenta');
 				} else if (suite === 'physics') {
 					runPhysicsBench().then(() => this.set('status', 'physics done — see log (PHYS|…)'));
+				} else if (suite === 'draco') {
+					runDracoBench().then(() => this.set('status', 'draco done — see log (DRACO|…)'));
 				} else if (suite === 'callbound') {
 					runCallBound(canvas);
 					this.set('status', 'done — see logcat (NVCALL|…)');

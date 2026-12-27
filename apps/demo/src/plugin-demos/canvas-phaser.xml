@@ -3,7 +3,7 @@
         <ActionBar title="canvas-phaser" icon="" class="action-bar">
         </ActionBar>
     </Page.actionBar>
-    <StackLayout>
+    <StackLayout iosOverflowSafeArea="false">
       <canvas:Canvas id="canvas" width="100%" height="100%" loaded="{{ canvasLoaded }}"/>
     </StackLayout>
 </Page>

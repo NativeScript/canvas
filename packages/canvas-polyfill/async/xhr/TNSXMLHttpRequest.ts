@@ -86,7 +86,7 @@ export class TNSXMLHttpRequestUpload {
 	_emitEvent(eventName: string, ...args: Array<any>) {
 		const handlers = this._listeners.get(eventName) || [];
 		handlers.forEach((handler) => {
-			handler.apply(this, ...args);
+			handler.call(this, ...args);
 		});
 	}
 }
@@ -392,36 +392,15 @@ export class TNSXMLHttpRequest {
 					target: this,
 				};
 
-				const startEvent = new ProgressEvent('loadstart', this._lastProgress);
-
-				if (this.onloadstart) {
-					this.onloadstart(startEvent);
-				}
-
-				this.emitEvent('loadstart', startEvent);
+				this._fire('loadstart');
 
 				this._updateReadyStateChange(this.LOADING);
 
 				if (!buf) {
 					this._status = 404;
-					const errorEvent = new ProgressEvent('error', this._lastProgress);
 					this._responseText = 'Invalid URL';
 
-					if (this.onerror) {
-						this.onerror(errorEvent);
-					}
-
-					this.emitEvent('error', errorEvent);
-
-					const loadendEvent = new ProgressEvent('loadend', this._lastProgress);
-
-					if (this.onloadend) {
-						this.onloadend(loadendEvent);
-					}
-
-					this.emitEvent('loadend', loadendEvent);
-
-					this._updateReadyStateChange(this.DONE);
+					this._settle('error');
 				} else {
 					if (!this._didUserSetResponseType) {
 						this._setResponseType();
@@ -463,44 +442,18 @@ export class TNSXMLHttpRequest {
 						target: this,
 					};
 
-					const progressEvent = new ProgressEvent('progress', this._lastProgress);
-					if (this.onprogress) {
-						this.onprogress(progressEvent);
-					}
-					this.emitEvent('progress', progressEvent);
+					this._fire('progress');
 
 					this._addToStringOnResponse();
 
-					const loadEvent = new ProgressEvent('load', this._lastProgress);
-
-					if (this.onload) {
-						this.onload(loadEvent);
-					}
-
-					this.emitEvent('load', loadEvent);
-
-					const loadendEvent = new ProgressEvent('loadend', this._lastProgress);
-
-					if (this.onloadend) {
-						this.onloadend(loadendEvent);
-					}
-
-					this.emitEvent('loadend', loadendEvent);
-
-					this._updateReadyStateChange(this.DONE);
+					this._settle('load');
 				}
 
 				return;
 			}
 
 			if (!path) {
-				const startEvent = new ProgressEvent('loadstart', this._lastProgress);
-
-				if (this.onloadstart) {
-					this.onloadstart(startEvent);
-				}
-
-				this.emitEvent('loadstart', startEvent);
+				this._fire('loadstart');
 
 				this._updateReadyStateChange(this.LOADING);
 
@@ -528,34 +481,13 @@ export class TNSXMLHttpRequest {
 									target: this,
 								};
 
-								const progressEvent = new ProgressEvent('progress', this._lastProgress);
-								if (this.onprogress) {
-									this.onprogress(progressEvent);
-								}
-								this.emitEvent('progress', progressEvent);
+								this._fire('progress');
 
 								this._addToStringOnResponse();
 
-								const loadEvent = new ProgressEvent('load', this._lastProgress);
-
-								if (this.onload) {
-									this.onload(loadEvent);
-								}
-
-								this.emitEvent('load', loadEvent);
-
-								const loadendEvent = new ProgressEvent('loadend', this._lastProgress);
-
-								if (this.onloadend) {
-									this.onloadend(loadendEvent);
-								}
-
-								this.emitEvent('loadend', loadendEvent);
-
-								this._updateReadyStateChange(this.DONE);
+								this._settle('load');
 							})
 							.catch((_) => {
-								const errorEvent = new ProgressEvent('error', this._lastProgress);
 								this._status = 0;
 								this._responseText = '';
 								this._responseType = '' as never;
@@ -568,27 +500,12 @@ export class TNSXMLHttpRequest {
 									target: this,
 								};
 
-								if (this.onerror) {
-									this.onerror(errorEvent);
-								}
-
-								this.emitEvent('error', errorEvent);
-
-								const loadendEvent = new ProgressEvent('loadend', this._lastProgress);
-
-								if (this.onloadend) {
-									this.onloadend(loadendEvent);
-								}
-
-								this.emitEvent('loadend', loadendEvent);
-
-								this._updateReadyStateChange(this.DONE);
+								this._settle('error');
 							});
 
 						return;
 					}
 				}
-				const errorEvent = new ProgressEvent('error', this._lastProgress);
 				this._status = 0;
 				this._responseText = '';
 				this._responseType = '' as never;
@@ -601,21 +518,7 @@ export class TNSXMLHttpRequest {
 					target: this,
 				};
 
-				if (this.onerror) {
-					this.onerror(errorEvent);
-				}
-
-				this.emitEvent('error', errorEvent);
-
-				const loadendEvent = new ProgressEvent('loadend', this._lastProgress);
-
-				if (this.onloadend) {
-					this.onloadend(loadendEvent);
-				}
-
-				this.emitEvent('loadend', loadendEvent);
-
-				this._updateReadyStateChange(this.DONE);
+				this._settle('error');
 
 				return;
 			}
@@ -638,36 +541,15 @@ export class TNSXMLHttpRequest {
 				target: this,
 			};
 
-			const startEvent = new ProgressEvent('loadstart', this._lastProgress);
-
-			if (this.onloadstart) {
-				this.onloadstart(startEvent);
-			}
-
-			this.emitEvent('loadstart', startEvent);
+			this._fire('loadstart');
 
 			this._updateReadyStateChange(this.LOADING);
 
 			FileManager.readFile(path, {}, (error, data: { buffer: ArrayBuffer; mime?: string; extension?: string }) => {
 				if (error) {
-					const errorEvent = new ProgressEvent('error', this._lastProgress);
 					this._responseText = error.message;
 
-					if (this.onerror) {
-						this.onerror(errorEvent);
-					}
-
-					this.emitEvent('error', errorEvent);
-
-					const loadendEvent = new ProgressEvent('loadend', this._lastProgress);
-
-					if (this.onloadend) {
-						this.onloadend(loadendEvent);
-					}
-
-					this.emitEvent('loadend', loadendEvent);
-
-					this._updateReadyStateChange(this.DONE);
+					this._settle('error');
 				} else {
 					const header = this.getResponseHeader('Content-Type') || this.getResponseHeader('content-type');
 					const contentType = header && header.toLowerCase();
@@ -770,46 +652,24 @@ export class TNSXMLHttpRequest {
 						target: this,
 					};
 
-					const progressEvent = new ProgressEvent('progress', this._lastProgress);
-					if (this.onprogress) {
-						this.onprogress(progressEvent);
-					}
-					this.emitEvent('progress', progressEvent);
+					this._fire('progress');
 
 					this._addToStringOnResponse();
 
-					const loadEvent = new ProgressEvent('load', this._lastProgress);
-
-					if (this.onload) {
-						this.onload(loadEvent);
-					}
-
-					this.emitEvent('load', loadEvent);
-
-					const loadendEvent = new ProgressEvent('loadend', this._lastProgress);
-
-					if (this.onloadend) {
-						this.onloadend(loadendEvent);
-					}
-
-					this.emitEvent('loadend', loadendEvent);
-
-					this._updateReadyStateChange(this.DONE);
+					this._settle('load');
 				}
 			});
 
 			return;
 		}
 		const method = this._request.method.toLowerCase();
+		const upload = method === 'post' || method === 'put';
 		const request: HttpRequestOptions = {
 			content: body,
 			method: this._request.method,
 			url: this._request.url,
 			headers: this._headers,
 			onLoading: () => {
-				if (this.onloadstart) {
-					this.onloadstart();
-				}
 				let contentLength = -1;
 				if (typeof this._headers === 'object') {
 					if (this._headers['Content-Length']) {
@@ -827,14 +687,7 @@ export class TNSXMLHttpRequest {
 					target: this,
 				};
 
-				const loadStartEvent = new ProgressEvent('loadstart', this._lastProgress);
-
-				if (this._upload && (method === 'post' || method === 'put')) {
-					this._upload._emitEvent('loadstart', loadStartEvent);
-				}
-				this.emitEvent('loadstart', loadStartEvent);
-
-				this._updateReadyStateChange(this.LOADING);
+				this._fire('loadstart', upload);
 			},
 			onHeaders: (event) => {
 				if (!isNaN(event.status)) {
@@ -844,6 +697,7 @@ export class TNSXMLHttpRequest {
 					this._headers = event.headers;
 				}
 				this._updateReadyStateChange(this.HEADERS_RECEIVED);
+				this._updateReadyStateChange(this.LOADING);
 			},
 		};
 
@@ -851,18 +705,14 @@ export class TNSXMLHttpRequest {
 		// With Angular integrations could determine based on reportProgress flag in options
 		// right now for brevity since GET requests are for more frequent than others,
 		// just enabling for post and put temporarily
-		if (method === 'post' || method === 'put') {
+		if (upload) {
 			request.onProgress = (event) => {
 				this._lastProgress = {
 					...(this._lastProgress || {}),
 					...event,
 				};
 				if (event.loaded > 0) {
-					const progressEvent = new ProgressEvent('progress', this._lastProgress);
-					if (this._upload && (method === 'post' || method === 'put')) {
-						this._upload._emitEvent('progress', progressEvent);
-					}
-					this.emitEvent('progress', progressEvent);
+					this._fire('progress', upload);
 				}
 			};
 		}
@@ -984,102 +834,18 @@ export class TNSXMLHttpRequest {
 
 				this._addToStringOnResponse();
 
-				if (this.onload) {
-					this.onload();
-				}
-				const loadEvent = new ProgressEvent('load', this._lastProgress);
-
-				if (this._upload && (method === 'post' || method === 'put')) {
-					this._upload._emitEvent('load', loadEvent);
-				}
-				this.emitEvent('load', loadEvent);
-
-				if (this.onloadend) {
-					this.onloadend();
-				}
-
-				const loadendEvent = new ProgressEvent('loadend', this._lastProgress);
-
-				if (this._upload && (method === 'post' || method === 'put')) {
-					this._upload._emitEvent('loadend', loadendEvent);
-				}
-				this.emitEvent('loadend', loadendEvent);
-
-				this._updateReadyStateChange(this.DONE);
+				this._settle('load', upload);
 			})
 			.catch((error) => {
 				// Untyped errors (an exception reading the response) are network errors, so the request still settles.
 				const type: HttpError = error?.type ?? HttpError.Error;
-				if (error?.type === undefined) {
-					error = { type, message: error?.message ?? String(error) };
+				if (type === HttpError.Cancelled) {
+					this._settle('abort', upload);
+					this._readyState = this.UNSENT;
+					this._currentRequest = null;
+				} else {
+					this._settle(type === HttpError.Timeout ? 'timeout' : 'error', upload);
 				}
-				const method = this._request.method.toLowerCase();
-				switch (type) {
-					case HttpError.Cancelled:
-						if (this.onabort) {
-							this.onabort();
-						}
-						const abortEvent = new ProgressEvent('abort', this._lastProgress);
-
-						if (this._upload && (method === 'post' || method === 'put')) {
-							this._upload._emitEvent('abort', abortEvent);
-						}
-						this.emitEvent('abort', abortEvent);
-
-						if (this.onloadend) {
-							this.onloadend();
-						}
-
-						const _loadendEvent = new ProgressEvent('loadend', this._lastProgress);
-
-						if (this._upload && (method === 'post' || method === 'put')) {
-							this._upload._emitEvent('loadend', _loadendEvent);
-						}
-						this.emitEvent('loadend', _loadendEvent);
-
-						if (this._readyState === this.UNSENT || this._readyState === this.OPENED || this._readyState === this.DONE) {
-							this._updateReadyStateChange(this.UNSENT);
-						} else {
-							this._updateReadyStateChange(this.DONE);
-						}
-						this._currentRequest = null;
-						break;
-					case HttpError.Timeout:
-						if (this.ontimeout) {
-							this.ontimeout();
-						}
-						const timeoutEvent = new ProgressEvent('timeout', this._lastProgress);
-
-						if (this._upload && (method === 'post' || method === 'put')) {
-							this._upload._emitEvent('timeout', timeoutEvent);
-						}
-						this.emitEvent('timeout', timeoutEvent);
-						break;
-					case HttpError.Error:
-						if (this.onerror) {
-							this.onerror(error.message);
-						}
-
-						const errorEvent = new ProgressEvent('error', this._lastProgress);
-
-						if (this._upload && (method === 'post' || method === 'put')) {
-							this._upload._emitEvent('error', errorEvent);
-						}
-						this.emitEvent('error', errorEvent);
-
-						if (this.onloadend) {
-							this.onloadend();
-						}
-
-						const loadendEvent = new ProgressEvent('loadend', this._lastProgress);
-
-						if (this._upload && (method === 'post' || method === 'put')) {
-							this._upload._emitEvent('loadend', loadendEvent);
-						}
-						this.emitEvent('loadend', loadendEvent);
-						break;
-				}
-				this._updateReadyStateChange(this.DONE);
 			});
 	}
 
@@ -1104,7 +870,7 @@ export class TNSXMLHttpRequest {
 	private emitEvent(eventName: string, ...args: Array<any>) {
 		const handlers = this._listeners.get(eventName) || [];
 		handlers.forEach((handler) => {
-			handler.apply(this, ...args);
+			handler.call(this, ...args);
 		});
 	}
 
@@ -1112,11 +878,26 @@ export class TNSXMLHttpRequest {
 		return false;
 	}
 
+	private _fire(type: string, upload = false) {
+		const event = new ProgressEvent(type, this._lastProgress);
+		if (upload) {
+			this._upload._emitEvent(type, event);
+		}
+		this[`on${type}`]?.(event);
+		this.emitEvent(type, event);
+	}
+
+	private _settle(type: 'load' | 'error' | 'abort' | 'timeout', upload = false) {
+		this._updateReadyStateChange(this.DONE);
+		this._fire(type, upload);
+		this._fire('loadend', upload);
+	}
+
 	private _updateReadyStateChange(state) {
 		this._readyState = state;
-		if (this.onreadystatechange) {
-			this.onreadystatechange();
-		}
+		const event = { type: 'readystatechange', target: this, currentTarget: this };
+		this.onreadystatechange?.(event);
+		this.emitEvent('readystatechange', event);
 	}
 }
 

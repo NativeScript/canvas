@@ -411,7 +411,10 @@ export class HTMLImageElement extends HTMLElement {
 				} else {
 					this._asset
 						.fromUrl(this.src)
-						.then(() => {
+						.then((done) => {
+							if (done === false) {
+								throw new Error(`Could not load ${this.src}`);
+							}
 							this.width = this._asset.width;
 							this.height = this._asset.height;
 							this.complete = true;
@@ -472,6 +475,9 @@ export class HTMLImageElement extends HTMLElement {
 					this._asset
 						.fromFile(src)
 						.then((done) => {
+							if (done === false) {
+								throw new Error(`Could not load ${this.src}`);
+							}
 							this.width = this._asset.width;
 							this.height = this._asset.height;
 							this.complete = true;

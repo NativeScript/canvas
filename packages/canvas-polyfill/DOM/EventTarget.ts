@@ -14,6 +14,10 @@ export class EventTarget {
 		if (typeof options === 'boolean') {
 			options = { capture: options };
 		}
+		if (handler == null) {
+			return;
+		}
+		event = String(event);
 		const { once } = options;
 		if (once) {
 			const originalHandler = handler;
@@ -34,6 +38,7 @@ export class EventTarget {
 	}
 
 	removeEventListener(event: string, handler?: any) {
+		event = String(event);
 		const emitter = this._getEmitter();
 		if (emitter != null) {
 			if (typeof handler === 'object' && handler !== null) {

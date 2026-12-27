@@ -1,3 +1,5 @@
+import { fillView } from '../size';
+
 const root = '~/assets/phaser/breakout';
 var game;
 
@@ -111,21 +113,10 @@ export function setupGame(canvas) {
 		}
 	}
 
-	var config = {
-		width: 800,
-		height: 600,
-		parent: 'phaser-example',
-		scene: [Breakout],
-		physics: {
-			default: 'arcade',
-		},
-	};
-
-	console.log('config', config);
-
 	game = new Phaser.Game({
 		canvas,
 		type: 2,
+		...fillView(canvas, 800),
 		scene: [Breakout],
 		physics: {
 			default: 'arcade',

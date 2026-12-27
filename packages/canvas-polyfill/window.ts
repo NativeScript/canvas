@@ -1,5 +1,9 @@
 import { Document } from './DOM/Document';
 import './performance';
+import { Node } from './DOM/Node';
+import { Element } from './DOM/Element';
+import { HTMLElement } from './DOM/HTMLElement';
+import { HTMLDivElement } from './DOM/HTMLDivElement';
 import { HTMLImageElement } from './DOM/HTMLImageElement';
 import { HTMLCanvasElement } from './DOM/HTMLCanvasElement';
 import { HTMLVideoElement } from './DOM/HTMLVideoElement';
@@ -22,6 +26,13 @@ import { eventData } from './DOM/EventTarget';
 	CANVAS_RENDERER: 'true',
 };
 (global as any).window.self = (global as any).self = (global as any).self || window;
+for (const name of ['performance', 'Blob', 'atob', 'btoa', 'fetch']) {
+	if ((global as any).window[name] === undefined && (global as any)[name] !== undefined) (global as any).window[name] = (global as any)[name];
+}
+(global as any).window.Node = (global as any).Node = (global as any).Node || Node;
+(global as any).window.Element = (global as any).Element = (global as any).Element || Element;
+(global as any).window.HTMLElement = (global as any).HTMLElement = (global as any).HTMLElement || HTMLElement;
+(global as any).window.HTMLDivElement = (global as any).HTMLDivElement = (global as any).HTMLDivElement || HTMLDivElement;
 (global as any).window.HTMLImageElement = (global as any).HTMLImageElement = (global as any).HTMLImageElement || HTMLImageElement;
 (global as any).window.Image = (global as any).Image = (global as any).Image || HTMLImageElement;
 (global as any).window.ImageBitmap = (global as any).ImageBitmap = (global as any).ImageBitmap || ImageBitmap;

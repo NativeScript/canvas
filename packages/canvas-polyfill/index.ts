@@ -12,6 +12,7 @@ import { Element } from './DOM/Element';
 import { Document } from './DOM/Document';
 import './window';
 import './resize';
+import './style';
 import './process';
 import './localStorage';
 import { TextDecoder, TextEncoder, ImageBitmap } from '@nativescript/canvas';

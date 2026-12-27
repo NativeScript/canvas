@@ -1,8 +1,6 @@
 import { knownFolders } from '@nativescript/core';
 import { Helpers } from '@nativescript/canvas/helpers';
 
-declare const __LINUX__: boolean;
-
 /** An app-local path (`~/`, absolute or `file://`), or null for anything fetch handles itself. */
 function localPath(url: string): string | null {
 	if (url.startsWith('~/')) {
@@ -57,9 +55,8 @@ function isLocal(url: string): boolean {
 
 const LOCAL = Symbol('localUrl');
 
-// Linux: the runtime's fetch (and Request) speak http(s) only. Local files are read by the native
-// module off the JS thread, straight into the response's ArrayBuffer. `blob:` and `data:` URLs are served here too.
-if (typeof __LINUX__ !== 'undefined' && __LINUX__ && typeof global.fetch === 'function' && typeof Response === 'function') {
+// Runtime fetches speak http(s) only.
+if (typeof global.fetch === 'function' && typeof Response === 'function') {
 	if (typeof global.Request === 'function') {
 		const RemoteRequest = global.Request;
 		// A local URL rides on a placeholder the runtime accepts (loaders build Requests first).

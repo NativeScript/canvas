@@ -47,9 +47,7 @@ const NSCAdapter: Adapter = {
 
 DOMAdapter.set(NSCAdapter);
 
-// Make `autoDensity`'s CSS-size half inert: NativeScript has no CSS layer, so
-// `style.width = '<n>px'` means device pixels and Pixi ends up sizing the view by
-// the device pixel ratio. Its backing-store scaling by `resolution` still applies.
+// The app's layout sizes a native canvas, so `autoDensity` scales only the backing store.
 const resizeCanvas = CanvasSource.prototype.resizeCanvas;
 if (typeof resizeCanvas === 'function') {
 	CanvasSource.prototype.resizeCanvas = function (this: CanvasSource) {

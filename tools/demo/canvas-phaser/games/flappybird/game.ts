@@ -1,4 +1,5 @@
 import { Screen } from '@nativescript/core';
+import { fillView } from '../size';
 
 declare const Phaser;
 const scale = Screen.mainScreen.scale;
@@ -268,7 +269,7 @@ function create() {
 	pipesGroup = this.physics.add.group();
 	scoreboardGroup = this.physics.add.staticGroup();
 
-	ground = this.physics.add.sprite(assets.scene.width, this.scale.height - 400, assets.scene.ground);
+	ground = this.physics.add.sprite(assets.scene.width, this.scale.height - 54, assets.scene.ground);
 	ground.setCollideWorldBounds(true);
 	ground.setDepth(10);
 
@@ -590,9 +591,11 @@ function startGame(scene) {
 }
 
 export function setupGame(canvas) {
-	game = require('@nativescript/canvas-phaser').Game({
+	const Phaser = require('phaser');
+	game = new Phaser.Game({
 		canvas,
 		type: 2,
+		...fillView(canvas, 288),
 		scene: {
 			preload,
 			create,

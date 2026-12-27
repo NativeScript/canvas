@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import url from 'node:url';
+import { Worker } from 'node:worker_threads';
 
 const here = path.dirname(url.fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../../..');
@@ -13,7 +14,8 @@ const addon = [process.env.CANVAS_JOLT_NAPI_ADDON, path.join(root, 'target', 'de
 const native = { exports: {} };
 process.dlopen(native, addon);
 
-const { createJolt } = await import(url.pathToFileURL(path.join(root, 'packages/canvas-jolt/src/glue.ts')).href);
+const glue = url.pathToFileURL(path.join(root, 'packages/canvas-jolt/src/glue.ts')).href;
+const { createJolt } = await import(glue);
 const Jolt = createJolt(native.exports);
 
 const LAYER_NON_MOVING = 0;
@@ -114,6 +116,18 @@ test('a sphere falls onto the floor', () => {
 	assert.ok(Math.abs(y - 0.5) < 0.05, `resting at ${y}`);
 	assert.equal(w.bodies.IsActive(sphere.GetID()), false);
 	Jolt.destroy(w.jolt);
+});
+
+test('worlds are made and destroyed on several threads at once', async () => {
+	const threads = 4;
+	const workerData = { addon, glue, threads, ready: new Int32Array(new SharedArrayBuffer(4)) };
+	const heights = await Promise.all(
+		Array.from({ length: threads }, () => {
+			const worker = new Worker(new URL('./jolt.worker.mjs', import.meta.url), { workerData });
+			return new Promise((resolve, reject) => worker.once('message', resolve).once('error', reject));
+		}),
+	);
+	for (const y of heights) assert.ok(Math.abs(y - 0.5) < 0.05, `resting at ${y}`);
 });
 
 test('stacked boxes rest on each other', () => {

@@ -1,5 +1,6 @@
 #import "NSCAudioContext.h"
 #import "NSCAudioLog.h"
+#import "NSCMainThread.h"
 #import <objc/message.h>
 #import "NSCParamEffectNode.h"
 #import "NSCChannelMixerNode.h"
@@ -11,11 +12,6 @@
 @interface NSCAudioContext (NSCHealing)
 - (NSArray<NSCAudioNode *> *)allNodeWrappersForHealing;
 @end
-
-static void OnMain(void (^block)(void)) {
-    if ([NSThread isMainThread]) block();
-    else dispatch_sync(dispatch_get_main_queue(), block);
-}
 
 static void WillConnect(NSCAudioContext *context) {
     if ([context isKindOfClass:[NSCOfflineAudioContext class]]) [(NSCOfflineAudioContext *)context willConnect];
@@ -34,7 +30,7 @@ BOOL NSCConnectAdding(NSCAudioContext *context, AVAudioNode *src, AVAudioNodeBus
     AVAudioEngine *engine = context.engine;
     if (!engine || !src || !dst) return NO;
     __block BOOL ok = NO;
-    OnMain(^{
+    NSCSyncOnMain(^{
         WillConnect(context);
         NSMutableArray<AVAudioConnectionPoint *> *points = [NSMutableArray array];
         @try {
@@ -70,7 +66,7 @@ BOOL NSCConnectAdding(NSCAudioContext *context, AVAudioNode *src, AVAudioNodeBus
 void NSCDisconnectRemoving(NSCAudioContext *context, AVAudioNode *src, NSNumber *fromBus, AVAudioNode *dst, NSNumber *toBus) {
     AVAudioEngine *engine = context.engine;
     if (!engine || !src || ![context isNode:src attachedToEngine:engine]) return;
-    OnMain(^{
+    NSCSyncOnMain(^{
         NSUInteger first = fromBus ? fromBus.unsignedIntegerValue : 0;
         NSUInteger end = fromBus ? first + 1 : src.numberOfOutputs;
         for (NSUInteger bus = first; bus < end && bus < src.numberOfOutputs; bus++) {
@@ -219,7 +215,7 @@ static BOOL BreakAt(NSCAudioNode *node) {
     [stage connectMain:node bus:0 format:self.nativeFormat ?: ctx.format logical:_logical ? (const _Atomic UInt32 *)_logical.bytes : NULL];
     _stage = stage;
     if (points.count > 0) {
-        OnMain(^{
+        NSCSyncOnMain(^{
             WillConnect(ctx);
             @try {
                 [engine connect:stage.avNode toConnectionPoints:points fromBus:0 format:format];
@@ -369,10 +365,7 @@ static BOOL BreakAt(NSCAudioNode *node) {
         }
       }
     };
-    if ([NSThread isMainThread])
-      connectBlock();
-    else
-      dispatch_sync(dispatch_get_main_queue(), connectBlock);
+    NSCSyncOnMain(connectBlock);
   } else {
     void (^connectBlock)(void) = ^{
       // Offline, nil leaves mixers at stereo: mono graphs drop 3 dB and worklets go silent.
@@ -473,10 +466,7 @@ static BOOL BreakAt(NSCAudioNode *node) {
         }
       }
     };
-    if ([NSThread isMainThread])
-      connectBlock();
-    else
-      dispatch_sync(dispatch_get_main_queue(), connectBlock);
+    NSCSyncOnMain(connectBlock);
   }
   if (connectOk && sourceIsPlayer) {
     void (^prepareBlock)(void) = ^{
@@ -487,10 +477,7 @@ static BOOL BreakAt(NSCAudioNode *node) {
             @"NSCAudioNode: engine prepare after player connect threw: %@", e);
       }
     };
-    if ([NSThread isMainThread])
-      prepareBlock();
-    else
-      dispatch_sync(dispatch_get_main_queue(), prepareBlock);
+    NSCSyncOnMain(prepareBlock);
   }
   if (ctx) {
     NSValue *key = [NSValue valueWithPointer:(__bridge const void *)(source)];

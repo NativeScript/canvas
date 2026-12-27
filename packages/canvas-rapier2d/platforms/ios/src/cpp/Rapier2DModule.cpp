@@ -1,3 +1,7 @@
+#include <mutex>
+#include <new>
+#include <unordered_map>
+
 #include "Rapier2DRuntime.h"
 
 namespace rapier2d {
@@ -5,10 +9,17 @@ namespace rapier2d {
 void RegisterClasses(v8::Isolate *isolate, v8::Local<v8::Context> context, v8::Local<v8::Object> module, Templates &templates);
 
 Templates &TemplatesFor(v8::Isolate *isolate) {
-    // One isolate per thread in NativeScript (the main one and each worker's).
-    thread_local Templates templates;
-    templates.isolate = isolate;
-    return templates;
+    // By isolate, not by thread: JS runs on whichever thread has its isolate locked.
+    thread_local v8::Isolate *last = nullptr;
+    thread_local Templates *found = nullptr;
+    if (last != isolate) {
+        static std::mutex lock;
+        static auto &all = *new std::unordered_map<v8::Isolate *, Templates>();
+        std::lock_guard<std::mutex> guard(lock);
+        found = &all[isolate];
+        last = isolate;
+    }
+    return *found;
 }
 
 void Install(v8::Isolate *isolate) {
@@ -20,7 +31,10 @@ void Install(v8::Isolate *isolate) {
         return;
     }
     auto module = v8::Object::New(isolate);
-    RegisterClasses(isolate, context, module, TemplatesFor(isolate));
+    // Overwritten, not reset: what's there belonged to a worker's isolate that had this address, and
+    // its handles went with it.
+    auto *templates = new (&TemplatesFor(isolate)) Templates();
+    RegisterClasses(isolate, context, module, *templates);
     global->Set(context, name, module).Check();
 }
 

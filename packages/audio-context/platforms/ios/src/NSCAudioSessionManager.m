@@ -33,30 +33,29 @@ NSString * const NSCAudioSessionManagerLatencyKey = @"latency";
     return mgr;
 }
 
-- (void)registerContext:(id)context sampleRate:(double)sampleRate latencyHint:(double)latencyHint {
-    if (!context) return;
-    NSNumber *sr = @(sampleRate);
-    NSNumber *lat = @(latencyHint);
-    NSDictionary *req = @{ @"sampleRate": sr, @"latency": lat };
-    @synchronized(self) {
-        [self.requests setObject:req forKey:context];
-        [self _recomputeAndApply];
-    }
+// Everything below happens on the main thread, and nothing waits for it: contexts come here from
+// -dealloc too.
+static void NSCOnMain(dispatch_block_t block) {
+    if ([NSThread isMainThread]) block();
+    else dispatch_async(dispatch_get_main_queue(), block);
 }
 
-- (void)unregisterContext:(id)context {
+- (void)registerContext:(id)context sampleRate:(double)sampleRate latencyHint:(double)latencyHint {
     if (!context) return;
-    @synchronized(self) {
-        [self.requests removeObjectForKey:context];
+    NSDictionary *req = @{ @"sampleRate": @(sampleRate), @"latency": @(latencyHint) };
+    NSCOnMain(^{
+        [self.requests setObject:req forKey:context];
         [self _recomputeAndApply];
-    }
+    });
+}
+
+// `requests` drops the context itself, as its keys are weak.
+- (void)unregisterContext:(id)context {
+    NSCOnMain(^{ [self _recomputeAndApply]; });
 }
 
 - (void)contextDidChangeActiveState:(id)context {
-    if (!context) return;
-    @synchronized(self) {
-        [self _recomputeAndApply];
-    }
+    NSCOnMain(^{ [self _recomputeAndApply]; });
 }
 
 - (void)_recomputeAndApply {
@@ -96,7 +95,7 @@ NSString * const NSCAudioSessionManagerLatencyKey = @"latency";
     }
 
     AVAudioSession *session = [AVAudioSession sharedInstance];
-    __block NSError *err = nil;
+    NSError *err = nil;
 
     // Note: DefaultToSpeaker, AllowBluetoothA2DP, and AllowAirPlay are invalid with
     // AVAudioSessionCategoryPlayback on iOS/iPadOS (causing OSStatus -50 BadParam).
@@ -107,24 +106,12 @@ NSString * const NSCAudioSessionManagerLatencyKey = @"latency";
         categoryOptions = session.categoryOptions & validPlaybackMask;
     }
 
-    if (![NSThread isMainThread]) {
-        dispatch_sync(dispatch_get_main_queue(), ^{
-            BOOL sessionOK = (categoryOptions != 0)
-                ? [session setCategory:AVAudioSessionCategoryPlayback withOptions:categoryOptions error:&err]
-                : [session setCategory:AVAudioSessionCategoryPlayback error:&err];
-            if (!sessionOK) {
-                NSCLogError(@"NSCAudioSessionManager: setCategory failed: %@", err);
-            }
-        });
-        if (err) return;
-    } else {
-        BOOL sessionOK = (categoryOptions != 0)
-            ? [session setCategory:AVAudioSessionCategoryPlayback withOptions:categoryOptions error:&err]
-            : [session setCategory:AVAudioSessionCategoryPlayback error:&err];
-        if (!sessionOK) {
-            NSCLogError(@"NSCAudioSessionManager: setCategory failed: %@", err);
-            return;
-        }
+    BOOL sessionOK = (categoryOptions != 0)
+        ? [session setCategory:AVAudioSessionCategoryPlayback withOptions:categoryOptions error:&err]
+        : [session setCategory:AVAudioSessionCategoryPlayback error:&err];
+    if (!sessionOK) {
+        NSCLogError(@"NSCAudioSessionManager: setCategory failed: %@", err);
+        return;
     }
 
     if (anyActive && needUpdate && self.sessionActive) {
@@ -133,46 +120,23 @@ NSString * const NSCAudioSessionManagerLatencyKey = @"latency";
     }
 
     if (!self.sessionActive || needUpdate) {
-        if (![NSThread isMainThread]) {
-            dispatch_sync(dispatch_get_main_queue(), ^{
-                if (bestLatency > 0.0) {
-                    NSError *bufErr = nil;
-                    if (![session setPreferredIOBufferDuration:bestLatency error:&bufErr]) {
-                        NSCLogDebug(@"NSCAudioSessionManager: setPreferredIOBufferDuration(%.4f) failed: %@", bestLatency, bufErr);
-                    }
-                }
-                if (bestSampleRate > 0.0) {
-                    NSError *srErr = nil;
-                    if (![session setPreferredSampleRate:bestSampleRate error:&srErr]) {
-                        NSCLogDebug(@"NSCAudioSessionManager: setPreferredSampleRate(%.0f) failed: %@", bestSampleRate, srErr);
-                    }
-                }
-                NSError *actErr = nil;
-                if (![session setActive:YES error:&actErr]) {
-                    NSCLogDebug(@"NSCAudioSessionManager: setActive:YES failed: %@", actErr);
-                } else {
-                    self.sessionActive = YES;
-                }
-            });
+        if (bestLatency > 0.0) {
+            NSError *bufErr = nil;
+            if (![session setPreferredIOBufferDuration:bestLatency error:&bufErr]) {
+                NSCLogDebug(@"NSCAudioSessionManager: setPreferredIOBufferDuration(%.4f) failed: %@", bestLatency, bufErr);
+            }
+        }
+        if (bestSampleRate > 0.0) {
+            NSError *srErr = nil;
+            if (![session setPreferredSampleRate:bestSampleRate error:&srErr]) {
+                NSCLogDebug(@"NSCAudioSessionManager: setPreferredSampleRate(%.0f) failed: %@", bestSampleRate, srErr);
+            }
+        }
+        NSError *actErr = nil;
+        if (![session setActive:YES error:&actErr]) {
+            NSCLogDebug(@"NSCAudioSessionManager: setActive:YES failed: %@", actErr);
         } else {
-            if (bestLatency > 0.0) {
-                NSError *bufErr = nil;
-                if (![session setPreferredIOBufferDuration:bestLatency error:&bufErr]) {
-                    NSCLogDebug(@"NSCAudioSessionManager: setPreferredIOBufferDuration(%.4f) failed: %@", bestLatency, bufErr);
-                }
-            }
-            if (bestSampleRate > 0.0) {
-                NSError *srErr = nil;
-                if (![session setPreferredSampleRate:bestSampleRate error:&srErr]) {
-                    NSCLogDebug(@"NSCAudioSessionManager: setPreferredSampleRate(%.0f) failed: %@", bestSampleRate, srErr);
-                }
-            }
-            NSError *actErr = nil;
-            if (![session setActive:YES error:&actErr]) {
-                NSCLogDebug(@"NSCAudioSessionManager: setActive:YES failed: %@", actErr);
-            } else {
-                self.sessionActive = YES;
-            }
+            self.sessionActive = YES;
         }
         self.appliedSampleRate = bestSampleRate;
         self.appliedLatency = bestLatency;

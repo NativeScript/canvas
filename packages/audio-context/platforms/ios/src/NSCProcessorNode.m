@@ -28,8 +28,8 @@ static AVAudioFormat *ProcFormat(double rate, NSInteger channels) {
     return [[AVAudioFormat alloc] initStandardFormatWithSampleRate:rate channelLayout:layout];
 }
 
-static AVAudioFormat *pendingIn;
-static AVAudioFormat *pendingOut;
+static _Thread_local __unsafe_unretained AVAudioFormat *pendingIn;
+static _Thread_local __unsafe_unretained AVAudioFormat *pendingOut;
 
 @interface NSCProcessorUnit : AUAudioUnit
 @property (nonatomic, readonly) ProcRender *render;
@@ -172,9 +172,10 @@ static AudioComponentDescription ProcDescription(void) {
     });
     double rate = context.sampleRate > 0 ? context.sampleRate : 44100.0;
     outputChannels = MAX(1, MIN(outputChannels, (NSInteger)16));
-    AVAudioFormat *inFormat = ProcFormat(rate, PROC_IN_CHANNELS);
+    NS_VALID_UNTIL_END_OF_SCOPE AVAudioFormat *inFormat = ProcFormat(rate, PROC_IN_CHANNELS);
+    NS_VALID_UNTIL_END_OF_SCOPE AVAudioFormat *outFormat = ProcFormat(rate, outputChannels);
     pendingIn = inFormat;
-    pendingOut = ProcFormat(rate, outputChannels);
+    pendingOut = outFormat;
     // A registered in-process unit instantiates synchronously.
     AVAudioUnitEffect *unit = [[AVAudioUnitEffect alloc] initWithAudioComponentDescription:ProcDescription()];
     pendingIn = nil;

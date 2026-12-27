@@ -29,7 +29,6 @@ extern const char *const kClassNames[CanvasRapier3DClass_Count];
 
 /// Per-isolate class templates; workers each get their own.
 struct Templates {
-    v8::Isolate *isolate = nullptr;
     v8::Global<v8::FunctionTemplate> classes[CanvasRapier3DClass_Count];
 };
 

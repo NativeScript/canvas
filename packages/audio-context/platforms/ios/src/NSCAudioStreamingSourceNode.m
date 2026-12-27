@@ -1,6 +1,7 @@
 // NSCAudioStreamingSourceNode.m
 
 #import "NSCAudioStreamingSourceNode.h"
+#import "NSCMainThread.h"
 #import "NSCAudioContext.h"
 #import "NSCAudioLog.h"
 #import "NSCAudioFileStreamDecoder.h"
@@ -18,11 +19,7 @@
     AVAudioPlayerNode *p = [[AVAudioPlayerNode alloc] init];
     if (self = [super initWithContext:context node:p]) {
         _player = p;
-        if ([NSThread isMainThread]) {
-            [context.engine attachNode:_player];
-        } else {
-            dispatch_sync(dispatch_get_main_queue(), ^{ [context.engine attachNode:_player]; });
-        }
+        NSCSyncOnMain(^{ [context.engine attachNode:p]; });
 
         _decoder = [[NSCAudioFileStreamDecoder alloc] init];
         _decodeQueue = dispatch_queue_create("ns.c.streaming.decode", DISPATCH_QUEUE_SERIAL);
@@ -128,7 +125,7 @@
         return;
     }
 
-    dispatch_sync(dispatch_get_main_queue(), ^{ [self start]; });
+    NSCSyncOnMain(^{ [self start]; });
 }
 
 - (void)stop {

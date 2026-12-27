@@ -163,6 +163,7 @@ impl XrBackend for DeviceArBackend {
             swapchain_id,
             width: session.size.0,
             height: session.size.1,
+            layers: 1,
         })
     }
 

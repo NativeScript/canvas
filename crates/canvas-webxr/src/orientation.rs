@@ -17,7 +17,7 @@ fn viewer_orientation(device: [f64; 4], screen_angle: f64) -> [f64; 4] {
 }
 
 /// The turn about y that puts `orientation`'s heading at 0.
-fn recentring(orientation: [f64; 4]) -> [f64; 4] {
+pub(crate) fn recentring(orientation: [f64; 4]) -> [f64; 4] {
     let forward = rotate_vec3(orientation, [0.0, 0.0, -1.0]);
     // Pointing straight up or down there is no heading but the top of the screen's.
     let heading = if forward[0].hypot(forward[2]) > 0.1 {

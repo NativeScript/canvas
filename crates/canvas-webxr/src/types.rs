@@ -284,6 +284,22 @@ pub struct XrSwapchainInfo {
     pub swapchain_id: u32,
     pub width: u32,
     pub height: u32,
+    /// In the texture's array.
+    pub layers: u32,
+}
+
+impl XrSwapchainInfo {
+    pub fn new(swapchain_id: u32, init: &XrSwapchainInit) -> Self {
+        Self {
+            swapchain_id,
+            width: init.width,
+            height: init.height,
+            layers: match init.images {
+                XrSwapchainImages::SideBySide => 1,
+                XrSwapchainImages::Layered { .. } => 2,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]

@@ -5,12 +5,16 @@ import type { XRBackend, XRHandedness, XRNativeEvent, XRNativeFrame, XRRuntimeIn
 
 /** What a platform adds to canvas's native runtime. */
 export interface XRPlatformHooks {
+	/** The one its canvases and headsets have, if not `rgba8unorm`. */
+	colorFormat?: string;
 	/** Before a session is asked about or made. */
 	prepare?(): void;
 	/** Before a frame of a session that follows the device's sensors. */
 	beforeFrame?(module: NativeXRModule): void;
 	/** Shows the AR camera under a canvas. */
 	showCamera?(canvas: any): void;
+	/** Opens the immersive space that `immersive-vr` sessions are shown in. */
+	openSpace?(): Promise<void>;
 }
 
 function featureMask(features: string[], required: boolean): number {
@@ -51,6 +55,16 @@ export class NativeBackend implements XRBackend {
 	isSessionSupported(mode: XRSessionMode): boolean {
 		this._platform.prepare?.();
 		return this._module.isSessionSupported(CODES.mode.indexOf(mode));
+	}
+
+	async prepareSession(mode: XRSessionMode, features: string[]): Promise<void> {
+		if (this._platform.openSpace && mode === 'immersive-vr' && features.includes('webgpu') && this.runtimeInfo().backend === 'compositor-services') {
+			await this._platform.openSpace();
+		}
+	}
+
+	get preferredColorFormat(): string {
+		return this._platform.colorFormat ?? 'rgba8unorm';
 	}
 
 	requestSession(mode: XRSessionMode, requiredFeatures: string[], optionalFeatures: string[]): XRSessionInfo {
@@ -95,8 +109,8 @@ export class NativeBackend implements XRBackend {
 	}
 
 	private _swapchain(create: () => Float64Array): XRSwapchainInfo {
-		const [swapchainId, width, height] = this._call('OperationError', create);
-		return { swapchainId, width, height };
+		const [swapchainId, width, height, layers] = this._call('OperationError', create);
+		return { swapchainId, width, height, layers };
 	}
 
 	destroySwapchain(sessionId: number, swapchainId: number) {

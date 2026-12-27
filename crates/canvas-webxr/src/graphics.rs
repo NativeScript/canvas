@@ -4,7 +4,7 @@ use std::ffi::c_void;
 
 #[derive(Debug, Clone, Copy)]
 pub enum XrGraphicsDevice {
-    /// Not one a headset can share: GL without EGL, Metal.
+    /// Not one a headset can share: GL without EGL.
     Unshared,
     Egl {
         display: *mut c_void,
@@ -25,6 +25,10 @@ pub enum XrGraphicsDevice {
         device: *mut c_void,
         queue: *mut c_void,
     },
+    /// An `MTLCommandQueue`.
+    Metal {
+        queue: *mut c_void,
+    },
 }
 
 pub trait XrGraphicsContext {
@@ -37,6 +41,10 @@ pub trait XrGraphicsContext {
     /// Runs `call` where the context is current, or where the device's queue may be used, after
     /// what JS did before, and waits for it.
     fn call(&self, call: &mut dyn FnMut());
+
+    /// `raw` is the one image of `swapchain` for this frame, from runtimes that don't list their
+    /// images ahead.
+    fn image_ready(&self, _swapchain: u32, _raw: u64) {}
 
     /// The runtime is about to take back an image of `swapchain`.
     fn image_drawn(&self, _swapchain: u32, _image: usize) {}

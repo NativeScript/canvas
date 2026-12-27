@@ -754,11 +754,7 @@ impl XrBackend for OpenXrBackend {
         let (binding, running) = session.running.as_mut().expect("set above");
         drop_swapchain(binding, running);
         binding.run(|| running.renderer.create_swapchain(swapchain_id, &init))?;
-        Ok(XrSwapchainInfo {
-            swapchain_id,
-            width: init.width,
-            height: init.height,
-        })
+        Ok(XrSwapchainInfo::new(swapchain_id, &init))
     }
 
     fn swapchain_images(&self, session_id: u32, swapchain_id: u32) -> Vec<u64> {

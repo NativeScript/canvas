@@ -118,7 +118,7 @@ void CreateSwapchain(const Info &info) {
     if (ObjectWrapperImpl::GetNativeType(info[3]) == NativeType::WebGLRenderingContextBase) {
         state = WebGLRenderingContextBase::GetPointer(info[3].As<v8::Object>())->GetState();
     }
-    std::vector<double> out(3);
+    std::vector<double> out(4);
     if (canvas_native_webxr_create_swapchain(Uint(info, 0), Uint(info, 1), Uint(info, 2), state, out.data())) {
         info.GetReturnValue().Set(Doubles(info.GetIsolate(), out));
     } else {
@@ -131,7 +131,7 @@ void CreateGPUSwapchain(const Info &info) {
     if (ObjectWrapperImpl::GetNativeType(info[3]) == NativeType::GPUDevice) {
         device = GPUDeviceImpl::GetPointer(info[3].As<v8::Object>())->GetGPUDevice();
     }
-    std::vector<double> out(3);
+    std::vector<double> out(4);
     if (canvas_native_webxr_create_gpu_swapchain(Uint(info, 0), Uint(info, 1), Uint(info, 2), device, Uint(info, 4), Uint(info, 5), out.data())) {
         info.GetReturnValue().Set(Doubles(info.GetIsolate(), out));
     } else {

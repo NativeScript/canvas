@@ -14,8 +14,6 @@ use super::gpu_queue::QueueId;
 use super::gpu_texture::CanvasGPUTexture;
 use super::queue_thread::{with_scopes, ScopeSlot, ScopeSnapshot};
 
-const EYES: u32 = 2;
-
 /// Not the `CanvasGPUDevice`: dropping that calls into JS, and this can go with the XR runtime
 /// locked.
 #[derive(Clone)]
@@ -53,7 +51,7 @@ fn descriptor(
         size: wgt::Extent3d {
             width: info.width,
             height: info.height,
-            depth_or_array_layers: EYES,
+            depth_or_array_layers: info.layers,
         },
         mip_level_count: 1,
         sample_count: 1,
@@ -143,26 +141,42 @@ impl XrGpuDevice {
                 )
             }
         };
-        #[cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))]
-        {
-            let (texture, error) = unsafe {
-                self.device.create_texture_from_hal(
-                    Box::new(texture),
-                    desc,
-                    wgt::TextureUses::COLOR_TARGET,
-                    true,
+        #[cfg(target_vendor = "apple")]
+        let texture = {
+            use objc2::rc::Retained;
+            use objc2::runtime::ProtocolObject;
+            use objc2_metal::MTLTexture;
+            let image = image as *mut ProtocolObject<dyn MTLTexture>;
+            let raw = unsafe { Retained::retain(image) }?;
+            let raw_type = raw.textureType();
+            unsafe {
+                wgpu_hal::metal::Device::texture_from_raw(
+                    raw,
+                    desc.format,
+                    raw_type,
+                    desc.size.depth_or_array_layers,
+                    desc.mip_level_count,
+                    wgpu_hal::CopyExtent {
+                        width: desc.size.width,
+                        height: desc.size.height,
+                        depth: 1,
+                    },
+                    None,
                 )
-            };
-            if let Some(error) = &error {
-                log::error!("canvas: could not wrap an XR image: {error:?}");
             }
-            error.is_none().then_some(texture)
+        };
+        let (texture, error) = unsafe {
+            self.device.create_texture_from_hal(
+                Box::new(texture),
+                desc,
+                wgt::TextureUses::COLOR_TARGET,
+                true,
+            )
+        };
+        if let Some(error) = &error {
+            log::error!("canvas: could not wrap an XR image: {error:?}");
         }
-        #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "windows")))]
-        {
-            let _ = (image, desc);
-            None
-        }
+        error.is_none().then_some(texture)
     }
 
     /// The state the runtime wants its image back in.
@@ -212,7 +226,7 @@ pub(crate) fn frame_texture(swapchain: u32, image: u32) -> Option<CanvasGPUTextu
         texture,
         surface_id: None,
         owned: false,
-        depth_or_array_layers: EYES,
+        depth_or_array_layers: desc.size.depth_or_array_layers,
         dimension: CanvasTextureDimension::D2,
         format: desc.format.into(),
         mipLevelCount: 1,
@@ -248,6 +262,12 @@ impl XrGraphicsContext for XrGpuDevice {
                 queue: hal.raw_queue().as_raw(),
             };
         }
+        #[cfg(target_vendor = "apple")]
+        if let Some(hal) = unsafe { Arc::clone(&self.queue.id).as_hal::<wgpu_hal::api::Metal>() } {
+            return XrGraphicsDevice::Metal {
+                queue: hal.as_raw() as *const _ as *mut _,
+            };
+        }
         XrGraphicsDevice::Unshared
     }
 
@@ -257,6 +277,12 @@ impl XrGraphicsContext for XrGpuDevice {
 
     fn call(&self, call: &mut dyn FnMut()) {
         timeline_of(&self.error_sink).get().run(call);
+    }
+
+    fn image_ready(&self, swapchain: u32, raw: u64) {
+        if let Some(swapchain) = SWAPCHAINS.lock().get_mut(&swapchain) {
+            swapchain.images = vec![raw];
+        }
     }
 
     fn image_drawn(&self, swapchain: u32, _image: usize) {

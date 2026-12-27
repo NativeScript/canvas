@@ -1415,10 +1415,64 @@ test('an AR layer that is the canvas has no framebuffer, follows its size, and f
 	assert.equal(listeners.size, 0);
 });
 
+test('an immersive space is opened first, and only for sessions that can use it', async () => {
+	const calls = [];
+	let backendName = 'compositor-services';
+	let opens = true;
+	const module = {
+		runtimeInfo: () => `${backendName}\n`,
+		requestSession: (mode, required) => {
+			calls.push(`request ${mode}`);
+			return Float64Array.of(1, 0, 1, 0, required, 80, 30, 0, NaN);
+		},
+		endSession: () => calls.push('end'),
+	};
+	const openSpace = async () => {
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		calls.push('open');
+		if (!opens) throw new Error('It did not open');
+	};
+	const system = createXRSystem(new NativeBackend(module, { openSpace }));
+	const request = async (features) => {
+		calls.length = 0;
+		const session = await system.requestSession('immersive-vr', { requiredFeatures: features });
+		await session.end();
+		return calls.slice();
+	};
+	assert.deepEqual(await request(['webgpu']), ['open', 'request 1', 'end']);
+	assert.deepEqual(await request([]), ['request 1', 'end']);
+	backendName = 'emulated';
+	assert.deepEqual(await request(['webgpu']), ['request 1', 'end']);
+	backendName = 'compositor-services';
+	opens = false;
+	await assert.rejects(request(['webgpu']), { name: 'NotSupportedError' });
+	assert.deepEqual(calls, ['open']);
+	opens = true;
+	assert.deepEqual(await request(['webgpu']), ['open', 'request 1', 'end']);
+});
+
+test('a WebGPU layer has as many array layers as the headset draws views', async () => {
+	for (const layers of [1, 2]) {
+		const base = createMockEmulatedBackend();
+		const backend = {
+			...base,
+			requestSession: (mode) => ({ ...base.requestSession(mode, [], []), enabledFeatures: ['viewer', 'local', 'webgpu'] }),
+			createGPUSwapchain: () => ({ swapchainId: 9, width: 40, height: 30, layers }),
+		};
+		const session = await createXRSystem(backend).requestSession('immersive-vr', { requiredFeatures: ['webgpu'] });
+		const binding = new XRGPUBinding(session, { __xrCompatible: true });
+		assert.equal(binding.getPreferredColorFormat(), 'rgba8unorm');
+		const layer = binding.createProjectionLayer({ colorFormat: 'rgba8unorm' });
+		assert.deepEqual([layer.textureWidth, layer.textureHeight, layer.textureArrayLength], [40, 30, layers]);
+		await session.end();
+	}
+});
+
 test('a WebGPU AR layer draws to the canvas configured with its device', async () => {
 	const base = createMockEmulatedBackend();
 	const backend = {
 		...base,
+		preferredColorFormat: 'bgra8unorm',
 		requestSession: (mode) => ({ ...base.requestSession(mode, [], []), enabledFeatures: ['viewer', 'local', 'webgpu'], rendersToCanvas: true }),
 	};
 	const session = await createXRSystem(backend).requestSession('immersive-ar', { requiredFeatures: ['webgpu'] });

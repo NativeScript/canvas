@@ -1,76 +1,22 @@
 //! Touches on the canvas as `screen` input sources: one per touch, for as long as it lasts.
 
-use crate::math::RigidTransform;
+use crate::math::{facing, RigidTransform};
+use crate::presses::Presses;
 use crate::types::{
-    XrEventKind, XrHandedness, XrNativeEvent, XrNativeFrame, XrNativeInputSource, XrNativePose,
-    XrTargetRayMode,
+    XrHandedness, XrNativeEvent, XrNativeFrame, XrNativeInputSource, XrNativePose, XrTargetRayMode,
 };
 
-#[derive(Clone, Copy, PartialEq)]
-enum Phase {
-    /// JS hasn't seen the source yet, so it can't take events.
-    Started,
-    Held,
-    Ended {
-        cancelled: bool,
-    },
-    /// Was reported as ended; the next frame drops it.
-    Gone,
-}
-
-struct Touch {
-    pointer: i32,
-    source_id: u32,
-    x: f64,
-    y: f64,
-    phase: Phase,
-    /// Ended before JS saw it start.
-    quick_end: Option<bool>,
-}
-
 #[derive(Default)]
-pub struct ScreenInput {
-    touches: Vec<Touch>,
-    next_source_id: u32,
-}
+pub struct ScreenInput(Presses<[f64; 2]>);
 
 impl ScreenInput {
     /// `x` and `y` go from -1 to 1, right and up. `phase` is 0 down, 1 move, 2 up, 3 cancel.
     pub fn touch(&mut self, pointer: i32, phase: u32, x: f64, y: f64) {
-        if phase == 0 {
-            self.next_source_id += 1;
-            self.touches.push(Touch {
-                pointer,
-                source_id: self.next_source_id,
-                x,
-                y,
-                phase: Phase::Started,
-                quick_end: None,
-            });
-            return;
-        }
-        let Some(touch) = self.touches.iter_mut().find(|touch| {
-            touch.pointer == pointer
-                && touch.quick_end.is_none()
-                && matches!(touch.phase, Phase::Started | Phase::Held)
-        }) else {
-            return;
-        };
-        (touch.x, touch.y) = (x, y);
-        if phase < 2 {
-            return;
-        }
-        let cancelled = phase == 3;
-        if touch.phase == Phase::Started {
-            touch.quick_end = Some(cancelled);
-        } else {
-            touch.phase = Phase::Ended { cancelled };
-        }
+        self.0.press(pointer, phase, Some([x, y]));
     }
 
     /// Adds the touches to `frame`, whose first view they are cast through.
     pub fn update(&mut self, frame: &mut XrNativeFrame, events: &mut Vec<XrNativeEvent>) {
-        self.touches.retain(|touch| touch.phase != Phase::Gone);
         let Some(view) = frame.views.first() else {
             return;
         };
@@ -79,35 +25,15 @@ impl ScreenInput {
             orientation: view.orientation,
         };
         let projection = view.projection_matrix;
-        for touch in &mut self.touches {
-            let id = touch.source_id;
-            let mut event = |kind| events.push(XrNativeEvent::input(kind, id));
-            touch.phase = match touch.phase {
-                Phase::Started => {
-                    event(XrEventKind::SelectStart);
-                    match touch.quick_end {
-                        Some(cancelled) => Phase::Ended { cancelled },
-                        None => Phase::Held,
-                    }
-                }
-                Phase::Ended { cancelled } => {
-                    if !cancelled {
-                        event(XrEventKind::Select);
-                    }
-                    event(XrEventKind::SelectEnd);
-                    Phase::Gone
-                }
-                phase => phase,
-            };
+        for (id, [x, y]) in self.0.next_frame(events) {
             // The direction that projects to (x, y).
-            let direction = [
-                (touch.x + projection[8]) / projection[0],
-                (touch.y + projection[9]) / projection[5],
-                -1.0,
-            ];
             let ray = viewer.mul(&RigidTransform {
                 position: [0.0; 3],
-                orientation: facing(direction),
+                orientation: facing([
+                    (x + projection[8]) / projection[0],
+                    (y + projection[9]) / projection[5],
+                    -1.0,
+                ]),
             });
             frame.input_sources.push(XrNativeInputSource {
                 id,
@@ -126,21 +52,11 @@ impl ScreenInput {
     }
 }
 
-/// The shortest turn from -z to `direction`, which points ahead.
-fn facing(direction: [f64; 3]) -> [f64; 4] {
-    let [x, y, z] = direction;
-    let length = (x * x + y * y + z * z).sqrt();
-    // cross(-z, d) and 1 + dot(-z, d), normalized.
-    let q = [y / length, -x / length, 0.0, 1.0 - z / length];
-    let norm = (q[0] * q[0] + q[1] * q[1] + q[3] * q[3]).sqrt();
-    q.map(|component| component / norm)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::math::{perspective_symmetric, rotate_vec3};
-    use crate::types::{XrEye, XrNativeView, XrNativeViewport};
+    use crate::types::{XrEventKind, XrEye, XrNativeView, XrNativeViewport};
 
     fn frame() -> XrNativeFrame {
         let mut frame = XrNativeFrame::hidden(0.0);

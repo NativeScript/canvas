@@ -10,11 +10,16 @@ use std::sync::Arc;
 
 use canvas_webxr::device::{XrArFrame, XrPlatform};
 use canvas_webxr::graphics::{XrGraphicsBinding, XrGraphicsContext, XrGraphicsDevice};
+use canvas_webxr::headset::{
+    Pinch, XrHeadset, XrHeadsetFrame, XrHeadsetSize, XrHeadsetState, XrHeadsetView,
+};
+use canvas_webxr::math::RigidTransform;
 use canvas_webxr::packed::pack_session;
 use canvas_webxr::runtime;
 use canvas_webxr::types::{
-    XrColorFormat, XrError, XrFeatures, XrHandedness, XrSessionInit, XrSessionMode,
-    XrSwapchainImages, XrSwapchainInfo, XrSwapchainInit, XrTargetRayMode, XrVisibilityState,
+    XrColorFormat, XrError, XrFeatures, XrHandedness, XrNativeViewport, XrSessionInit,
+    XrSessionMode, XrSwapchainImages, XrSwapchainInfo, XrSwapchainInit, XrTargetRayMode,
+    XrVisibilityState,
 };
 
 use crate::webgpu::gpu_device::CanvasGPUDevice;
@@ -142,6 +147,160 @@ impl XrPlatform for CanvasXRPlatform {
 #[no_mangle]
 pub extern "C" fn canvas_native_webxr_set_platform(platform: CanvasXRPlatform) {
     canvas_webxr::device::set_platform(platform);
+}
+
+/// In the headset's space, y up, whose origin is on the floor.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CanvasXRPose {
+    pub position: [f64; 3],
+    pub orientation: [f64; 4],
+}
+
+impl From<CanvasXRPose> for RigidTransform {
+    fn from(pose: CanvasXRPose) -> Self {
+        Self {
+            position: pose.position,
+            orientation: pose.orientation,
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CanvasXRHeadsetView {
+    pub pose: CanvasXRPose,
+    pub projection: [f64; 16],
+    /// x, y, width and height.
+    pub viewport: [u32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CanvasXRHeadsetFrame {
+    /// Milliseconds.
+    pub time: f64,
+    pub tracked: bool,
+    pub head: CanvasXRPose,
+    /// 1, or 2 with the left eye first.
+    pub view_count: u32,
+    pub views: [CanvasXRHeadsetView; 2],
+    /// An `MTLTexture`, `bgra8unorm`, with an array layer per view. Valid until `end_frame`.
+    pub texture: *mut std::ffi::c_void,
+}
+
+/// A headset that shows what WebGPU draws: Compositor Services on visionOS.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct CanvasXRHeadset {
+    pub supported: extern "C" fn() -> bool,
+    /// `size` takes how many views there are, and the width and height of each. False if the space
+    /// isn't open.
+    pub start: extern "C" fn(size: *mut u32) -> bool,
+    pub stop: extern "C" fn(),
+    /// 0 running, 1 paused, 2 closed for good.
+    pub state: extern "C" fn() -> u32,
+    /// False when it isn't time for a frame. Otherwise `end_frame` follows.
+    pub begin_frame: extern "C" fn(frame: *mut CanvasXRHeadsetFrame) -> bool,
+    /// `queue` is the `MTLCommandQueue` that drew the frame, or null. Black unless `drawn`.
+    pub end_frame: extern "C" fn(queue: *mut std::ffi::c_void, drawn: bool),
+}
+
+impl XrHeadset for CanvasXRHeadset {
+    fn supported(&self) -> bool {
+        (self.supported)()
+    }
+
+    fn start(&self) -> Option<XrHeadsetSize> {
+        let mut size = [0; 3];
+        (self.start)(size.as_mut_ptr()).then_some(XrHeadsetSize {
+            views: size[0],
+            width: size[1],
+            height: size[2],
+        })
+    }
+
+    fn stop(&self) {
+        (self.stop)()
+    }
+
+    fn state(&self) -> XrHeadsetState {
+        match (self.state)() {
+            0 => XrHeadsetState::Running,
+            1 => XrHeadsetState::Paused,
+            _ => XrHeadsetState::Closed,
+        }
+    }
+
+    fn begin_frame(&self) -> Option<XrHeadsetFrame> {
+        const POSE: CanvasXRPose = CanvasXRPose {
+            position: [0.0; 3],
+            orientation: [0.0, 0.0, 0.0, 1.0],
+        };
+        let mut frame = CanvasXRHeadsetFrame {
+            time: 0.0,
+            tracked: false,
+            head: POSE,
+            view_count: 0,
+            views: [CanvasXRHeadsetView {
+                pose: POSE,
+                projection: [0.0; 16],
+                viewport: [0; 4],
+            }; 2],
+            texture: std::ptr::null_mut(),
+        };
+        (self.begin_frame)(&mut frame).then(|| XrHeadsetFrame {
+            time: frame.time,
+            head: frame.tracked.then_some(frame.head.into()),
+            views: frame
+                .views
+                .iter()
+                .take(frame.view_count as usize)
+                .map(|view| {
+                    let [x, y, width, height] = view.viewport;
+                    XrHeadsetView {
+                        pose: view.pose.into(),
+                        projection: view.projection,
+                        viewport: XrNativeViewport {
+                            x,
+                            y,
+                            width,
+                            height,
+                        },
+                    }
+                })
+                .collect(),
+            texture: frame.texture,
+        })
+    }
+
+    fn end_frame(&self, queue: *mut std::ffi::c_void, drawn: bool) {
+        (self.end_frame)(queue, drawn)
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webxr_set_headset(headset: CanvasXRHeadset) {
+    runtime().lock().set_headset(headset);
+}
+
+/// `phase` is 0 down, 1 move, 2 up, 3 cancel; `handedness` an `XrHandedness`. `ray` is a position
+/// and a direction, 6 values, or null to leave the pinch where it was. `hand` may be null.
+#[no_mangle]
+pub unsafe extern "C" fn canvas_native_webxr_headset_pinch(
+    pointer: i32,
+    phase: u32,
+    handedness: u32,
+    ray: *const f64,
+    hand: *const CanvasXRPose,
+) {
+    let pinch = (ray as *const [f64; 6]).as_ref().map(|ray| Pinch {
+        handedness: XrHandedness::from_code(handedness).unwrap_or(XrHandedness::None),
+        ray_origin: [ray[0], ray[1], ray[2]],
+        ray_direction: [ray[3], ray[4], ray[5]],
+        hand: hand.as_ref().map(|&hand| hand.into()),
+    });
+    runtime().lock().pinch(pointer, phase, pinch);
 }
 
 #[cfg(target_os = "android")]
@@ -284,12 +443,12 @@ unsafe fn write_swapchain(info: Option<XrSwapchainInfo>, out: *mut f64) -> bool 
     let Some(info) = info else {
         return false;
     };
-    let values = [info.swapchain_id, info.width, info.height].map(f64::from);
+    let values = [info.swapchain_id, info.width, info.height, info.layers].map(f64::from);
     write(&values, out, values.len());
     true
 }
 
-/// `context` is what the layer renders with. `out` takes the id, width and height.
+/// `context` is what the layer renders with. `out` takes the id, width, height and array layers.
 #[no_mangle]
 pub unsafe extern "C" fn canvas_native_webxr_create_swapchain(
     session: u32,
@@ -311,7 +470,7 @@ pub unsafe extern "C" fn canvas_native_webxr_create_swapchain(
     write_swapchain(checked(info), out)
 }
 
-/// `create_swapchain` for a WebGPU layer: a texture of `width` by `height` for each eye. `format`
+/// `create_swapchain` for a WebGPU layer: an array layer of `width` by `height` for each eye. `format`
 /// is an `XrColorFormat`, `usage` has GPUTextureUsage bits.
 #[no_mangle]
 pub unsafe extern "C" fn canvas_native_webxr_create_gpu_swapchain(

@@ -95,7 +95,7 @@ export class InlineFallbackBackend implements XRBackend {
 	}
 
 	createSwapchain(_sessionId: number, width: number, height: number): XRSwapchainInfo {
-		return { swapchainId: 0, width, height };
+		return { swapchainId: 0, width, height, layers: 1 };
 	}
 
 	destroySwapchain(): void {
@@ -234,8 +234,9 @@ export class XRSystem extends XREventTarget {
 			this._immersivePending = true;
 		}
 
-		return Promise.resolve().then(() => {
+		return Promise.resolve().then(async () => {
 			try {
+				await this._backend.prepareSession?.(mode, [...requiredFeatures, ...optionalFeatures]);
 				const sessionInfo = this._backend.requestSession(mode, requiredFeatures, optionalFeatures);
 				// Verify every required feature was actually enabled by the backend
 				const enabledSet = new Set(sessionInfo.enabledFeatures ?? []);

@@ -6634,6 +6634,66 @@ typedef struct CanvasXRPlatform {
   bool (*motion)(double *orientation, double *screen_angle);
 } CanvasXRPlatform;
 
+/**
+ * In the headset's space, y up, whose origin is on the floor.
+ */
+typedef struct CanvasXRPose {
+  double position[3];
+  double orientation[4];
+} CanvasXRPose;
+
+typedef struct CanvasXRHeadsetView {
+  struct CanvasXRPose pose;
+  double projection[16];
+  /**
+   * x, y, width and height.
+   */
+  uint32_t viewport[4];
+} CanvasXRHeadsetView;
+
+typedef struct CanvasXRHeadsetFrame {
+  /**
+   * Milliseconds.
+   */
+  double time;
+  bool tracked;
+  struct CanvasXRPose head;
+  /**
+   * 1, or 2 with the left eye first.
+   */
+  uint32_t view_count;
+  struct CanvasXRHeadsetView views[2];
+  /**
+   * An `MTLTexture`, `bgra8unorm`, with an array layer per view. Valid until `end_frame`.
+   */
+  void *texture;
+} CanvasXRHeadsetFrame;
+
+/**
+ * A headset that shows what WebGPU draws: Compositor Services on visionOS.
+ */
+typedef struct CanvasXRHeadset {
+  bool (*supported)(void);
+  /**
+   * `size` takes how many views there are, and the width and height of each. False if the space
+   * isn't open.
+   */
+  bool (*start)(uint32_t *size);
+  void (*stop)(void);
+  /**
+   * 0 running, 1 paused, 2 closed for good.
+   */
+  uint32_t (*state)(void);
+  /**
+   * False when it isn't time for a frame. Otherwise `end_frame` follows.
+   */
+  bool (*begin_frame)(struct CanvasXRHeadsetFrame *frame);
+  /**
+   * `queue` is the `MTLCommandQueue` that drew the frame, or null. Black unless `drawn`.
+   */
+  void (*end_frame)(void *queue, bool drawn);
+} CanvasXRHeadset;
+
 void canvas_native_webgl_set_xr_compatible(bool compatible, struct WebGLState *state);
 
 uint32_t canvas_native_webgl_create_xr_framebuffer(uint32_t width,
@@ -6674,6 +6734,18 @@ char *canvas_native_webxr_take_error(void);
 
 void canvas_native_webxr_set_platform(struct CanvasXRPlatform platform);
 
+void canvas_native_webxr_set_headset(struct CanvasXRHeadset headset);
+
+/**
+ * `phase` is 0 down, 1 move, 2 up, 3 cancel; `handedness` an `XrHandedness`. `ray` is a position
+ * and a direction, 6 values, or null to leave the pinch where it was. `hand` may be null.
+ */
+void canvas_native_webxr_headset_pinch(int32_t pointer,
+                                       uint32_t phase,
+                                       uint32_t handedness,
+                                       const double *ray,
+                                       const struct CanvasXRPose *hand);
+
 #if defined(TARGET_OS_ANDROID)
 void canvas_native_webxr_set_activity(void *vm, void *activity);
 #endif
@@ -6710,7 +6782,7 @@ double canvas_native_webxr_update_target_frame_rate(uint32_t session, double rat
 uintptr_t canvas_native_webxr_bounds_geometry(uint32_t session, double *out, uintptr_t capacity);
 
 /**
- * `context` is what the layer renders with. `out` takes the id, width and height.
+ * `context` is what the layer renders with. `out` takes the id, width, height and array layers.
  */
 bool canvas_native_webxr_create_swapchain(uint32_t session,
                                           uint32_t width,
@@ -6719,7 +6791,7 @@ bool canvas_native_webxr_create_swapchain(uint32_t session,
                                           double *out);
 
 /**
- * `create_swapchain` for a WebGPU layer: a texture of `width` by `height` for each eye. `format`
+ * `create_swapchain` for a WebGPU layer: an array layer of `width` by `height` for each eye. `format`
  * is an `XrColorFormat`, `usage` has GPUTextureUsage bits.
  */
 bool canvas_native_webxr_create_gpu_swapchain(uint32_t session,

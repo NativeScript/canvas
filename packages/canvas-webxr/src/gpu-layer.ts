@@ -45,6 +45,7 @@ export class XRProjectionLayer extends XRCompositionLayer {
 	private _swapchainId: number | null = null;
 	private _width = 0;
 	private _height = 0;
+	private _layers = 1;
 	private _depthStencil: any = null;
 	private _destroyed = false;
 	private _image = 0;
@@ -74,6 +75,7 @@ export class XRProjectionLayer extends XRCompositionLayer {
 			this._swapchainId = swapchain.swapchainId;
 			this._width = swapchain.width;
 			this._height = swapchain.height;
+			this._layers = swapchain.layers;
 		}
 		session.__registerLayer(this);
 	}
@@ -87,7 +89,7 @@ export class XRProjectionLayer extends XRCompositionLayer {
 	}
 
 	get textureArrayLength(): number {
-		return this._canvasContext ? 1 : 2;
+		return this._layers;
 	}
 
 	get fixedFoveation(): number | null {
@@ -214,8 +216,7 @@ export class XRGPUBinding {
 	}
 
 	getPreferredColorFormat(): string {
-		// Canvases show sessions on Apple's platforms, where this is their format.
-		return this._session.__rendersToCanvas ? 'bgra8unorm' : 'rgba8unorm';
+		return this._session.__backend.preferredColorFormat ?? 'rgba8unorm';
 	}
 
 	createProjectionLayer(init: XRGPUProjectionLayerInit): XRProjectionLayer {

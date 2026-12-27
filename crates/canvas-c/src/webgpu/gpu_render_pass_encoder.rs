@@ -1,3 +1,4 @@
+use canvas_core::ffi::ptr_into_slice;
 use std::borrow::Cow;
 use std::sync::Arc;
 use std::{ffi::CStr, os::raw::c_char};
@@ -253,7 +254,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_render_pass_encoder_execute_bundle
     let mut pass = render_pass.pass.lock();
 
     if let Some(pass) = pass.as_mut() {
-        let bundles = std::slice::from_raw_parts(bundles, bundles_size)
+        let bundles = ptr_into_slice(bundles, bundles_size)
             .iter()
             .map(|value| Arc::clone(&(&**value).bundle))
             .collect::<Vec<_>>();
@@ -341,7 +342,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_render_pass_encoder_set_bind_group
         };
 
         if !dynamic_offsets.is_null() && dynamic_offsets_size > 0 {
-            let dynamic_offsets = std::slice::from_raw_parts(dynamic_offsets, dynamic_offsets_size);
+            let dynamic_offsets = ptr_into_slice(dynamic_offsets, dynamic_offsets_size);
 
             let start = dynamic_offsets_start;
             let len = dynamic_offsets_length;

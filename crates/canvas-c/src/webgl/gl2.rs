@@ -1,3 +1,4 @@
+use canvas_core::ffi::{ptr_into_slice, ptr_into_slice_mut};
 use crate::buffers::U32Buffer;
 use crate::c2d::CanvasRenderingContext2D;
 use crate::image_asset::ImageAsset;
@@ -301,7 +302,7 @@ pub extern "C" fn canvas_native_webgl2_compressed_tex_image3d(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let src = unsafe { std::slice::from_raw_parts(src, size) };
+    let src = ptr_into_slice(src, size);
     let state = unsafe { &*state };
     let src = src.to_vec();
     state.call(move |state| {
@@ -365,7 +366,7 @@ pub extern "C" fn canvas_native_webgl2_compressed_tex_sub_image3d(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let src = unsafe { std::slice::from_raw_parts(src, size) };
+    let src = ptr_into_slice(src, size);
     let state = unsafe { &*state };
     let src = src.to_vec();
     state.call(move |state| {
@@ -562,7 +563,7 @@ pub extern "C" fn canvas_native_webgl2_draw_buffers(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let buffers = unsafe { std::slice::from_raw_parts(buffers, size) };
+    let buffers = ptr_into_slice(buffers, size);
     let state = unsafe { &*state };
     let buffers = buffers.to_vec();
     state
@@ -710,7 +711,7 @@ pub extern "C" fn canvas_native_webgl2_get_active_uniforms(
     state: *mut WebGLState,
 ) -> *mut WebGLResult {
     assert!(!state.is_null());
-    let uniform_indices = unsafe { std::slice::from_raw_parts(uniform_indices, size) };
+    let uniform_indices = ptr_into_slice(uniform_indices, size);
     let state = unsafe { &*state };
     state.call_sync(|state| {
         Box::into_raw(Box::new(WebGLResult(
@@ -735,7 +736,7 @@ pub extern "C" fn canvas_native_webgl2_get_buffer_sub_data(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let dst_data = unsafe { std::slice::from_raw_parts_mut(dst_data, size) };
+    let dst_data = ptr_into_slice_mut(dst_data, size);
     let state = unsafe { &*state };
     state.call_sync(|state| {
         canvas_webgl::webgl2::canvas_native_webgl2_get_buffer_sub_data(
@@ -945,7 +946,7 @@ pub extern "C" fn canvas_native_webgl2_invalidate_framebuffer(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let attachments = unsafe { std::slice::from_raw_parts(attachments, size) };
+    let attachments = ptr_into_slice(attachments, size);
     let state = unsafe { &*state };
     let attachments = attachments.to_vec();
     state.call(move |state| {
@@ -969,7 +970,7 @@ pub extern "C" fn canvas_native_webgl2_invalidate_sub_framebuffer(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let attachments = unsafe { std::slice::from_raw_parts(attachments, size) };
+    let attachments = ptr_into_slice(attachments, size);
     let state = unsafe { &*state };
     let attachments = attachments.to_vec();
     state.call(move |state| {
@@ -1287,7 +1288,7 @@ pub extern "C" fn canvas_native_webgl2_tex_image3d(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let buf = unsafe { std::slice::from_raw_parts(buf, size) };
+    let buf = ptr_into_slice(buf, size);
     let state = unsafe { &*state };
     let buf = buf.to_vec();
     state.call(move |state| {
@@ -1324,7 +1325,7 @@ pub extern "C" fn canvas_native_webgl2_tex_image3d_offset(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let buf = unsafe { std::slice::from_raw_parts(buf, size) };
+    let buf = ptr_into_slice(buf, size);
     let state = unsafe { &*state };
     let buf = buf.to_vec();
     state.call(move |state| {
@@ -1435,7 +1436,7 @@ pub extern "C" fn canvas_native_webgl2_tex_sub_image3d(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let buf = unsafe { std::slice::from_raw_parts(buf, size) };
+    let buf = ptr_into_slice(buf, size);
     let state = unsafe { &*state };
     let buf = buf.to_vec();
     state.call(move |state| {
@@ -1587,7 +1588,7 @@ pub extern "C" fn canvas_native_webgl2_tex_sub_image3d_offset(
     state: *mut WebGLState,
 ) {
     assert!(!state.is_null());
-    let buf = unsafe { std::slice::from_raw_parts(buf, size) };
+    let buf = ptr_into_slice(buf, size);
     let state = unsafe { &*state };
     let buf = buf.to_vec();
     state.call(move |state| {

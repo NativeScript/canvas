@@ -1,3 +1,4 @@
+use canvas_core::ffi::ptr_into_slice;
 use std::ffi::CStr;
 use std::os::raw::{c_char, c_float};
 use std::ptr;
@@ -85,7 +86,7 @@ pub extern "C" fn canvas_native_paint_style_from_bytes(
 ) -> *mut PaintStyle {
     assert!(!context.is_null());
     let context = unsafe { &*context };
-    let bytes = unsafe { std::slice::from_raw_parts(bytes, size) };
+    let bytes = ptr_into_slice(bytes, size);
     from_image_slice(bytes, width, height)
         .map(|image| {
             canvas_2d::context::fill_and_stroke_styles::paint::PaintStyle::Pattern(

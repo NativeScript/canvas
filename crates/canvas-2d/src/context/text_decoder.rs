@@ -1,5 +1,6 @@
 #![allow(dead_code)]
 
+use canvas_core::ffi::ptr_into_slice;
 use std::borrow::Cow;
 use std::ffi::{c_char, CStr, CString};
 
@@ -26,7 +27,7 @@ impl TextDecoder {
     }
 
     pub fn decode(&self, data: *const u8, len: usize) -> CString {
-        let txt = unsafe { std::slice::from_raw_parts(data, len) };
+        let txt = ptr_into_slice(data, len);
         let (res, _) = self.0.decode_with_bom_removal(txt);
 
         match CStr::from_bytes_with_nul(res.as_bytes()) {
@@ -47,7 +48,7 @@ impl TextDecoder {
     }
 
     pub fn decode_as_cow(&self, data: *const u8, len: usize) -> Cow<'_, str> {
-        let txt = unsafe { std::slice::from_raw_parts(data, len) };
+        let txt = ptr_into_slice(data, len);
         let (res, _) = self.0.decode_with_bom_removal(txt);
         res
     }
@@ -67,7 +68,7 @@ impl TextDecoder {
     }
 
     pub fn decode_as_bytes(&self, data: *const u8, len: usize) -> Vec<u8> {
-        let txt = unsafe { std::slice::from_raw_parts(data, len) };
+        let txt = ptr_into_slice(data, len);
 
         let (res, _) = self.0.decode_with_bom_removal(txt);
 

@@ -1,3 +1,4 @@
+use canvas_core::ffi::ptr_into_slice;
 use crate::buffers::U8Buffer;
 use base64::Engine;
 use bytes::Bytes;
@@ -36,7 +37,7 @@ pub unsafe extern "C" fn canvas_native_helper_base64_encode(data: *const u8, siz
     if data.is_null() || size == 0 {
         return std::ptr::null();
     }
-    let bytes = std::slice::from_raw_parts(data, size);
+    let bytes = ptr_into_slice(data, size);
     let ret = base64::engine::general_purpose::STANDARD.encode(bytes);
     if ret.is_empty() {
         return std::ptr::null();
@@ -63,7 +64,7 @@ pub unsafe extern "C" fn canvas_native_helper_base64_decode(data: *const u8, siz
     if size == 0 {
         return std::ptr::null_mut();
     }
-    let slice = std::slice::from_raw_parts(data, size);
+    let slice = ptr_into_slice(data, size);
     base64::engine::general_purpose::STANDARD.decode(slice).map(|buf| {
         match Bytes::from(buf).try_into_mut() {
             Ok(bytes) => {
@@ -114,7 +115,7 @@ pub extern "C" fn canvas_native_helper_get_mime(data: *const u8, size: usize) ->
         return Box::into_raw(Box::new(ret));
     }
 
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
+    let data = ptr_into_slice(data, size);
     match infer::get(data) {
         None => std::ptr::null_mut(),
         Some(_type) => {

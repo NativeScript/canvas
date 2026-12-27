@@ -2,14 +2,8 @@ use std::borrow::Cow;
 use std::ffi::CString;
 use std::{ffi::CStr, os::raw::c_char};
 
-#[inline]
-pub(crate) fn ptr_into_slice<'a, T>(entries: *const T, size: usize) -> &'a [T] {
-    if entries.is_null() || size == 0 {
-        return &[];
-    }
+pub(crate) use canvas_core::ffi::ptr_into_slice;
 
-    unsafe { std::slice::from_raw_parts(entries, size) }
-}
 #[inline]
 pub(crate) fn ptr_into_label<'a>(ptr: *const std::ffi::c_char) -> wgpu_core::Label<'a> {
     unsafe { ptr.as_ref() }.and_then(|ptr| {
@@ -220,7 +214,7 @@ pub fn parse_required_features(
 
     if !required_features.is_null() && required_features_length > 0 {
         let feats =
-            unsafe { std::slice::from_raw_parts(required_features, required_features_length) };
+            ptr_into_slice(required_features, required_features_length);
         for feat in feats {
             let feat = unsafe { CStr::from_ptr(*feat) };
             let feat = feat.to_string_lossy();

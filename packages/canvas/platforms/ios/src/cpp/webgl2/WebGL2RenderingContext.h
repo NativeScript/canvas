@@ -402,6 +402,8 @@ public:
 
     static void ClientWaitSync(const v8::FunctionCallbackInfo<v8::Value> &args);
 
+    static void CompressedTexImage3D(const v8::FunctionCallbackInfo<v8::Value> &args);
+
     static void CompressedTexSubImage3D(const v8::FunctionCallbackInfo<v8::Value> &args);
 
     static void CopyBufferSubData(const v8::FunctionCallbackInfo<v8::Value> &args);

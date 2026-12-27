@@ -1,3 +1,4 @@
+use canvas_core::ffi::ptr_into_slice;
 use super::{
     gpu::CanvasWebGPUInstance,
     gpu_buffer::CanvasGPUBuffer,
@@ -733,7 +734,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_queue_copy_external_image_to_textu
 
     let size: wgt::Extent3d = size.into();
 
-    let data = std::slice::from_raw_parts(source.source, source.source_size);
+    let data = ptr_into_slice(source.source, source.source_size);
 
     let mut bpp = 0usize;
     if source.width != 0 && source.height != 0 {
@@ -918,7 +919,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_queue_submit(
 
     let queue = &*queue;
 
-    let buffers = std::slice::from_raw_parts(command_buffers, command_buffers_size)
+    let buffers = ptr_into_slice(command_buffers, command_buffers_size)
         .iter()
         .map(|&buffer| {
             (*buffer)
@@ -989,7 +990,7 @@ unsafe fn write_buffer_size(
     let buffer = &*buffer;
     let buffer_id = Arc::clone(&buffer.buffer);
 
-    let data = std::slice::from_raw_parts(data, data_size);
+    let data = ptr_into_slice(data, data_size);
 
     let data = match size {
         Some(size) => &data[data_offset..(data_offset + size)],
@@ -1084,7 +1085,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_queue_write_texture(
 
     let data_layout: wgt::TexelCopyBufferLayout = data_layout.into();
 
-    let data = std::slice::from_raw_parts(buf, buf_size);
+    let data = ptr_into_slice(buf, buf_size);
 
     let size = *size;
 

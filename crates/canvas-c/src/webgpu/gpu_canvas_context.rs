@@ -1,3 +1,4 @@
+use canvas_core::ffi::ptr_into_slice;
 use crate::webgpu::enums::{CanvasOptionalGPUTextureFormat, SurfaceGetCurrentTextureStatus};
 use crate::webgpu::error::handle_error_fatal;
 use crate::webgpu::gpu_adapter::CanvasGPUAdapter;
@@ -1673,17 +1674,12 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_configure(
 
     let config = unsafe { &*config };
 
-    let view_formats = if !config.view_formats.is_null() && config.view_formats_size > 0 {
-        unsafe {
-            std::slice::from_raw_parts(config.view_formats, config.view_formats_size)
-                .to_vec()
-                .into_iter()
-                .map(|v| v.into())
-                .collect::<Vec<TextureFormat>>()
-        }
-    } else {
-        vec![]
-    };
+    let view_formats =
+        ptr_into_slice(config.view_formats, config.view_formats_size)
+            .iter()
+            .copied()
+            .map(|v| v.into())
+            .collect::<Vec<TextureFormat>>();
 
     #[cfg(not(target_os = "android"))]
     let mut format = wgt::TextureFormat::Bgra8Unorm;

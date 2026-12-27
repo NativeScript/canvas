@@ -6,6 +6,7 @@
 //! arguments, then the value count, then the values. Each opcode does what the call it records
 //! does, in one post to the context for the whole batch.
 
+use canvas_core::ffi::ptr_into_slice;
 use canvas_webgl::prelude::WebGLState as Inner;
 use canvas_webgl::webgl::*;
 use canvas_webgl::webgl2::*;
@@ -444,7 +445,7 @@ unsafe fn run_words(state: *const WebGLState, words: *const u32, len: usize) -> 
     if unsafe { &*state }.is_api_lost() {
         return false;
     }
-    let words = unsafe { std::slice::from_raw_parts(words, len) };
+    let words = ptr_into_slice(words, len);
     let (valid, drew) = scan(words);
     if valid == 0 {
         return false;

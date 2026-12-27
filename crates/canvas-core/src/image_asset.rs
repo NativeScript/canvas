@@ -1,3 +1,4 @@
+use crate::ffi::ptr_into_slice;
 use std::borrow::Cow;
 use std::ffi::{CStr, CString};
 use std::fmt::{Debug, Formatter};
@@ -772,7 +773,7 @@ impl ImageAsset {
     }
 
     pub unsafe fn load_from_raw(&self, buffer: *const u8, size: usize) -> bool {
-        self.load_from_bytes(std::slice::from_raw_parts(buffer, size))
+        self.load_from_bytes(ptr_into_slice(buffer, size))
     }
 
     #[cfg(feature = "2d")]

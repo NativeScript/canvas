@@ -1,3 +1,4 @@
+use canvas_core::ffi::ptr_into_slice;
 pub struct Matrix(pub(crate) canvas_2d::context::matrix::Matrix);
 
 #[no_mangle]
@@ -10,7 +11,7 @@ pub extern "C" fn canvas_native_matrix_update(matrix: *mut Matrix, slice: *const
     if matrix.is_null() || slice.is_null() {
         return;
     }
-    let slice = unsafe { std::slice::from_raw_parts(slice, size) };
+    let slice = ptr_into_slice(slice, size);
     let matrix = unsafe { &mut *matrix };
     let mut affine = [0f32; 6];
     affine.copy_from_slice(slice);
@@ -26,7 +27,7 @@ pub extern "C" fn canvas_native_matrix_update_3d(
     if matrix.is_null() || slice.is_null() {
         return;
     }
-    let slice = unsafe { std::slice::from_raw_parts(slice, size) };
+    let slice = ptr_into_slice(slice, size);
     assert_eq!(slice.len(), 16);
     let matrix = unsafe { &mut *matrix };
     let matrix = &mut matrix.0;

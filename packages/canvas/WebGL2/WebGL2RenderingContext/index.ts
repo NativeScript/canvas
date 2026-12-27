@@ -167,10 +167,16 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		return this.native.clientWaitSync(value, flags, timeout);
 	}
 
+	compressedTexImage3D(target: number, level: number, internalformat: number, width: number, height: number, depth: number, border: number, imageSize: number, offset: any);
+
+	compressedTexImage3D(target: number, level: number, internalformat: number, width: number, height: number, depth: number, border: number, srcData: any, srcOffset: number = 0, srcLengthOverride: number = 0): void {
+		this.native.compressedTexImage3D(target, level, internalformat, width, height, depth, border, srcData, srcOffset, srcLengthOverride);
+	}
+
 	compressedTexSubImage3D(target: number, level: number, xoffset: number, yoffset: number, zoffset: number, width: number, height: number, depth: number, format: number, imageSize: number, offset: any);
 
 	compressedTexSubImage3D(target: number, level: number, xoffset: number, yoffset: number, zoffset: number, width: number, height: number, depth: number, format: number, srcData: any, srcOffset: number = 0, srcLengthOverride: number = 0): void {
-		this.native.compressedTexSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, srcData, srcOffset);
+		this.native.compressedTexSubImage3D(target, level, xoffset, yoffset, zoffset, width, height, depth, format, srcData, srcOffset, srcLengthOverride);
 	}
 
 	/* Transform feedback */
@@ -503,7 +509,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 
 	texImage3D(target: number, level: number, internalformat: number, width: number, height: number, depth: number, border: number, format: number, type: number, offset: any);
 
-	texImage3D(target: number, level: number, internalformat: number, width: number, height: number, depth: number, border: number, format: number, type: number, source: any): void {
+	texImage3D(target: number, level: number, internalformat: number, width: number, height: number, depth: number, border: number, format: number, type: number, source: any, srcOffset: number = 0): void {
 		if (source === null || source === undefined) {
 			if (__ANDROID__) {
 				this.native.texImage3D(target, level, internalformat, width, height, depth, border, format, type, 0);
@@ -524,7 +530,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		if (typeof source === 'number') {
 			this.native.texImage3D(target, level, internalformat, width, height, depth, border, format, type, source);
 		} else if (source && source.buffer) {
-			this.native.texImage3D(target, level, internalformat, width, height, depth, border, format, type, source);
+			this.native.texImage3D(target, level, internalformat, width, height, depth, border, format, type, source, srcOffset);
 		} else if (source?._type === '2d' || source?._type?.indexOf('webgl') > -1 || source?._type === 'webgpu') {
 			this.native.texImage3D(target, level, internalformat, width, height, depth, border, format, type, (source as any).native);
 		} else if (__ANDROID__ && source instanceof android.graphics.Bitmap) {

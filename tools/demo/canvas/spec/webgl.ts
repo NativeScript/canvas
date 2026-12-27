@@ -2472,5 +2472,74 @@ void main() { gl_Position = vec4(aPos * uScale[0] * uScale[1] * uScale[2] + uOff
 			gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 16, 16);
 			equal(gl.getError(), gl.NO_ERROR, 'texStorage2D raised an error');
 		});
+
+		const sampleLayer = (gl: any, layer: number) => {
+			const program = buildProgram(gl, `#version 300 es\nin vec2 aPos;\nvoid main() { gl_Position = vec4(aPos, 0.0, 1.0); }`, `#version 300 es\nprecision mediump float;\nprecision mediump sampler2DArray;\nuniform sampler2DArray uTexture;\nuniform float uLayer;\nout vec4 fragColor;\nvoid main() { fragColor = texture(uTexture, vec3(0.5, 0.5, uLayer)); }`);
+			gl.useProgram(program);
+			gl.viewport(0, 0, 64, 64);
+			gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+			gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+			gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+			gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+			const pos = gl.getAttribLocation(program, 'aPos');
+			gl.enableVertexAttribArray(pos);
+			gl.vertexAttribPointer(pos, 2, gl.FLOAT, false, 0, 0);
+			gl.uniform1f(gl.getUniformLocation(program, 'uLayer'), layer);
+			gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+			const pixels = new Uint8Array(4);
+			gl.readPixels(32, 32, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+			return Array.from(pixels);
+		};
+
+		const near = (actual: number[], expected: number[], message: string) => ok(actual.every((value, index) => Math.abs(value - expected[index]) <= 4), `${message}: ${actual}`);
+
+		const RGBA8_ETC2 = 0x9278;
+		const alpha = [0xff, 0x10, 0x92, 0x49, 0x24, 0x92, 0x49, 0x24];
+		const red = [...alpha, 0xff, 0, 0, 0, 0, 0, 0, 0];
+		const green = [...alpha, 0, 0xff, 0, 0, 0, 0, 0, 0];
+
+		test('compressedTexImage3D uploads each layer', () => {
+			const { gl } = makeGL(2);
+			gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
+			gl.compressedTexImage3D(gl.TEXTURE_2D_ARRAY, 0, RGBA8_ETC2, 4, 4, 2, 0, new Uint8Array([...red, ...green]));
+			equal(gl.getError(), gl.NO_ERROR);
+			near(sampleLayer(gl, 0), [255, 0, 0, 255], 'layer 0');
+			near(sampleLayer(gl, 1), [0, 255, 0, 255], 'layer 1');
+		});
+
+		test('compressedTexSubImage3D honours srcOffset and srcLengthOverride', () => {
+			const { gl } = makeGL(2);
+			gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
+			gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, RGBA8_ETC2, 4, 4, 2);
+			const data = new Uint8Array([...red, ...green, ...red]);
+			gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 4, 4, 1, RGBA8_ETC2, data, 16, 16);
+			gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 1, 4, 4, 1, RGBA8_ETC2, new Uint32Array(data.buffer), 8);
+			equal(gl.getError(), gl.NO_ERROR);
+			near(sampleLayer(gl, 0), [0, 255, 0, 255], 'layer 0');
+			near(sampleLayer(gl, 1), [255, 0, 0, 255], 'layer 1');
+		});
+
+		test('compressed 3D uploads reject a range past the end of the data', () => {
+			const { gl } = makeGL(2);
+			gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
+			gl.compressedTexImage3D(gl.TEXTURE_2D_ARRAY, 0, RGBA8_ETC2, 4, 4, 1, 0, new Uint8Array(red), 8, 16);
+			equal(gl.getError(), gl.INVALID_VALUE, 'offset and length');
+			gl.compressedTexImage3D(gl.TEXTURE_2D_ARRAY, 0, RGBA8_ETC2, 4, 4, 1, 0, new Uint8Array(red), 17);
+			equal(gl.getError(), gl.INVALID_VALUE, 'offset');
+		});
+
+		test('texImage3D and texSubImage3D count srcOffset in elements', () => {
+			const { gl } = makeGL(2);
+			gl.bindTexture(gl.TEXTURE_2D_ARRAY, gl.createTexture());
+			const texel = (r: number, g: number, b: number) => new Uint8Array([r, g, b, 255]);
+			const bytes = new Uint8Array([...texel(255, 0, 0), ...texel(0, 255, 0), ...texel(0, 0, 255)]);
+			gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, bytes, 4);
+			equal(gl.getError(), gl.NO_ERROR, 'texImage3D');
+			near(sampleLayer(gl, 0), [0, 255, 0, 255], 'layer 0');
+			near(sampleLayer(gl, 1), [0, 0, 255, 255], 'layer 1');
+			gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 1, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, bytes, 4);
+			equal(gl.getError(), gl.NO_ERROR, 'texSubImage3D');
+			near(sampleLayer(gl, 1), [0, 255, 0, 255], 'layer 1 after texSubImage3D');
+		});
 	});
 }

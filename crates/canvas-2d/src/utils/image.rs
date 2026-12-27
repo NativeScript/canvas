@@ -1,3 +1,4 @@
+use canvas_core::ffi::ptr_into_slice;
 use std::ffi::c_void;
 use std::os::raw::c_int;
 
@@ -27,7 +28,7 @@ pub fn to_image(
     width: c_int,
     height: c_int,
 ) -> Option<Image> {
-    let image_slice: &[u8] = unsafe { std::slice::from_raw_parts(image_array, image_size) };
+    let image_slice: &[u8] = ptr_into_slice(image_array, image_size);
     let info = ImageInfo::new(
         ISize::new(width, height),
         ColorType::RGBA8888,
@@ -38,7 +39,7 @@ pub fn to_image(
 }
 
 pub fn to_image_encoded(image_array: *const u8, image_size: usize) -> Option<Image> {
-    let image_slice: &[u8] = unsafe { std::slice::from_raw_parts(image_array, image_size) };
+    let image_slice: &[u8] = ptr_into_slice(image_array, image_size);
     Image::from_encoded(Data::new_copy(image_slice))
 }
 

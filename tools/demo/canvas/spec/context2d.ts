@@ -368,6 +368,13 @@ export function registerContext2DSpec() {
 			arrayEqual(ctx.getLineDash(), [1, 2, 3, 4]);
 		});
 
+		test('setLineDash with an empty list goes back to solid', () => {
+			const { ctx } = make2D();
+			ctx.setLineDash([1, 2]);
+			ctx.setLineDash([]);
+			arrayEqual(ctx.getLineDash(), []);
+		});
+
 		test('setLineDash duplicates an odd list', () => {
 			const { ctx } = make2D();
 			ctx.setLineDash([1, 2, 3]);

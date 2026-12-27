@@ -1,3 +1,4 @@
+use canvas_core::ffi::ptr_into_slice;
 use std::sync::Arc;
 use crate::image_asset::ImageAsset;
 
@@ -133,7 +134,7 @@ pub extern "C" fn canvas_native_image_bitmap_create_from_encoded_bytes(
     resize_width: f32,
     resize_height: f32,
 ) -> *const ImageAsset {
-    let bytes = unsafe { std::slice::from_raw_parts(bytes, size) };
+    let bytes = ptr_into_slice(bytes, size);
     Arc::into_raw(Arc::new(ImageAsset(
         canvas_2d::image_bitmap::create_image_asset_encoded(
             bytes,
@@ -161,7 +162,7 @@ pub extern "C" fn canvas_native_image_bitmap_create_from_encoded_bytes_with_outp
     output: *const ImageAsset,
 ) -> bool {
     assert!(!output.is_null());
-    let bytes = unsafe { std::slice::from_raw_parts(bytes, size) };
+    let bytes = ptr_into_slice(bytes, size);
     let output = unsafe { &*output };
     canvas_2d::image_bitmap::create_image_asset_with_output(
         bytes,
@@ -193,7 +194,7 @@ pub extern "C" fn canvas_native_image_bitmap_create_from_encoded_bytes_src_rect(
     resize_width: f32,
     resize_height: f32,
 ) -> *const ImageAsset {
-    let bytes = unsafe { std::slice::from_raw_parts(bytes, size) };
+    let bytes = ptr_into_slice(bytes, size);
     Box::into_raw(Box::new(ImageAsset(
         canvas_2d::image_bitmap::create_image_asset_encoded(
             bytes,
@@ -225,7 +226,7 @@ pub extern "C" fn canvas_native_image_bitmap_create_from_encoded_bytes_src_rect_
     output: *const ImageAsset,
 ) -> bool {
     assert!(!output.is_null());
-    let bytes = unsafe { std::slice::from_raw_parts(bytes, size) };
+    let bytes = ptr_into_slice(bytes, size);
     let output = unsafe { &*output };
     canvas_2d::image_bitmap::create_image_asset_with_output(
         bytes,

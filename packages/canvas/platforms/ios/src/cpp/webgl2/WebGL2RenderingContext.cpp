@@ -663,6 +663,62 @@ void WebGL2RenderingContext::ClientWaitSync(const v8::FunctionCallbackInfo<v8::V
     args.GetReturnValue().SetUndefined();
 }
 
+static size_t ElementSize(const v8::Local<v8::ArrayBufferView> &view) {
+    if (view->IsTypedArray()) {
+        auto length = view.As<v8::TypedArray>()->Length();
+        if (length > 0) {
+            return view->ByteLength() / length;
+        }
+    }
+    return 1;
+}
+
+static size_t ToSize(const v8::Local<v8::Context> &context, const v8::Local<v8::Value> &value) {
+    if (!value->IsNumber()) {
+        return 0;
+    }
+    auto number = value->NumberValue(context).ToChecked();
+    return number > 0 ? static_cast<size_t>(number) : 0;
+}
+
+void
+WebGL2RenderingContext::CompressedTexImage3D(const v8::FunctionCallbackInfo<v8::Value> &args) {
+    WebGL2RenderingContext *ptr = GetPointer(args.This());
+    if (ptr == nullptr || args.Length() < 8) {
+        return;
+    }
+
+    auto context = args.GetIsolate()->GetCurrentContext();
+
+    auto target = args[0]->Uint32Value(context).ToChecked();
+    auto level = args[1]->Int32Value(context).ToChecked();
+    auto internalformat = args[2]->Uint32Value(context).ToChecked();
+    auto width = args[3]->Int32Value(context).ToChecked();
+    auto height = args[4]->Int32Value(context).ToChecked();
+    auto depth = args[5]->Int32Value(context).ToChecked();
+    auto border = args[6]->Int32Value(context).ToChecked();
+    auto data = args[7];
+
+    if (data->IsArrayBufferView()) {
+        auto view = data.As<v8::ArrayBufferView>();
+        auto elementSize = ElementSize(view);
+        auto srcOffset = ToSize(context, args[8]) * elementSize;
+        auto srcLengthOverride = ToSize(context, args[9]) * elementSize;
+        WithArrayBufferViewBytes(view, [&](const uint8_t *bytes, size_t size) {
+            canvas_native_webgl2_compressed_tex_image3d(target, level, internalformat, width,
+                                                        height, depth, border, bytes, size,
+                                                        srcOffset, srcLengthOverride,
+                                                        ptr->GetState());
+        });
+    } else if (data->IsNumber()) {
+        canvas_native_webgl2_compressed_tex_image3d_none(target, level, internalformat, width,
+                                                         height, depth, border,
+                                                         data->Int32Value(context).ToChecked(),
+                                                         ToSize(context, args[8]),
+                                                         ptr->GetState());
+    }
+}
+
 void
 WebGL2RenderingContext::CompressedTexSubImage3D(const v8::FunctionCallbackInfo<v8::Value> &args) {
     WebGL2RenderingContext *ptr = GetPointer(args.This());
@@ -684,18 +740,12 @@ WebGL2RenderingContext::CompressedTexSubImage3D(const v8::FunctionCallbackInfo<v
         auto depth = args[7]->Int32Value(context).ToChecked();
         auto format = args[8]->Uint32Value(context).ToChecked();
 
-        auto imageSizeOrBufValue = args[0];
-        if (args[9]->IsObject()) {
+        auto imageSizeOrBufValue = args[9];
+        if (imageSizeOrBufValue->IsObject()) {
             if (imageSizeOrBufValue->IsArrayBufferView()) {
-                size_t srcOffset = 0;
-                if (args[10]->IsNumber()) {
-                    srcOffset = static_cast<size_t>(args[10]->NumberValue(context).ToChecked());
-                }
-                size_t srcLengthOverride = 0;
-                if (args[11]->IsNumber()) {
-                    srcLengthOverride = static_cast<size_t>(args[11]->NumberValue(
-                                                                                  context).ToChecked());
-                }
+                auto elementSize = ElementSize(imageSizeOrBufValue.As<v8::ArrayBufferView>());
+                auto srcOffset = ToSize(context, args[10]) * elementSize;
+                auto srcLengthOverride = ToSize(context, args[11]) * elementSize;
 
                 WithArrayBufferViewBytes(imageSizeOrBufValue.As<v8::ArrayBufferView>(),
                                          [&](const uint8_t *data, size_t size) {
@@ -2620,20 +2670,12 @@ void WebGL2RenderingContext::TexImage3D(const v8::FunctionCallbackInfo<v8::Value
 
         auto imageOrPixelsOrOffset = args[9];
 
-        size_t srcOffsetValue = 0;
-        if (args[9]->IsNumber()) {
-            srcOffsetValue = static_cast<size_t>(args[9]->NumberValue(
-                                                                      context).ToChecked());
-        }
+        auto srcOffsetValue = ToSize(context, args[10]);
 
         if (imageOrPixelsOrOffset->IsArrayBufferView()) {
             WithArrayBufferViewBytes(imageOrPixelsOrOffset.As<v8::ArrayBufferView>(),
                                      [&](const uint8_t *data, size_t size) {
-                size_t scaledOffset = srcOffsetValue * size;
-                if (scaledOffset > size) {
-                    return;
-                }
-
+                size_t scaledOffset = srcOffsetValue * ElementSize(imageOrPixelsOrOffset.As<v8::ArrayBufferView>());
                 canvas_native_webgl2_tex_image3d_offset(
                                                         target,
                                                         level,
@@ -2927,12 +2969,7 @@ void WebGL2RenderingContext::TexSubImage3D(const v8::FunctionCallbackInfo<v8::Va
         auto type = args[9]->Uint32Value(
                                          context).ToChecked();
 
-        size_t srcOffsetValue = 0;
-
-        if (args[11]->IsNumber()) {
-            srcOffsetValue = static_cast<size_t>(args[11]->NumberValue(
-                                                                       context).ToChecked());
-        }
+        auto srcOffsetValue = ToSize(context, args[11]);
 
         auto imageOrPixelsOrOffsetObject = args[10];
 
@@ -2940,11 +2977,7 @@ void WebGL2RenderingContext::TexSubImage3D(const v8::FunctionCallbackInfo<v8::Va
         if (imageOrPixelsOrOffsetObject->IsArrayBufferView()) {
             WithArrayBufferViewBytes(imageOrPixelsOrOffsetObject.As<v8::ArrayBufferView>(),
                                      [&](const uint8_t *data, size_t size) {
-                size_t scaledOffset = srcOffsetValue * size;
-                if (scaledOffset > size) {
-                    return;
-                }
-
+                size_t scaledOffset = srcOffsetValue * ElementSize(imageOrPixelsOrOffsetObject.As<v8::ArrayBufferView>());
                 canvas_native_webgl2_tex_sub_image3d_offset(
                                                             target,
                                                             level,
@@ -4372,6 +4405,11 @@ void WebGL2RenderingContext::SetMethods(v8::Isolate *isolate,
     tmpl->Set(
               ConvertToV8String(isolate, "clientWaitSync"),
               v8::FunctionTemplate::New(isolate, &ClientWaitSync)
+              );
+
+    tmpl->Set(
+              ConvertToV8String(isolate, "compressedTexImage3D"),
+              v8::FunctionTemplate::New(isolate, &CompressedTexImage3D)
               );
 
     tmpl->Set(

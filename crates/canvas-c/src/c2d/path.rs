@@ -1,3 +1,4 @@
+use canvas_core::ffi::ptr_into_slice;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 
@@ -227,7 +228,7 @@ pub extern "C" fn canvas_native_path_round_rect(
     size: usize,
 ) {
     assert!(!path.is_null());
-    let radii = unsafe { std::slice::from_raw_parts(radii, size) };
+    let radii = ptr_into_slice(radii, size);
     let path = unsafe { &mut *path };
 
     let size = radii.len();

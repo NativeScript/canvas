@@ -1,4 +1,5 @@
 pub mod context_attributes;
+pub mod ffi;
 pub mod image_asset;
 pub mod gpu;
 pub mod fit;

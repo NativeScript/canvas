@@ -218,6 +218,15 @@ pub fn canvas_native_webgl2_compressed_tex_image3d_none(
     }
 }
 
+fn sub_source(src: &[u8], offset: usize, length: usize) -> Option<&[u8]> {
+    let src = src.get(offset..)?;
+    if length == 0 {
+        Some(src)
+    } else {
+        src.get(..length)
+    }
+}
+
 pub fn canvas_native_webgl2_compressed_tex_image3d(
     target: u32,
     level: i32,
@@ -233,21 +242,10 @@ pub fn canvas_native_webgl2_compressed_tex_image3d(
 ) {
     state.make_current();
 
-    let mut len = src.len();
-    if src_offset > len {
+    let Some(buf) = sub_source(src, src_offset, src_length_override) else {
+        state.set_webgl_error(gl_bindings::INVALID_VALUE);
         return;
-    }
-    if src_length_override == 0 {
-        len = len - src_offset;
-    } else {
-        len = src_length_override;
-    }
-
-    let mut buf = src;
-    if src_offset > 0 {
-        let ptr = unsafe { buf.as_ptr().offset(src_offset as isize) };
-        buf = unsafe { std::slice::from_raw_parts(ptr, len) }
-    }
+    };
 
     unsafe {
         gl_bindings::CompressedTexImage3D(
@@ -258,7 +256,7 @@ pub fn canvas_native_webgl2_compressed_tex_image3d(
             height,
             depth,
             border,
-            len.try_into().unwrap(),
+            buf.len().try_into().unwrap(),
             buf.as_ptr() as *const c_void,
         )
     }
@@ -313,21 +311,10 @@ pub fn canvas_native_webgl2_compressed_tex_sub_image3d(
 ) {
     state.make_current();
 
-    let mut len = src.len();
-    if src_offset > len {
+    let Some(buf) = sub_source(src, src_offset, src_length_override) else {
+        state.set_webgl_error(gl_bindings::INVALID_VALUE);
         return;
-    }
-    if src_length_override == 0 {
-        len = len - src_offset;
-    } else {
-        len = src_length_override;
-    }
-
-    let mut buf = src;
-    if src_offset > 0 {
-        let ptr = unsafe { buf.as_ptr().offset(src_offset as isize) };
-        buf = unsafe { std::slice::from_raw_parts(ptr, len) }
-    }
+    };
 
     unsafe {
         gl_bindings::CompressedTexSubImage3D(
@@ -340,7 +327,7 @@ pub fn canvas_native_webgl2_compressed_tex_sub_image3d(
             height,
             depth,
             format,
-            len.try_into().unwrap(),
+            buf.len().try_into().unwrap(),
             buf.as_ptr() as *const c_void,
         )
     }
@@ -1773,11 +1760,9 @@ pub fn canvas_native_webgl2_tex_image3d_offset(
     offset: usize,
     state: &mut WebGLState,
 ) {
-    if offset > buf.len() {
+    let Some(new_buf) = buf.get(offset..) else {
+        state.set_webgl_error(gl_bindings::INVALID_OPERATION);
         return;
-    }
-    let new_buf = unsafe {
-        std::slice::from_raw_parts(buf.as_ptr().offset(offset as isize), buf.len() - offset)
     };
     canvas_native_webgl2_tex_image3d(
         target,
@@ -2060,11 +2045,9 @@ pub fn canvas_native_webgl2_tex_sub_image3d_offset(
     offset: usize,
     state: &mut WebGLState,
 ) {
-    if offset > buf.len() {
+    let Some(new_buf) = buf.get(offset..) else {
+        state.set_webgl_error(gl_bindings::INVALID_OPERATION);
         return;
-    }
-    let new_buf = unsafe {
-        std::slice::from_raw_parts(buf.as_ptr().offset(offset as isize), buf.len() - offset)
     };
 
     canvas_native_webgl2_tex_sub_image3d(
@@ -2582,9 +2565,12 @@ pub fn canvas_native_webgl2_tex_image2d_src_data_offset(
     offset: u64,
     state: &WebGLState,
 ) {
+    let Some(src) = canvas_core::ffi::ptr_into_slice(src_data, src_data_size).get(offset as usize..) else {
+        state.set_webgl_error(gl_bindings::INVALID_VALUE);
+        return;
+    };
     state.make_current();
     unsafe {
-        let src = std::slice::from_raw_parts(src_data, src_data_size - offset as usize);
         gl_bindings::TexImage2D(
             target as u32,
             level,
@@ -3208,3 +3194,20 @@ pub const TIMEOUT_IGNORED: i32 = -1;
 /* Transform feedback */
 
 pub const MAX_CLIENT_WAIT_TIMEOUT_WEBGL: u32 = 0x9247;
+
+#[cfg(test)]
+mod tests {
+    use super::sub_source;
+
+    #[test]
+    fn sub_source_stays_in_bounds() {
+        let src = [1u8, 2, 3, 4];
+        assert_eq!(sub_source(&src, 0, 0), Some(&src[..]));
+        assert_eq!(sub_source(&src, 1, 2), Some(&src[1..3]));
+        assert_eq!(sub_source(&src, 4, 0), Some(&src[4..]));
+        assert_eq!(sub_source(&src, 5, 0), None);
+        assert_eq!(sub_source(&src, 2, 3), None);
+        assert_eq!(sub_source(&src, 0, 5), None);
+        assert_eq!(sub_source(&src, 1, usize::MAX), None);
+    }
+}

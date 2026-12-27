@@ -1,3 +1,4 @@
+use canvas_core::ffi::ptr_into_slice;
 use std::cmp::PartialEq;
 use std::ffi::{CStr, CString};
 use std::os::raw::{c_char, c_void};
@@ -2044,7 +2045,7 @@ pub extern "C" fn canvas_native_context_set_line_dash(
 ) {
     assert!(!context.is_null());
     let context = unsafe { &mut *context };
-    let dash = unsafe { std::slice::from_raw_parts(dash, size) };
+    let dash = ptr_into_slice(dash, size);
     context.context.set_line_dash(dash)
 }
 
@@ -2162,7 +2163,7 @@ pub extern "C" fn canvas_native_context_create_image_data_with_data(
     data: *const u8,
     size: usize,
 ) -> *mut ImageData {
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
+    let data = ptr_into_slice(data, size);
     Box::into_raw(Box::new(ImageData::new(
         canvas_2d::context::pixel_manipulation::image_data::ImageData::new_with_data(
             width, height, data,
@@ -2214,7 +2215,7 @@ pub extern "C" fn canvas_native_context_create_pattern(
 ) -> *mut PaintStyle {
     assert!(!context.is_null());
     let context = unsafe { &*context };
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
+    let data = ptr_into_slice(data, size);
     let repetition: Repetition = repetition.into();
 
     from_image_slice(data, width, height)
@@ -2263,7 +2264,7 @@ pub extern "C" fn canvas_native_context_create_pattern_encoded(
     assert!(!context.is_null());
     let context = unsafe { &*context };
     let repetition: Repetition = repetition.into();
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
+    let data = ptr_into_slice(data, size);
 
     from_image_slice_encoded(data)
         .map(|image| {
@@ -2355,7 +2356,7 @@ pub extern "C" fn canvas_native_context_draw_points(
     size: usize,
 ) {
     assert!(!context.is_null());
-    let points = unsafe { std::slice::from_raw_parts(points, size) };
+    let points = ptr_into_slice(points, size);
     let context = unsafe { &mut *context };
     context
         .context
@@ -2374,7 +2375,7 @@ pub extern "C" fn canvas_native_context_draw_image_dx_dy(
 ) {
     let context = unsafe { &mut *context };
 
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
+    let data = ptr_into_slice(data, size);
     if let Some(image) = from_image_slice(data, width as i32, height as i32) {
         context.context.draw_image_dx_dy(&image, dx, dy);
     }
@@ -2394,7 +2395,7 @@ pub extern "C" fn canvas_native_context_draw_image_dx_dy_dw_dh(
 ) {
     let context = unsafe { &mut *context };
 
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
+    let data = ptr_into_slice(data, size);
     if let Some(image) = from_image_slice(data, width as i32, height as i32) {
         context
             .context
@@ -2418,7 +2419,7 @@ pub extern "C" fn canvas_native_context_draw_image(
     d_width: f32,
     d_height: f32,
 ) {
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
+    let data = ptr_into_slice(data, size);
     if let Some(image) = from_image_slice(data, width as i32, height as i32) {
         let context = unsafe { &mut *context };
         context.context.draw_image_src_xywh_dst_xywh(
@@ -2435,7 +2436,7 @@ pub extern "C" fn canvas_native_context_draw_image_encoded_dx_dy(
     dx: f32,
     dy: f32,
 ) {
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
+    let data = ptr_into_slice(data, size);
     if let Some(image) = from_image_slice_encoded(data) {
         let context = unsafe { &mut *context };
         let width = image.width() as f32;
@@ -2456,7 +2457,7 @@ pub extern "C" fn canvas_native_context_draw_image_encoded_dx_dy_dw_dh(
     d_width: f32,
     d_height: f32,
 ) {
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
+    let data = ptr_into_slice(data, size);
     if let Some(image) = from_image_slice_encoded(data) {
         let context = unsafe { &mut *context };
         let width = image.width() as f32;
@@ -2481,7 +2482,7 @@ pub extern "C" fn canvas_native_context_draw_image_encoded(
     d_width: f32,
     d_height: f32,
 ) {
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
+    let data = ptr_into_slice(data, size);
     if let Some(image) = from_image_slice_encoded(data) {
         let context = unsafe { &mut *context };
         context.context.draw_image_src_xywh_dst_xywh(
@@ -2699,19 +2700,19 @@ pub extern "C" fn canvas_native_context_draw_atlas(
 ) {
     assert!(!context.is_null());
 
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
+    let data = ptr_into_slice(data, size);
     if let (Some(image), Ok(blend_mode)) = (
         from_image_slice(data, width as i32, height as i32),
         CompositeOperationType::try_from(blend_mode),
     ) {
         let context = unsafe { &mut *context };
 
-        let xform = unsafe { std::slice::from_raw_parts(xform, xform_size) };
-        let tex = unsafe { std::slice::from_raw_parts(tex, tex_size) };
+        let xform = ptr_into_slice(xform, xform_size);
+        let tex = ptr_into_slice(tex, tex_size);
         let mut colors_value: Option<Vec<&CStr>> = None;
 
         if !colors.is_null() {
-            let values = unsafe { std::slice::from_raw_parts(colors, colors_size) };
+            let values = ptr_into_slice(colors, colors_size);
             let values: Vec<_> = values
                 .iter()
                 .map(|value| unsafe { CStr::from_ptr(*value) })
@@ -2740,19 +2741,19 @@ pub extern "C" fn canvas_native_context_draw_atlas_encoded(
 ) {
     assert!(!context.is_null());
 
-    let data = unsafe { std::slice::from_raw_parts(data, size) };
+    let data = ptr_into_slice(data, size);
     if let (Some(image), Ok(blend_mode)) = (
         from_image_slice_encoded(data),
         CompositeOperationType::try_from(blend_mode),
     ) {
         let context = unsafe { &mut *context };
 
-        let xform = unsafe { std::slice::from_raw_parts(xform, xform_size) };
-        let tex = unsafe { std::slice::from_raw_parts(tex, tex_size) };
+        let xform = ptr_into_slice(xform, xform_size);
+        let tex = ptr_into_slice(tex, tex_size);
         let mut colors_value: Option<Vec<&CStr>> = None;
 
         if !colors.is_null() {
-            let values = unsafe { std::slice::from_raw_parts(colors, colors_size) };
+            let values = ptr_into_slice(colors, colors_size);
             let values: Vec<_> = values
                 .iter()
                 .map(|value| unsafe { CStr::from_ptr(*value) })
@@ -2835,8 +2836,8 @@ unsafe fn atlas_rects<'a>(
         return (&[], &[]);
     }
     (
-        std::slice::from_raw_parts(xform, xform_size),
-        std::slice::from_raw_parts(tex, tex_size),
+        ptr_into_slice(xform, xform_size),
+        ptr_into_slice(tex, tex_size),
     )
 }
 
@@ -2845,7 +2846,7 @@ unsafe fn atlas_colors<'a>(colors: *const *const c_char, colors_size: usize) -> 
         return None;
     }
     Some(
-        std::slice::from_raw_parts(colors, colors_size)
+        ptr_into_slice(colors, colors_size)
             .iter()
             .map(|value| CStr::from_ptr(*value))
             .collect(),
@@ -2874,13 +2875,13 @@ pub extern "C" fn canvas_native_context_draw_vertices(
 
     let context = unsafe { &*context };
     context.make_current();
-    let vertices = unsafe { std::slice::from_raw_parts(vertices, vertices_size) };
-    let indices = unsafe { std::slice::from_raw_parts(indices, indices_size) };
-    let textures = unsafe { std::slice::from_raw_parts(textures, textures_size) };
+    let vertices = ptr_into_slice(vertices, vertices_size);
+    let indices = ptr_into_slice(indices, indices_size);
+    let textures = ptr_into_slice(textures, textures_size);
     let mut colors_value: Option<Vec<&CStr>> = None;
 
     if !colors.is_null() {
-        let values = unsafe { std::slice::from_raw_parts(colors, colors_size) };
+        let values = ptr_into_slice(colors, colors_size);
         let values: Vec<_> = values
             .iter()
             .map(|value| unsafe { CStr::from_ptr(*value) })
@@ -3226,7 +3227,7 @@ pub extern "C" fn canvas_native_context_round_rect(
     radii: *const f32,
     size: usize,
 ) {
-    let radii = unsafe { std::slice::from_raw_parts(radii, size) };
+    let radii = ptr_into_slice(radii, size);
     let context = unsafe { &mut *context };
 
     let size = radii.len();

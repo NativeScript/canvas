@@ -1,6 +1,7 @@
 mod gl;
 mod mtl;
 
+use canvas_core::ffi::{ptr_into_slice, ptr_into_slice_mut};
 pub use mtl::*;
 
 pub use gl::*;
@@ -308,7 +309,7 @@ pub extern "C" fn canvas_native_ios_image_asset_load_from_bytes(
     let asset = asset as *const ImageAsset;
     let asset = unsafe { &*asset };
 
-    let bytes = unsafe { std::slice::from_raw_parts(bytes as _, size) };
+    let bytes = ptr_into_slice(bytes, size);
     asset.load_from_bytes(bytes)
 }
 
@@ -335,7 +336,7 @@ pub extern "C" fn canvas_native_ios_image_asset_load_from_raw_bytes(
         return false;
     }
 
-    let bytes = unsafe { std::slice::from_raw_parts(bytes as _, size) };
+    let bytes = ptr_into_slice(bytes, size);
     asset.load_from_raw_bytes_premultiplied(width, height, 4, bytes.to_vec())
 }
 
@@ -356,7 +357,7 @@ pub extern "C" fn canvas_native_ios_context_create_pattern_raw(
 
     let context = unsafe { &mut *context };
 
-    let bytes = unsafe { std::slice::from_raw_parts(bytes as _, size) };
+    let bytes = ptr_into_slice(bytes, size);
 
     if let Some(image) = from_image_slice(bytes, width, height) {
         let repetition = unsafe { CStr::from_ptr(repetition).to_string_lossy() };
@@ -416,7 +417,7 @@ pub extern "C" fn canvas_native_ios_context_draw_image_dx_dy_with_bytes(
     dx: f32,
     dy: f32,
 ) -> bool {
-    let bytes = unsafe { std::slice::from_raw_parts(bytes as _, size) };
+    let bytes = ptr_into_slice(bytes, size);
     draw_image(
         context, bytes, width, height, 0.0, 0.0, width, height, dx, dy, width, height,
     )
@@ -434,7 +435,7 @@ pub extern "C" fn canvas_native_ios_context_draw_image_dx_dy_dw_dh_with_bytes(
     d_width: f32,
     d_height: f32,
 ) -> bool {
-    let bytes = unsafe { std::slice::from_raw_parts(bytes as _, size) };
+    let bytes = ptr_into_slice(bytes, size);
     draw_image(
         context, bytes, width, height, 0.0, 0.0, width, height, dx, dy, d_width, d_height,
     )
@@ -456,7 +457,7 @@ pub extern "C" fn canvas_native_ios_context_draw_image_with_bytes(
     d_width: f32,
     d_height: f32,
 ) -> bool {
-    let bytes = unsafe { std::slice::from_raw_parts(bytes as _, size) };
+    let bytes = ptr_into_slice(bytes, size);
     draw_image(
         context, bytes, width, height, sx, sy, s_width, s_height, dx, dy, d_width, d_height,
     )
@@ -506,7 +507,7 @@ pub extern "C" fn canvas_native_ios_context_draw_image_dx_dy_with_bgra_bytes(
     dx: f32,
     dy: f32,
 ) -> bool {
-    let bytes = unsafe { std::slice::from_raw_parts(bytes as _, size) };
+    let bytes = ptr_into_slice(bytes, size);
     draw_image_bgra(
         context, bytes, width, height, 0.0, 0.0, width, height, dx, dy, width, height,
     )
@@ -525,7 +526,7 @@ pub extern "C" fn canvas_native_ios_context_draw_image_dx_dy_dw_dh_with_bgra_byt
     d_width: f32,
     d_height: f32,
 ) -> bool {
-    let bytes = unsafe { std::slice::from_raw_parts(bytes as _, size) };
+    let bytes = ptr_into_slice(bytes, size);
     draw_image_bgra(
         context, bytes, width, height, 0.0, 0.0, width, height, dx, dy, d_width, d_height,
     )
@@ -548,7 +549,7 @@ pub extern "C" fn canvas_native_ios_context_draw_image_with_bgra_bytes(
     d_width: f32,
     d_height: f32,
 ) -> bool {
-    let bytes = unsafe { std::slice::from_raw_parts(bytes as _, size) };
+    let bytes = ptr_into_slice(bytes, size);
     draw_image_bgra(
         context, bytes, width, height, sx, sy, s_width, s_height, dx, dy, d_width, d_height,
     )
@@ -622,7 +623,7 @@ pub extern "C" fn canvas_native_ios_context_custom_with_buffer_flush(
         let context = context as *mut CanvasRenderingContext2D;
         let context = &mut *context;
 
-        let data = std::slice::from_raw_parts_mut(bytes, size);
+        let data = ptr_into_slice_mut(bytes, size);
         let mut surface = skia_safe::surfaces::wrap_pixels(&info, data, None, None).unwrap();
         
         {
@@ -696,7 +697,7 @@ pub extern "C" fn canvas_native_ios_webgl_tex_image_2d(
     if context == 0 {
         return;
     }
-    let bytes = unsafe { std::slice::from_raw_parts(bytes as _, size) };
+    let bytes = ptr_into_slice(bytes, size);
 
     let gl_context = context as *mut WebGLState;
     let gl_context = unsafe { &*gl_context };
@@ -761,7 +762,7 @@ pub extern "C" fn canvas_native_ios_webgl_tex_sub_image_2d(
     if context == 0 {
         return;
     }
-    let bytes = unsafe { std::slice::from_raw_parts(bytes as _, size) };
+    let bytes = ptr_into_slice(bytes, size);
 
     let gl_context = context as *mut WebGLState;
     let gl_context = unsafe { &*gl_context };

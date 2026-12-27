@@ -1,3 +1,4 @@
+use canvas_core::ffi::ptr_into_slice;
 use std::borrow::Cow;
 use std::ffi::CStr;
 use std::os::raw::c_char;
@@ -274,7 +275,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_render_bundle_encoder_set_bind_gro
     };
 
     if !dynamic_offsets.is_null() && dynamic_offsets_size > 0 {
-        let dynamic_offsets = std::slice::from_raw_parts(dynamic_offsets, dynamic_offsets_size);
+        let dynamic_offsets = ptr_into_slice(dynamic_offsets, dynamic_offsets_size);
 
         let start = dynamic_offsets_start;
         let len = dynamic_offsets_length;

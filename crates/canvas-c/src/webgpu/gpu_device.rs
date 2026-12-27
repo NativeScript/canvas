@@ -764,7 +764,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_device_create_bind_group(
 
     let device = unsafe { &*device };
 
-    let entries = std::slice::from_raw_parts(entries, size);
+    let entries = ptr_into_slice(entries, size);
 
     let label = ptr_into_label(label);
 
@@ -1004,7 +1004,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_device_create_pipeline_layout(
 
     let device = &*device;
 
-    let group_layouts = std::slice::from_raw_parts(group_layouts, size);
+    let group_layouts = ptr_into_slice(group_layouts, size);
 
     let group_layouts = group_layouts
         .iter()
@@ -1097,18 +1097,12 @@ pub unsafe extern "C" fn canvas_native_webgpu_device_create_render_bundle_encode
         }),
     };
 
-    let color_formats = if !descriptor.color_formats.is_null() && descriptor.color_formats_size > 0
-    {
-        unsafe {
-            std::slice::from_raw_parts(descriptor.color_formats, descriptor.color_formats_size)
-                .to_vec()
-                .into_iter()
-                .map(|v| Some(v.into()))
-                .collect::<Vec<_>>()
-        }
-    } else {
-        vec![]
-    };
+    let color_formats =
+        ptr_into_slice(descriptor.color_formats, descriptor.color_formats_size)
+            .iter()
+            .copied()
+            .map(|v| Some(v.into()))
+            .collect::<Vec<_>>();
 
     let desc = wgpu_core::command::RenderBundleEncoderDescriptor {
         label,
@@ -1424,7 +1418,7 @@ unsafe fn parse_render_pipeline_descriptor<'a>(
         };
 
         let targets = if !frag.targets.is_null() {
-            std::slice::from_raw_parts(frag.targets, frag.targets_size)
+            ptr_into_slice(frag.targets, frag.targets_size)
                 .iter()
                 .map(|target| Some((*target).into()))
                 .collect::<Vec<Option<wgt::ColorTargetState>>>()
@@ -1480,12 +1474,12 @@ unsafe fn parse_render_pipeline_descriptor<'a>(
     };
 
     let vertex_buffers = if !vertex.buffers.is_null() {
-        let buffers = std::slice::from_raw_parts(vertex.buffers, vertex.buffers_size);
+        let buffers = ptr_into_slice(vertex.buffers, vertex.buffers_size);
         buffers
             .iter()
             .map(|layout| {
                 let attributes = if !layout.attributes.is_null() {
-                    std::slice::from_raw_parts(layout.attributes, layout.attributes_size)
+                    ptr_into_slice(layout.attributes, layout.attributes_size)
                         .iter()
                         .map(|attr| (*attr).into())
                         .collect::<Vec<wgt::VertexAttribute>>()
@@ -1685,17 +1679,12 @@ pub extern "C" fn canvas_native_webgpu_device_create_texture(
 
     let label = ptr_into_label(descriptor.label);
 
-    let view_formats = if !descriptor.view_formats.is_null() && descriptor.view_formats_size > 0 {
-        unsafe {
-            std::slice::from_raw_parts(descriptor.view_formats, descriptor.view_formats_size)
-                .to_vec()
-                .into_iter()
-                .map(|v| v.into())
-                .collect::<Vec<wgt::TextureFormat>>()
-        }
-    } else {
-        vec![]
-    };
+    let view_formats =
+        ptr_into_slice(descriptor.view_formats, descriptor.view_formats_size)
+            .iter()
+            .copied()
+            .map(|v| v.into())
+            .collect::<Vec<wgt::TextureFormat>>();
 
     let desc = wgpu_core::resource::TextureDescriptor {
         label,

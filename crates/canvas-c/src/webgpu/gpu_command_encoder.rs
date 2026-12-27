@@ -1,3 +1,4 @@
+use canvas_core::ffi::ptr_into_slice;
 use std::borrow::Cow;
 use std::sync::Arc;
 use std::{ffi::CStr, os::raw::c_char};
@@ -147,7 +148,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_command_encoder_begin_render_pass(
 
     let color_attachments = if !color_attachments.is_null() && color_attachments_size > 0 {
         let color_attachments =
-            std::slice::from_raw_parts(color_attachments, color_attachments_size);
+            ptr_into_slice(color_attachments, color_attachments_size);
         color_attachments
             .iter()
             .map(|value| {

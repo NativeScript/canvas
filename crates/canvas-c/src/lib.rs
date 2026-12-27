@@ -1,5 +1,6 @@
 #![allow(non_snake_case)]
 
+use canvas_core::ffi::ptr_into_slice;
 use std::ffi::CStr;
 use std::os::raw::c_char;
 
@@ -97,7 +98,7 @@ pub extern "C" fn canvas_native_font_add_family(
     filenames: *const *const c_char,
     length: usize,
 ) {
-    let names = unsafe { std::slice::from_raw_parts(filenames, length) };
+    let names = ptr_into_slice(filenames, length);
     let names = names
         .iter()
         .map(|value| unsafe { CStr::from_ptr(*value).to_string_lossy().to_string() })
@@ -124,7 +125,7 @@ pub extern "C" fn canvas_native_font_add_family_with_bytes(
     bytes: *const u8,
     length: usize,
 ) {
-    let font = unsafe { std::slice::from_raw_parts(bytes, length) };
+    let font = ptr_into_slice(bytes, length);
     if alias.is_null() {
         let _ = canvas_2d::context::drawing_text::global_fonts::FontLibrary::add_family_bytes(
             None,

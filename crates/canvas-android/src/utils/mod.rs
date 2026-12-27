@@ -219,7 +219,7 @@ impl ByteBuf {
     }
 
     pub fn as_slice<'a>(&self) -> &'a [u8] {
-        unsafe { std::slice::from_raw_parts(self.data, self.len) }
+        canvas_core::ffi::ptr_into_slice(self.data, self.len)
     }
 }
 

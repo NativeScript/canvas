@@ -1,3 +1,4 @@
+use canvas_core::ffi::{ptr_into_slice, ptr_into_slice_mut};
 use std::borrow::Cow;
 use std::ffi::{CStr, CString};
 use std::io::Read;
@@ -263,7 +264,7 @@ pub extern "C" fn canvas_native_image_asset_read_pixels_8888(
         return false;
     }
     let asset = unsafe { &*asset };
-    let dst = unsafe { std::slice::from_raw_parts_mut(dst, size) };
+    let dst = ptr_into_slice_mut(dst, size);
     asset.read_pixels_8888_into(bgra, premultiplied, dst, row_bytes)
 }
 
@@ -291,7 +292,7 @@ pub extern "C" fn canvas_native_image_asset_load_from_raw(
     array: *const u8,
     size: usize,
 ) -> bool {
-    let array = unsafe { std::slice::from_raw_parts(array, size) };
+    let array = ptr_into_slice(array, size);
     let asset = unsafe { &*asset };
     asset.load_from_raw_bytes(width, height, 4, array.to_vec())
 }
@@ -307,7 +308,7 @@ pub extern "C" fn canvas_native_image_asset_load_from_raw_premultiplied(
     if asset.is_null() || array.is_null() {
         return false;
     }
-    let array = unsafe { std::slice::from_raw_parts(array, size) };
+    let array = ptr_into_slice(array, size);
     let asset = unsafe { &*asset };
     asset.load_from_raw_bytes_premultiplied(width, height, 4, array.to_vec())
 }
@@ -318,7 +319,7 @@ pub extern "C" fn canvas_native_image_asset_load_from_raw_encoded(
     array: *const u8,
     size: usize,
 ) -> bool {
-    let array = unsafe { std::slice::from_raw_parts(array, size) };
+    let array = ptr_into_slice(array, size);
     let asset = unsafe { &*asset };
     asset.load_from_bytes(array)
 }

@@ -5,6 +5,7 @@ pub mod backend;
 pub mod device;
 pub mod emulated;
 pub mod graphics;
+pub mod headset;
 pub mod inline;
 pub mod math;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
@@ -17,11 +18,12 @@ mod openxr_input;
 mod openxr_renderer;
 mod orientation;
 pub mod packed;
+mod presses;
 mod screen_input;
 pub mod types;
 
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
 
@@ -29,6 +31,7 @@ use crate::backend::XrBackend;
 use crate::device::DeviceArBackend;
 use crate::emulated::EmulatedXrBackend;
 use crate::graphics::XrGraphicsBinding;
+use crate::headset::{HeadsetBackend, Pinch, XrHeadset};
 use crate::inline::InlineBackend;
 use crate::math::depth_from_zero;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
@@ -47,6 +50,7 @@ pub use orientation::set_screen_angle;
 enum Owner {
     Inline,
     DeviceAr,
+    Headset,
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
     OpenXr,
     Emulated,
@@ -60,6 +64,7 @@ pub struct XrRuntimeManager {
     webgpu_sessions: HashSet<u32>,
     inline: InlineBackend,
     device_ar: DeviceArBackend,
+    headset: HeadsetBackend,
     pub emulated: EmulatedXrBackend,
     #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
     openxr: OpenXrBackend,
@@ -86,6 +91,7 @@ impl XrRuntimeManager {
             webgpu_sessions: HashSet::new(),
             inline: Default::default(),
             device_ar: Default::default(),
+            headset: Default::default(),
             emulated: Default::default(),
             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
             openxr: Default::default(),
@@ -108,6 +114,9 @@ impl XrRuntimeManager {
                 Some(Owner::Emulated) => "emulated",
                 Some(Owner::DeviceAr) => "arkit",
                 _ if openxr_runtime.is_some() => "openxr",
+                _ if self.owner_for(XrSessionMode::ImmersiveVr) == Some(Owner::Headset) => {
+                    "compositor-services"
+                }
                 _ => "inline",
             },
             openxr_runtime,
@@ -118,6 +127,7 @@ impl XrRuntimeManager {
         match owner {
             Owner::Inline => &mut self.inline,
             Owner::DeviceAr => &mut self.device_ar,
+            Owner::Headset => &mut self.headset,
             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
             Owner::OpenXr => &mut self.openxr,
             Owner::Emulated => &mut self.emulated,
@@ -133,6 +143,7 @@ impl XrRuntimeManager {
             #[cfg(any(target_os = "windows", target_os = "linux", target_os = "android"))]
             Owner::OpenXr,
             Owner::DeviceAr,
+            Owner::Headset,
         ]
         .into_iter()
         .find(|&owner| self.backend(owner).is_session_supported(mode))
@@ -299,6 +310,16 @@ impl XrRuntimeManager {
             Some(Owner::DeviceAr) => self.device_ar.touch(session_id, pointer, phase, x, y),
             _ => {}
         }
+    }
+
+    /// See `headset`.
+    pub fn set_headset(&mut self, headset: impl XrHeadset + 'static) {
+        self.headset.headset = Some(Arc::new(headset));
+    }
+
+    /// A pinch seen by the headset: see `Presses::press`.
+    pub fn pinch(&mut self, pointer: i32, phase: u32, pinch: Option<Pinch>) {
+        self.headset.pinch(pointer, phase, pinch);
     }
 }
 

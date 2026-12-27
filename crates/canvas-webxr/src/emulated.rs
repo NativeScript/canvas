@@ -393,11 +393,7 @@ impl XrBackend for EmulatedXrBackend {
         if let XrSwapchainImages::Layered { .. } = init.images {
             session.gpu = binding.map(|binding| (swapchain_id, binding));
         }
-        Ok(XrSwapchainInfo {
-            swapchain_id,
-            width: session.swapchain.width,
-            height: session.swapchain.height,
-        })
+        Ok(XrSwapchainInfo::new(swapchain_id, &session.swapchain))
     }
 
     fn destroy_swapchain(&mut self, session_id: u32, swapchain_id: u32) {

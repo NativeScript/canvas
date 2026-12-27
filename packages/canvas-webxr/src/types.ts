@@ -141,6 +141,8 @@ export interface XRSwapchainInfo {
 	swapchainId: number;
 	width: number;
 	height: number;
+	/** In the texture's array. */
+	layers: number;
 }
 
 export interface XRNativePose {
@@ -217,6 +219,10 @@ export interface XRBackend {
 	runtimeInfo(): XRRuntimeInfo;
 	setEmulated?(enabled: boolean): void;
 	isSessionSupported(mode: XRSessionMode): boolean;
+	/** Of WebGPU layers. */
+	readonly preferredColorFormat?: string;
+	/** Awaited before `requestSession`. */
+	prepareSession?(mode: XRSessionMode, features: string[]): Promise<void>;
 	requestSession(mode: XRSessionMode, requiredFeatures: string[], optionalFeatures: string[]): XRSessionInfo;
 	endSession(sessionId: number): void;
 	updateRenderState(sessionId: number, depthNear: number, depthFar: number, inlineVerticalFov: number | null): void;

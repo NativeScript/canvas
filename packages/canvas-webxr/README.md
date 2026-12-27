@@ -90,14 +90,15 @@ The texture holds an earlier frame's image until it is drawn to, so start with `
 | --- | --- | --- | --- |
 | Android | Rotation sensors | OpenXR | OpenXR, on headsets with passthrough or a see-through display |
 | iOS | Core Motion | No | ARKit |
-| visionOS, tvOS, Mac Catalyst | Yes | No | No |
+| visionOS | Yes | Compositor Services, WebGPU only | No |
+| tvOS, Mac Catalyst | Yes | No | No |
 | Windows x64 | Yes | OpenXR (Direct3D) | OpenXR, on headsets with a see-through blend mode |
 | Linux | Yes | OpenXR | OpenXR, on headsets with a see-through blend mode |
 | Windows arm64, Xbox | Yes | No | No |
 
 `isSessionSupported()` answers for the device the app runs on. Without an OpenXR runtime, only `inline` is supported.
 
-Sessions render with WebGL and WebGL2, or with WebGPU when requested with the `webgpu` feature. On Windows, WebGPU sessions use Direct3D 12; on Android and Linux, Vulkan.
+Sessions render with WebGL and WebGL2, or with WebGPU when requested with the `webgpu` feature. On Windows, WebGPU sessions use Direct3D 12; on Android and Linux, Vulkan; on iOS and visionOS, Metal.
 
 ### Android
 
@@ -127,6 +128,21 @@ With WebGPU, configure the canvas with the device before `createProjectionLayer(
 ```ts
 context.configure({ device, format: binding.getPreferredColorFormat(), alphaMode: 'premultiplied' });
 ```
+
+### visionOS
+
+An immersive session is shown in a scene of the app. Add `CanvasWebXRSpace()` to `App_Resources/visionOS/src/NativeScriptApp.swift`; without it `immersive-vr` reports as not supported.
+
+```swift
+var body: some Scene {
+    NativeScriptMainWindow()
+    CanvasWebXRSpace()
+}
+```
+
+Sessions are drawn with WebGPU, so request the `webgpu` feature. The layer's color format is `bgra8unorm`, which is what `getPreferredColorFormat()` returns.
+
+The app's windows stay in view during the session. Pinches arrive as `transient-pointer` input sources: the target ray is where the person looked, and the grip is the hand. The simulator shows one view instead of two.
 
 ### Windows
 

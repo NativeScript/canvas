@@ -143,7 +143,7 @@ pub fn swapchain_texture(swapchain: u32, image: u32) -> Option<g_p_u_texture> {
 }
 
 fn swapchain(create: impl FnOnce(*mut f64) -> bool) -> Result<Float64Array> {
-  let mut out = vec![0.0; 3];
+  let mut out = vec![0.0; 4];
   if create(out.as_mut_ptr()) {
     return Ok(out.into());
   }

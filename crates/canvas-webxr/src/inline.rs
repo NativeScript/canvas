@@ -132,6 +132,7 @@ impl XrBackend for InlineBackend {
             swapchain_id,
             width: session.width,
             height: session.height,
+            layers: 1,
         })
     }
 

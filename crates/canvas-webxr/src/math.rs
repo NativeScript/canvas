@@ -152,6 +152,14 @@ impl RigidTransform {
     }
 }
 
+/// The shortest turn from -z, where rays point, to `direction`.
+pub fn facing(direction: [f64; 3]) -> [f64; 4] {
+    let [x, y, z] = direction;
+    let length = (x * x + y * y + z * z).sqrt();
+    // cross(-z, d) and 1 + dot(-z, d). Straight back has no shortest turn: any half turn will do.
+    normalize_quat([y / length, -x / length, 0.0, 1.0 - z / length]).unwrap_or([0.0, 1.0, 0.0, 0.0])
+}
+
 /// Column-major OpenGL / WebXR NDC `[-1, 1]` symmetric perspective projection matrix.
 pub fn perspective_symmetric(vfov_rad: f64, aspect: f64, near: f64, far: f64) -> [f64; 16] {
     let vfov = vfov_rad.clamp(0.01, std::f64::consts::PI - 0.01);

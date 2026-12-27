@@ -115,6 +115,8 @@ export class GPUDevice extends EventTarget {
 	[native_];
 	private _lost: Promise<GPUDeviceLostInfo>;
 	private _observerable: Observable;
+	__destroyed = false;
+	__canvasContext: any = null;
 	constructor() {
 		super();
 		this._observerable = fromObject({});
@@ -203,7 +205,16 @@ export class GPUDevice extends EventTarget {
 		return new GPUSupportedFeatures(this.native.features);
 	}
 
+	get __xrCompatible(): boolean {
+		return this[adapter_]?.__xrCompatible === true;
+	}
+
+	__wrapTexture(texture: any): GPUTexture | null {
+		return GPUTexture.fromNative(texture);
+	}
+
 	destroy() {
+		this.__destroyed = true;
 		this.native.destroy();
 	}
 

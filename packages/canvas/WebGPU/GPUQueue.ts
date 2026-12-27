@@ -4,6 +4,7 @@ import { GPUBuffer } from './GPUBuffer';
 import { GPUCommandBuffer } from './GPUCommandBuffer';
 import { GPUImageCopyExternalImage, GPUImageCopyTexture, GPUImageCopyTextureTagged, GPUImageDataLayout } from './Interfaces';
 import { GPUExtent3D } from './Types';
+import { parseOrigin } from './Utils';
 import { isCanvasView, isOffscreenCanvas } from '../Canvas/utils';
 import { elementAsset, resolveElementSource } from '../Canvas/drawable/common';
 
@@ -162,7 +163,7 @@ export class GPUQueue {
 		}
 
 		if (source.origin) {
-			src.origin = { ...source.origin };
+			src.origin = parseOrigin(source.origin);
 		}
 
 		const dst: GPUImageCopyTextureTagged = {
@@ -182,7 +183,7 @@ export class GPUQueue {
 		}
 
 		if (destination.origin) {
-			dst.origin = { ...destination.origin };
+			dst.origin = parseOrigin(destination.origin);
 		}
 
 		if (typeof destination.premultipliedAlpha === 'boolean') {
@@ -275,6 +276,9 @@ export class GPUQueue {
 			...destination,
 			texture: destination.texture[native_],
 		};
+		if (destination.origin) {
+			dst.origin = parseOrigin(destination.origin);
+		}
 		let ext: GPUExtent3D;
 		if (Array.isArray(size)) {
 			ext = {

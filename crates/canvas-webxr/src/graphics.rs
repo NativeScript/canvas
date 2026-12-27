@@ -1,86 +1,115 @@
-//! The WebGL context a layer renders with, which lives in another native library.
+//! The WebGL context or WebGPU device a layer renders with, which canvas-c supplies.
 
 use std::ffi::c_void;
 
-/// Keeps the context alive.
-pub struct XrGraphicsBinding {
-    pub egl_display: *mut c_void,
-    pub egl_config: *mut c_void,
-    pub egl_context: *mut c_void,
-    pub d3d11_device: *mut c_void,
-    /// A reference to the context, which `release` gives back.
-    pub state: *mut c_void,
-    /// Runs the callback on the context's thread, with it current, and waits.
-    pub run: fn(*mut c_void, extern "C" fn(*mut c_void), *mut c_void),
-    pub release: fn(*mut c_void),
+#[derive(Debug, Clone, Copy)]
+pub enum XrGraphicsDevice {
+    /// Not one a headset can share: GL without EGL, Metal.
+    Unshared,
+    Egl {
+        display: *mut c_void,
+        config: *mut c_void,
+        context: *mut c_void,
+    },
+    D3D11 {
+        device: *mut c_void,
+    },
+    Vulkan {
+        instance: *const c_void,
+        physical_device: *const c_void,
+        device: *const c_void,
+        queue_family: u32,
+        queue: u32,
+    },
+    D3D12 {
+        device: *mut c_void,
+        queue: *mut c_void,
+    },
 }
 
-// The context's own thread does the work, through `run`.
+pub trait XrGraphicsContext {
+    /// Not for use inside `call`.
+    fn device(&self) -> XrGraphicsDevice;
+
+    /// The same for every binding of one context or device.
+    fn id(&self) -> usize;
+
+    /// Runs `call` where the context is current, or where the device's queue may be used, after
+    /// what JS did before, and waits for it.
+    fn call(&self, call: &mut dyn FnMut());
+
+    /// The runtime is about to take back an image of `swapchain`.
+    fn image_drawn(&self, _swapchain: u32, _image: usize) {}
+
+    /// The images of `swapchain` are about to be destroyed.
+    fn images_expired(&self, _swapchain: u32) {}
+}
+
+/// Keeps the context alive.
+pub struct XrGraphicsBinding(Box<dyn XrGraphicsContext>);
+
+// The context's own thread does the work, through `call`.
 unsafe impl Send for XrGraphicsBinding {}
 
 impl XrGraphicsBinding {
-    pub fn is_same_context(&self, other: &Self) -> bool {
-        self.state == other.state
+    pub fn new(context: impl XrGraphicsContext + 'static) -> Self {
+        Self(Box::new(context))
     }
 
-    /// Runs `f` on the context's thread, with the context current, and waits for it.
+    pub fn is_same_context(&self, other: &Self) -> bool {
+        self.id() == other.id()
+    }
+
     pub fn run<R>(&self, f: impl FnOnce() -> R) -> R {
-        struct Call<F, R> {
-            f: Option<F>,
-            result: Option<R>,
-        }
-
-        extern "C" fn call<F: FnOnce() -> R, R>(data: *mut c_void) {
-            let call = unsafe { &mut *(data as *mut Call<F, R>) };
-            if let Some(f) = call.f.take() {
-                call.result = Some(f());
-            }
-        }
-
-        fn callback<F: FnOnce() -> R, R>(_: &F) -> extern "C" fn(*mut c_void) {
-            call::<F, R>
-        }
-
-        let callback = callback(&f);
-        let mut call = Call {
-            f: Some(f),
-            result: None,
-        };
-        (self.run)(self.state, callback, &mut call as *mut _ as *mut c_void);
-        call.result.expect("the WebGL context did not run the call")
+        let mut f = Some(f);
+        let mut result = None;
+        self.call(&mut || result = f.take().map(|f| f()));
+        result.expect("the graphics context did not run the call")
     }
 }
 
-impl Drop for XrGraphicsBinding {
-    fn drop(&mut self) {
-        (self.release)(self.state);
+impl std::ops::Deref for XrGraphicsBinding {
+    type Target = dyn XrGraphicsContext;
+
+    fn deref(&self) -> &Self::Target {
+        &*self.0
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
+    use std::rc::Rc;
 
-    fn run(_: *mut c_void, callback: extern "C" fn(*mut c_void), data: *mut c_void) {
-        callback(data)
+    struct Context(Rc<Cell<bool>>);
+
+    impl XrGraphicsContext for Context {
+        fn device(&self) -> XrGraphicsDevice {
+            XrGraphicsDevice::Unshared
+        }
+
+        fn id(&self) -> usize {
+            Rc::as_ptr(&self.0) as usize
+        }
+
+        fn call(&self, call: &mut dyn FnMut()) {
+            call();
+        }
     }
-    fn release(released: *mut c_void) {
-        unsafe { *(released as *mut bool) = true };
+
+    impl Drop for Context {
+        fn drop(&mut self) {
+            self.0.set(true);
+        }
     }
 
     #[test]
     fn a_binding_runs_calls_with_the_context_and_lets_it_go() {
-        let null = std::ptr::null_mut();
-        let mut released = false;
-        let binding = XrGraphicsBinding {
-            egl_display: null,
-            egl_config: null,
-            egl_context: null,
-            d3d11_device: null,
-            state: &mut released as *mut _ as *mut c_void,
-            run,
-            release,
-        };
+        let released = Rc::new(Cell::new(false));
+        let binding = XrGraphicsBinding::new(Context(released.clone()));
+        let other = XrGraphicsBinding::new(Context(Rc::default()));
+        assert!(!binding.is_same_context(&other));
         let mut touched = false;
         let result = binding.run(|| {
             touched = true;
@@ -89,6 +118,6 @@ mod tests {
         assert!(touched);
         assert_eq!(result, 7);
         drop(binding);
-        assert!(released);
+        assert!(released.get());
     }
 }

@@ -1,14 +1,3 @@
-//! visionOS requestAnimationFrame backend.
-//!
-//! The `display-link` crate (used by the iOS backend) is hard-gated to
-//! `target_os = "ios"` / `"macos"`, so it produces nothing on visionOS. CADisplayLink
-//! *is* available on visionOS, so this implements the same `Raf` surface as
-//! `raf::ios` directly on top of `objc2-quartz-core`'s `CADisplayLink`.
-//!
-//! The public API mirrors `raf/ios.rs` exactly (`new`, `start`, `stop`,
-//! `wait_until_idle`, `clear_callback`, `started`) so `canvas-c`'s FFI layer is
-//! platform-agnostic.
-
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -57,9 +46,7 @@ define_class!(
     }
 );
 
-/// Owns the CADisplayLink. Shared via `Arc` so cloned `Raf` handles share one link and
-/// `invalidate()` runs exactly once, when the last handle is dropped (mirrors how
-/// `raf/ios.rs` shares its `DisplayLink` through `Arc`).
+/// Shared by the clones of a `Raf`, so `invalidate()` runs once, when the last is dropped.
 struct Inner {
     display_link: Retained<CADisplayLink>,
     // Kept alive for the lifetime of the link (CADisplayLink also retains its target).
@@ -75,7 +62,7 @@ impl Drop for Inner {
 }
 
 // CADisplayLink/target are !Send/!Sync; the callback only fires on the run loop thread it
-// was scheduled on (the main thread). Matches the unsafe posture of raf/ios.rs.
+// was scheduled on.
 unsafe impl Send for Inner {}
 unsafe impl Sync for Inner {}
 
@@ -89,7 +76,7 @@ pub struct Raf {
     after_frame_pending: Arc<AtomicBool>,
 }
 
-// The closure is not required to be Send/Sync (matches raf/ios.rs).
+// The closure is not required to be Send/Sync.
 unsafe impl Send for Raf {}
 unsafe impl Sync for Raf {}
 

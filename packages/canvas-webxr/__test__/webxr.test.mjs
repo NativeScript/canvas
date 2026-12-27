@@ -14,7 +14,7 @@ const { outputFiles } = await build({
 });
 const webxr = await import('data:text/javascript;base64,' + Buffer.from(outputFiles[0].text).toString('base64'));
 
-const { xr, createXRSystem, createDOMException, mapNativeError, InlineFallbackBackend, NativeBackend, installWebXRGlobals, __setXRBackendForTesting, XRSystem, XRSession, XRFrame, XRSpace, XRReferenceSpace, XRBoundedReferenceSpace, XRRigidTransform, XRPose, XRViewerPose, XRView, XRViewport, XRLayer, XRWebGLLayer, XRRenderState, XRInputSource, XRInputSourceArray, XRSessionEvent, XRInputSourceEvent, XRInputSourcesChangeEvent, XRReferenceSpaceEvent, perspectiveFromVerticalFov } = webxr;
+const { xr, createXRSystem, createDOMException, mapNativeError, InlineFallbackBackend, NativeBackend, installWebXRGlobals, __setXRBackendForTesting, XRSystem, XRSession, XRFrame, XRSpace, XRReferenceSpace, XRBoundedReferenceSpace, XRRigidTransform, XRPose, XRViewerPose, XRView, XRViewport, XRLayer, XRWebGLLayer, XRGPUBinding, XRRenderState, XRInputSource, XRInputSourceArray, XRSessionEvent, XRInputSourceEvent, XRInputSourcesChangeEvent, XRReferenceSpaceEvent, perspectiveFromVerticalFov } = webxr;
 
 /**
  * Deterministic emulated XRBackend for comprehensive W3C WebXR testing.
@@ -1266,7 +1266,7 @@ test('XRWebGLLayer.__destroy deactivates opaque FBO before marking destroyed', a
 	const gl = createMockWebGLContext({ xrCompatible: true });
 	const layer = new XRWebGLLayer(session, gl);
 
-	layer.__setActive(true);
+	layer.__beginFrame({ colorTexture: 0 });
 	assert.equal(layer.framebuffer.active, true);
 	gl.log.length = 0;
 
@@ -1413,6 +1413,51 @@ test('an AR layer that is the canvas has no framebuffer, follows its size, and f
 	]);
 	await session.end();
 	assert.equal(listeners.size, 0);
+});
+
+test('a WebGPU AR layer draws to the canvas configured with its device', async () => {
+	const base = createMockEmulatedBackend();
+	const backend = {
+		...base,
+		requestSession: (mode) => ({ ...base.requestSession(mode, [], []), enabledFeatures: ['viewer', 'local', 'webgpu'], rendersToCanvas: true }),
+	};
+	const session = await createXRSystem(backend).requestSession('immersive-ar', { requiredFeatures: ['webgpu'] });
+	const device = {
+		__xrCompatible: true,
+		depths: [],
+		createTexture({ size }) {
+			const texture = { size, destroyed: false, destroy: () => (texture.destroyed = true) };
+			this.depths.push(texture);
+			return texture;
+		},
+	};
+	const binding = new XRGPUBinding(session, device);
+	const init = { colorFormat: binding.getPreferredColorFormat(), depthStencilFormat: 'depth24plus' };
+	assert.throws(() => binding.createProjectionLayer(init), { name: 'InvalidStateError' });
+
+	const canvas = { width: 400, height: 200 };
+	device.__canvasContext = { canvas, getCurrentTexture: () => ({ format: 'bgra8unorm' }) };
+	const layer = binding.createProjectionLayer(init);
+	assert.equal(layer.textureArrayLength, 1);
+	session.updateRenderState({ layers: [layer] });
+	const space = await session.requestReferenceSpace('local');
+	const draw = () => new Promise((resolve) => session.requestAnimationFrame((_time, frame) => resolve(binding.getViewSubImage(layer, frame.getViewerPose(space).views[0]))));
+
+	const first = await draw();
+	assert.equal(first.colorTexture.format, 'bgra8unorm');
+	assert.deepEqual(first.depthStencilTexture.size, [400, 200, 1]);
+	Object.assign(canvas, { width: 200, height: 400 });
+	const second = await draw();
+	assert.notEqual(second.colorTexture, first.colorTexture);
+	assert.deepEqual(second.depthStencilTexture.size, [200, 400, 1]);
+	assert.ok(first.depthStencilTexture.destroyed);
+	await nextFrame(session);
+	assert.deepEqual(
+		base.endedFrames.map(({ rendered }) => rendered),
+		[true, true, false],
+	);
+	await session.end();
+	assert.ok(second.depthStencilTexture.destroyed);
 });
 
 test('bounded-floor is refused while no bounds are set up', async () => {

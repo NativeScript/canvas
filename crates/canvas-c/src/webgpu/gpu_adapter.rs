@@ -19,6 +19,9 @@ pub struct CanvasGPUAdapter {
     pub(crate) feature_level: wgt::FeatureLevel,
     pub(crate) features: Vec<&'static str>,
     pub(crate) limits: wgt::Limits,
+    /// Vulkan device extensions a headset needs.
+    #[cfg_attr(not(any(target_os = "linux", target_os = "android")), allow(dead_code))]
+    pub(crate) xr_extensions: Vec<&'static std::ffi::CStr>,
 }
 
 #[no_mangle]
@@ -88,11 +91,13 @@ pub extern "C" fn canvas_native_webgpu_adapter_request_adapter_info(
 }
 
 /// `Adapter::request_device` with VK_KHR_external_semaphore_fd, which GL frames and canvases
-/// shared with WebGPU synchronize with (`linux_video_frame`, `android_canvas_copy`).
+/// shared with WebGPU synchronize with (`linux_video_frame`, `android_canvas_copy`), and
+/// `required`.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn request_device_sharing_semaphores(
+fn request_device_with_extensions(
     adapter: &Arc<wgpu_core::instance::Adapter>,
     descriptor: &wgpu_core::device::DeviceDescriptor,
+    required: Vec<&'static std::ffi::CStr>,
 ) -> Result<
     (Arc<wgpu_core::device::Device>, Arc<wgpu_core::device::queue::Queue>),
     wgpu_core::instance::RequestDeviceError,
@@ -102,16 +107,21 @@ fn request_device_sharing_semaphores(
     };
     let mut descriptor = descriptor.clone();
     adapter.validate_device_descriptor(&mut descriptor)?;
-    let extension = ash::khr::external_semaphore_fd::NAME;
-    let supported = hal.physical_device_capabilities().supports_extension(extension);
+    let semaphores = ash::khr::external_semaphore_fd::NAME;
+    let mut extensions = required;
+    if hal.physical_device_capabilities().supports_extension(semaphores) {
+        extensions.push(semaphores);
+    }
     let open = unsafe {
         hal.open_with_callback(
             descriptor.required_features,
             &descriptor.required_limits,
             &descriptor.memory_hints,
             Some(Box::new(move |args: wgpu_hal::vulkan::CreateDeviceCallbackArgs| {
-                if supported && !args.extensions.contains(&extension) {
-                    args.extensions.push(extension);
+                for extension in extensions {
+                    if !args.extensions.contains(&extension) {
+                        args.extensions.push(extension);
+                    }
                 }
             })),
         )
@@ -176,6 +186,8 @@ pub extern "C" fn canvas_native_webgpu_adapter_request_device(
     let adapter_inner = Arc::clone(&adapter.adapter);
     let feature_level = adapter.feature_level;
     let instance = Arc::clone(&adapter.instance);
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    let xr_extensions = adapter.xr_extensions.clone();
     std::thread::spawn(move || {
         let descriptor = wgt::DeviceDescriptor {
             label: label.clone(),
@@ -202,7 +214,7 @@ pub extern "C" fn canvas_native_webgpu_adapter_request_device(
         let callback_data = callback_data as *mut c_void;
 
         #[cfg(any(target_os = "linux", target_os = "android"))]
-        let device = request_device_sharing_semaphores(&adapter_inner, &descriptor);
+        let device = request_device_with_extensions(&adapter_inner, &descriptor, xr_extensions);
         #[cfg(not(any(target_os = "linux", target_os = "android")))]
         let device = adapter_inner.request_device(&descriptor);
         match device {

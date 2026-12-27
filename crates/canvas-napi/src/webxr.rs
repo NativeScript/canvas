@@ -2,6 +2,7 @@
 //! and arguments.
 
 use std::ffi::CStr;
+use std::sync::Arc;
 
 use canvas_c::webxr;
 use canvas_webxr::packed::pack_session;
@@ -15,6 +16,8 @@ use napi_derive::napi;
 
 use crate::gl::web_g_l_rendering_context;
 use crate::gl2::web_g_l_2_rendering_context;
+use crate::gpu::device::g_p_u_device;
+use crate::gpu::texture::g_p_u_texture;
 
 fn throw(error: XrError) -> Error {
   Error::from_reason(error.to_string())
@@ -109,10 +112,39 @@ pub fn create_swapchain(
     Either::A(context) => context.state,
     Either::B(context) => context.state,
   });
+  swapchain(|out| unsafe {
+    webxr::canvas_native_webxr_create_swapchain(session, width, height, context, out)
+  })
+}
+
+/// `format` is an `XrColorFormat`, `usage` has GPUTextureUsage bits.
+#[napi(namespace = "webxr", js_name = "createGPUSwapchain")]
+pub fn create_gpu_swapchain(
+  session: u32,
+  width: u32,
+  height: u32,
+  device: ClassInstance<g_p_u_device>,
+  format: u32,
+  usage: u32,
+) -> Result<Float64Array> {
+  let device = Arc::as_ptr(&device.device);
+  swapchain(|out| unsafe {
+    webxr::canvas_native_webxr_create_gpu_swapchain(
+      session, width, height, device, format, usage, out,
+    )
+  })
+}
+
+/// The texture of a WebGPU layer for this frame.
+#[napi(namespace = "webxr")]
+pub fn swapchain_texture(swapchain: u32, image: u32) -> Option<g_p_u_texture> {
+  let texture = webxr::canvas_native_webxr_swapchain_texture(swapchain, image);
+  unsafe { g_p_u_texture::from_raw(texture) }
+}
+
+fn swapchain(create: impl FnOnce(*mut f64) -> bool) -> Result<Float64Array> {
   let mut out = vec![0.0; 3];
-  if unsafe {
-    webxr::canvas_native_webxr_create_swapchain(session, width, height, context, out.as_mut_ptr())
-  } {
+  if create(out.as_mut_ptr()) {
     return Ok(out.into());
   }
   let message = webxr::canvas_native_webxr_take_error();

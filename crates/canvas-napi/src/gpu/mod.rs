@@ -37,7 +37,7 @@ mod command_encoder;
 mod compute_pass_encoder;
 mod compute_pipeline;
 pub mod context;
-mod device;
+pub(crate) mod device;
 pub(crate) mod enums;
 mod external_texture;
 mod handle;
@@ -53,7 +53,7 @@ mod render_pass_encoder;
 mod render_pipeline;
 mod sampler;
 mod shader_module;
-mod texture;
+pub(crate) mod texture;
 mod texture_view;
 
 // One wgpu instance per process: adapters, devices and the surfaces host views create
@@ -84,7 +84,8 @@ extern "C" fn on_adapter(
 
 /// `requestAdapter` options: `powerPreference` as the WebGPU string (what packages/canvas
 /// passes) or the V8 bindings' int (1 low-power, 2 high-performance); `forceFallbackAdapter`
-/// (or packages/canvas's `isFallbackAdapter`); `featureLevel`; `nativeLimits` (non-standard).
+/// (or packages/canvas's `isFallbackAdapter`); `featureLevel`; `nativeLimits` (non-standard);
+/// `xrCompatible`.
 fn adapter_options(options: Option<&Unknown>) -> CanvasGPURequestAdapterOptions {
   let mut ret = CanvasGPURequestAdapterOptions::default();
   let Some(options) = options.filter(|options| is_object(options)) else {
@@ -107,6 +108,9 @@ fn adapter_options(options: Option<&Unknown>) -> CanvasGPURequestAdapterOptions 
   }
   if let Some(native) = field(options, c"nativeLimits") {
     ret.native_limits = as_bool(&native).unwrap_or(false);
+  }
+  if let Some(compatible) = field(options, c"xrCompatible") {
+    ret.xr_compatible = as_bool(&compatible).unwrap_or(false);
   }
   ret
 }
@@ -154,7 +158,7 @@ impl g_p_u {
 
   /// `requestAdapter(options, callback(error, adapter))`: `adapter` is null when there is none.
   #[napi(
-    ts_args_type = "options: { powerPreference?: string | number, forceFallbackAdapter?: boolean, isFallbackAdapter?: boolean, featureLevel?: string, nativeLimits?: boolean } | null | undefined, callback: (error: Error | null, adapter: GPUAdapter | null) => void"
+    ts_args_type = "options: { powerPreference?: string | number, forceFallbackAdapter?: boolean, isFallbackAdapter?: boolean, featureLevel?: string, nativeLimits?: boolean, xrCompatible?: boolean } | null | undefined, callback: (error: Error | null, adapter: GPUAdapter | null) => void"
   )]
   pub fn request_adapter(&self, options: Option<Unknown>, callback: AdapterCallback) -> Result<()> {
     let options = adapter_options(options.as_ref());

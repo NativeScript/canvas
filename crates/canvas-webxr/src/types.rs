@@ -152,7 +152,7 @@ js_enum!(XrEventKind {
     SqueezeEnd = "squeezeend",
 });
 
-/// The features a session has, one bit per `XrReferenceSpaceType`.
+/// The features a session has: one bit per `XrReferenceSpaceType`, then `CODES.feature` in codec.ts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct XrFeatures(pub u32);
 
@@ -162,6 +162,8 @@ impl XrFeatures {
     pub const LOCAL_FLOOR: Self = Self::of(XrReferenceSpaceType::LocalFloor);
     pub const BOUNDED_FLOOR: Self = Self::of(XrReferenceSpaceType::BoundedFloor);
     pub const UNBOUNDED: Self = Self::of(XrReferenceSpaceType::Unbounded);
+    /// The session is drawn with WebGPU, not WebGL.
+    pub const WEBGPU: Self = Self(1 << XrReferenceSpaceType::ALL.len());
 
     pub const fn of(space: XrReferenceSpaceType) -> Self {
         Self(1 << space as u8)
@@ -194,12 +196,14 @@ impl XrSessionInit {
 
     /// The features to enable out of `supported`; an error if a required one is missing.
     pub fn enable(&self, supported: XrFeatures) -> Result<XrFeatures, XrError> {
-        for &space in XrReferenceSpaceType::ALL {
-            let feature = XrFeatures::of(space);
+        let features = XrReferenceSpaceType::ALL
+            .iter()
+            .map(|&space| (XrFeatures::of(space), space.as_str()))
+            .chain([(XrFeatures::WEBGPU, "webgpu")]);
+        for (feature, name) in features {
             if self.required.contains(feature) && !supported.contains(feature) {
                 return Err(XrError::not_supported(format!(
-                    "Required feature '{}' is not supported",
-                    space.as_str()
+                    "Required feature '{name}' is not supported"
                 )));
             }
         }
@@ -235,6 +239,46 @@ pub struct XrSessionInfo {
     pub supported_frame_rates: Vec<f64>,
 }
 
+js_enum!(XrColorFormat {
+    Rgba8Unorm = "rgba8unorm",
+    Bgra8Unorm = "bgra8unorm",
+    Rgba16Float = "rgba16float",
+});
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum XrSwapchainImages {
+    /// Both eyes side by side in one GL texture.
+    SideBySide,
+    /// One WebGPU array layer per eye. `usage` has GPUTextureUsage bits.
+    Layered { format: XrColorFormat, usage: u32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct XrSwapchainInit {
+    pub width: u32,
+    pub height: u32,
+    pub images: XrSwapchainImages,
+}
+
+impl XrSwapchainInit {
+    /// Where an eye is drawn.
+    pub fn eye_viewport(&self, eye: usize) -> XrNativeViewport {
+        let Self { width, height, .. } = *self;
+        let half = (width / 2).max(1);
+        let (x, width) = match (self.images, eye) {
+            (XrSwapchainImages::Layered { .. }, _) => (0, width),
+            (XrSwapchainImages::SideBySide, 0) => (0, half),
+            (XrSwapchainImages::SideBySide, _) => (half, width - half),
+        };
+        XrNativeViewport {
+            x,
+            y: 0,
+            width,
+            height,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct XrSwapchainInfo {
     pub swapchain_id: u32,
@@ -256,7 +300,7 @@ pub struct XrNativePose {
     pub velocity: Option<XrVelocity>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct XrNativeViewport {
     pub x: u32,
     pub y: u32,
@@ -326,7 +370,7 @@ pub struct XrNativeFrame {
     pub floor_offset_y: f64,
     pub views: Vec<XrNativeView>,
     pub input_sources: Vec<XrNativeInputSource>,
-    /// GL name of the swapchain image to draw into; 0 if it isn't a GL texture.
+    /// The swapchain image to draw into: its GL name, or for WebGPU its number from 1. 0 for none.
     pub color_texture: u32,
     /// `ID3D11Texture2D*` on Windows. A user-space address, so a double holds it exactly.
     pub color_texture_d3d11: u64,

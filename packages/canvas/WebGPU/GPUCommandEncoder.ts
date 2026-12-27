@@ -7,7 +7,7 @@ import { GPUQuerySet } from './GPUQuerySet';
 import { GPURenderPassEncoder } from './GPURenderPassEncoder';
 import { GPUImageCopyBuffer, GPUImageCopyTexture, GPURenderPassColorAttachment, GPURenderPassDepthStencilAttachment, GPURenderPassDescriptor, GPURenderPassTimestampWrites } from './Interfaces';
 import { GPUExtent3D } from './Types';
-import { parseComputePassDescriptor, parseRenderPassDescriptor } from './Utils';
+import { parseComputePassDescriptor, parseOrigin, parseRenderPassDescriptor } from './Utils';
 
 export class GPUCommandEncoder {
 	[native_];
@@ -97,7 +97,7 @@ export class GPUCommandEncoder {
 		}
 
 		if (destination.origin) {
-			dst.origin = destination.origin;
+			dst.origin = parseOrigin(destination.origin);
 		}
 
 		let size: GPUExtent3D;
@@ -129,7 +129,7 @@ export class GPUCommandEncoder {
 		}
 
 		if (source.origin) {
-			src.origin = source.origin;
+			src.origin = parseOrigin(source.origin);
 		}
 
 		const dst: GPUImageCopyBuffer = {
@@ -174,7 +174,7 @@ export class GPUCommandEncoder {
 		}
 
 		if (source.origin) {
-			src.origin = source.origin;
+			src.origin = parseOrigin(source.origin);
 		}
 
 		const dst: GPUImageCopyTexture = {
@@ -190,7 +190,7 @@ export class GPUCommandEncoder {
 		}
 
 		if (destination.origin) {
-			dst.origin = destination.origin;
+			dst.origin = parseOrigin(destination.origin);
 		}
 
 		let size: GPUExtent3D;

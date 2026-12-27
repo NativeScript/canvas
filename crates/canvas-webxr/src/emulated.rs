@@ -12,8 +12,8 @@ use crate::types::{
     XrEnvironmentBlendMode, XrError, XrEventKind, XrEye, XrFeatures, XrHandedness,
     XrInteractionMode, XrNativeEvent, XrNativeFrame, XrNativeGamepad, XrNativeGamepadButton,
     XrNativeInputSource, XrNativePose, XrNativeView, XrNativeViewport, XrReferenceSpaceType,
-    XrSessionInfo, XrSessionInit, XrSessionMode, XrSwapchainInfo, XrTargetRayMode,
-    XrVisibilityState,
+    XrSessionInfo, XrSessionInit, XrSessionMode, XrSwapchainImages, XrSwapchainInfo,
+    XrSwapchainInit, XrTargetRayMode, XrVisibilityState,
 };
 
 const SUPPORTED_FRAME_RATES: [f64; 3] = [72.0, 90.0, 120.0];
@@ -42,8 +42,9 @@ struct EmulatedSession {
     inline_vertical_fov: f64,
     frame_rate: f64,
     viewer: RigidTransform,
-    width: u32,
-    height: u32,
+    swapchain: XrSwapchainInit,
+    /// The device a WebGPU layer draws with, and the layer's swapchain.
+    gpu: Option<(u32, XrGraphicsBinding)>,
     input_sources: Vec<EmulatedInputSource>,
     next_source_id: u32,
     events: Vec<XrNativeEvent>,
@@ -162,7 +163,19 @@ fn pose(transform: &RigidTransform, emulated_position: bool) -> XrNativePose {
     }
 }
 
+impl Drop for EmulatedSession {
+    fn drop(&mut self) {
+        self.drop_gpu();
+    }
+}
+
 impl EmulatedSession {
+    fn drop_gpu(&mut self) {
+        if let Some((id, binding)) = self.gpu.take() {
+            binding.images_expired(id);
+        }
+    }
+
     /// `position` from the viewer, facing the same way.
     fn beside_viewer(&self, position: [f64; 3]) -> RigidTransform {
         self.viewer.mul(&RigidTransform {
@@ -197,6 +210,7 @@ impl EmulatedSession {
     }
 
     fn views(&self) -> Vec<XrNativeView> {
+        let XrSwapchainInit { width, height, .. } = self.swapchain;
         if !self.mode.is_immersive() {
             return vec![XrNativeView {
                 eye: XrEye::None,
@@ -204,31 +218,25 @@ impl EmulatedSession {
                 orientation: self.viewer.orientation,
                 projection_matrix: perspective_symmetric(
                     self.inline_vertical_fov,
-                    self.width as f64 / self.height as f64,
+                    width as f64 / height as f64,
                     self.depth_near,
                     self.depth_far,
                 ),
                 viewport: XrNativeViewport {
                     x: 0,
                     y: 0,
-                    width: self.width,
-                    height: self.height,
+                    width,
+                    height,
                 },
                 recommended_viewport_scale: None,
             }];
         }
-        let half = (self.width / 2).max(1);
         // Wider towards the temples than the nose, as headset lenses are.
         [
-            (XrEye::Left, -HALF_IPD_METERS, [-0.82, 0.72], [0, half]),
-            (
-                XrEye::Right,
-                HALF_IPD_METERS,
-                [-0.72, 0.82],
-                [half, self.width - half],
-            ),
+            (XrEye::Left, -HALF_IPD_METERS, [-0.82, 0.72]),
+            (XrEye::Right, HALF_IPD_METERS, [-0.72, 0.82]),
         ]
-        .map(|(eye, offset, [left, right], [x, width])| {
+        .map(|(eye, offset, [left, right])| {
             let eye_pose = self.beside_viewer([offset, 0.0, 0.0]);
             XrNativeView {
                 eye,
@@ -242,12 +250,7 @@ impl EmulatedSession {
                     self.depth_near,
                     self.depth_far,
                 ),
-                viewport: XrNativeViewport {
-                    x,
-                    y: 0,
-                    width,
-                    height: self.height,
-                },
+                viewport: self.swapchain.eye_viewport((eye == XrEye::Right) as usize),
                 recommended_viewport_scale: Some(1.0),
             }
         })
@@ -266,8 +269,12 @@ impl XrBackend for EmulatedXrBackend {
         init: &XrSessionInit,
     ) -> Result<XrSessionInfo, XrError> {
         let mode = init.mode;
-        let features = init.enable(FEATURES)?;
         let immersive = mode.is_immersive();
+        let features = init.enable(if immersive {
+            FEATURES.with(XrFeatures::WEBGPU)
+        } else {
+            FEATURES
+        })?;
         let (width, height) = if immersive { (2048, 1024) } else { (1280, 720) };
         self.sessions.insert(
             session_id,
@@ -280,8 +287,12 @@ impl XrBackend for EmulatedXrBackend {
                 inline_vertical_fov: FRAC_PI_2,
                 frame_rate: DEFAULT_FRAME_RATE,
                 viewer: RigidTransform::identity(),
-                width,
-                height,
+                swapchain: XrSwapchainInit {
+                    width,
+                    height,
+                    images: XrSwapchainImages::SideBySide,
+                },
+                gpu: None,
                 input_sources: Vec::new(),
                 next_source_id: 1,
                 events: Vec::new(),
@@ -369,18 +380,40 @@ impl XrBackend for EmulatedXrBackend {
         &mut self,
         session_id: u32,
         swapchain_id: u32,
-        width: u32,
-        height: u32,
-        _binding: Option<XrGraphicsBinding>,
+        init: &XrSwapchainInit,
+        binding: Option<XrGraphicsBinding>,
     ) -> Result<XrSwapchainInfo, XrError> {
         let session = self.session(session_id)?;
-        session.width = width.max(2);
-        session.height = height.max(1);
+        session.swapchain = XrSwapchainInit {
+            width: init.width.max(2),
+            height: init.height.max(1),
+            ..*init
+        };
+        session.drop_gpu();
+        if let XrSwapchainImages::Layered { .. } = init.images {
+            session.gpu = binding.map(|binding| (swapchain_id, binding));
+        }
         Ok(XrSwapchainInfo {
             swapchain_id,
-            width: session.width,
-            height: session.height,
+            width: session.swapchain.width,
+            height: session.swapchain.height,
         })
+    }
+
+    fn destroy_swapchain(&mut self, session_id: u32, swapchain_id: u32) {
+        if let Ok(session) = self.session(session_id) {
+            if matches!(session.gpu, Some((id, _)) if id == swapchain_id) {
+                session.drop_gpu();
+            }
+        }
+    }
+
+    fn end_frame(&mut self, session_id: u32, _rendered: bool) {
+        if let Ok(session) = self.session(session_id) {
+            if let Some((id, binding)) = &session.gpu {
+                binding.image_drawn(*id, 0);
+            }
+        }
     }
 
     fn begin_frame(&mut self, session_id: u32) -> Option<XrNativeFrame> {
@@ -394,6 +427,7 @@ impl XrBackend for EmulatedXrBackend {
             frame.should_render = true;
             frame.viewer_pose = Some(pose(&session.viewer, !session.mode.is_immersive()));
             frame.views = session.views();
+            frame.color_texture = session.gpu.is_some() as u32;
         }
         Some(frame)
     }

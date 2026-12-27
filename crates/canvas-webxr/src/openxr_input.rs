@@ -2,7 +2,7 @@
 
 use openxr as xr;
 
-use crate::openxr_backend::{failed, native_pose, Graphics};
+use crate::openxr_backend::{failed, native_pose};
 use crate::types::{
     XrError, XrEventKind, XrHandedness, XrNativeEvent, XrNativeGamepad, XrNativeGamepadButton,
     XrNativeInputSource, XrTargetRayMode,
@@ -194,12 +194,12 @@ pub(crate) struct Input {
 impl Input {
     pub(crate) fn new(
         instance: &xr::Instance,
-        session: &xr::Session<Graphics>,
+        session: &xr::Session<xr::AnyGraphics>,
     ) -> Result<Self, XrError> {
         Self::build(instance, session).map_err(failed("set up its controllers"))
     }
 
-    fn build(instance: &xr::Instance, session: &xr::Session<Graphics>) -> xr::Result<Self> {
+    fn build(instance: &xr::Instance, session: &xr::Session<xr::AnyGraphics>) -> xr::Result<Self> {
         let paths = [
             instance.string_to_path("/user/hand/left")?,
             instance.string_to_path("/user/hand/right")?,
@@ -238,7 +238,7 @@ impl Input {
     pub(crate) fn profiles_changed(
         &mut self,
         instance: &xr::Instance,
-        session: &xr::Session<Graphics>,
+        session: &xr::Session<xr::AnyGraphics>,
     ) {
         for hand in &mut self.hands {
             let profile = session
@@ -269,7 +269,7 @@ impl Input {
 
     pub(crate) fn sources(
         &mut self,
-        session: &xr::Session<Graphics>,
+        session: &xr::Session<xr::AnyGraphics>,
         local: &xr::Space,
         time: xr::Time,
         events: &mut Vec<XrNativeEvent>,

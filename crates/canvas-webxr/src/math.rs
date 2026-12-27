@@ -194,6 +194,30 @@ pub fn perspective_symmetric(vfov_rad: f64, aspect: f64, near: f64, far: f64) ->
     ]
 }
 
+/// `projection` with WebGL's depth range, -1 to 1, between `near` and `far`.
+pub fn with_depth_range(mut projection: [f64; 16], near: f64, far: f64) -> [f64; 16] {
+    let (scale, offset) = if far.is_infinite() {
+        (-1.0, -2.0 * near)
+    } else {
+        (
+            -(far + near) / (far - near),
+            -2.0 * far * near / (far - near),
+        )
+    };
+    projection[10] = scale;
+    projection[14] = offset;
+    projection
+}
+
+/// From WebGL's depth range, -1 to 1, to WebGPU's, 0 to 1.
+pub fn depth_from_zero(mut projection: [f64; 16]) -> [f64; 16] {
+    for column in 0..4 {
+        let z = column * 4 + 2;
+        projection[z] = (projection[z] + projection[z + 1]) / 2.0;
+    }
+    projection
+}
+
 /// Column-major OpenGL / WebXR NDC `[-1, 1]` asymmetric frustum perspective projection matrix
 /// from OpenXR signed FOV angles in radians (`angle_left < 0 < angle_right`, `angle_down < 0 < angle_up`).
 pub fn perspective_asymmetric(

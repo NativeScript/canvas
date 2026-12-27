@@ -12,6 +12,10 @@ export interface NativeXRModule {
 	updateTargetFrameRate(session: number, rate: number): number;
 	boundsGeometry(session: number): Float64Array | null;
 	createSwapchain(session: number, width: number, height: number, context: any): Float64Array;
+	/** A swapchain with a texture layer per eye. */
+	createGPUSwapchain(session: number, width: number, height: number, device: any, format: number, usage: number): Float64Array;
+	/** The native GPUTexture of this frame, destroyed when the frame ends. */
+	swapchainTexture(swapchain: number, image: number): any;
 	destroySwapchain(session: number, swapchain: number): void;
 	/** How many values the frame takes; what fits goes into `out`. */
 	beginFrame(session: number, out: Float64Array): number;

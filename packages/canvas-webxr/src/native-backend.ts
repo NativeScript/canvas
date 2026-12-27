@@ -1,4 +1,4 @@
-import { CODES, decodeSession, FrameReader } from './codec';
+import { CODES, decodeSession, FEATURES, FrameReader } from './codec';
 import { createDOMException, mapNativeError } from './errors';
 import type { NativeXRModule } from './native-module';
 import type { XRBackend, XRHandedness, XRNativeEvent, XRNativeFrame, XRRuntimeInfo, XRSessionInfo, XRSessionMode, XRSwapchainInfo, XRTargetRayMode, XRVisibilityState } from './types';
@@ -16,7 +16,7 @@ export interface XRPlatformHooks {
 function featureMask(features: string[], required: boolean): number {
 	let mask = 0;
 	for (const feature of features) {
-		const bit = CODES.space.indexOf(feature as any);
+		const bit = FEATURES.indexOf(feature);
 		if (bit >= 0) {
 			mask |= 1 << bit;
 		} else if (required) {
@@ -83,8 +83,20 @@ export class NativeBackend implements XRBackend {
 	}
 
 	createSwapchain(sessionId: number, width: number, height: number, context: any): XRSwapchainInfo {
-		const [swapchainId, actualWidth, actualHeight] = this._call('OperationError', () => this._module.createSwapchain(sessionId, width, height, context?.native ?? context ?? null));
-		return { swapchainId, width: actualWidth, height: actualHeight };
+		return this._swapchain(() => this._module.createSwapchain(sessionId, width, height, context?.native ?? context ?? null));
+	}
+
+	createGPUSwapchain(sessionId: number, width: number, height: number, device: any, format: string, usage: number): XRSwapchainInfo {
+		return this._swapchain(() => this._module.createGPUSwapchain(sessionId, width, height, device.native, CODES.colorFormat.indexOf(format), usage));
+	}
+
+	swapchainTexture(swapchainId: number, image: number): any {
+		return this._module.swapchainTexture(swapchainId, image);
+	}
+
+	private _swapchain(create: () => Float64Array): XRSwapchainInfo {
+		const [swapchainId, width, height] = this._call('OperationError', create);
+		return { swapchainId, width, height };
 	}
 
 	destroySwapchain(sessionId: number, swapchainId: number) {

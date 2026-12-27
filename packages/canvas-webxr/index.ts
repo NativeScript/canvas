@@ -9,12 +9,10 @@ export function installWebXRGlobals(target: Record<string, any> = globalThis as 
 	installGlobalsWithSystem(target, xr);
 }
 
-/** @internal */
 export function __setXRBackendForTesting(backend: XRBackend): void {
 	xr.__setBackend(backend);
 }
 
-/** @internal */
 export function __getXRBackendForTesting(): XRBackend {
 	return xr.__getBackend();
 }

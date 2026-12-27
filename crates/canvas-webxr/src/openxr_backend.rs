@@ -1,44 +1,24 @@
 //! Immersive sessions through the OpenXR runtime. Its loader is opened at run time, so nothing
 //! changes for an app on a machine without one.
 //!
-//! WebXR has a session before it has a WebGL context, OpenXR the reverse. The OpenXR session is
-//! therefore made by the first layer, whose context it is bound to. From then on every call that
-//! may touch graphics runs on that context's thread.
+//! WebXR has a session before it has a WebGL context or WebGPU device, OpenXR the reverse. The
+//! OpenXR session is therefore made by the first layer, whose context it is bound to. From then on
+//! every call that may touch graphics runs where that context may be used.
 
 use openxr as xr;
 use parking_lot::Mutex;
 
 use crate::backend::XrBackend;
 use crate::emulated::rectangle;
-use crate::graphics::XrGraphicsBinding;
+use crate::graphics::{XrGraphicsBinding, XrGraphicsDevice};
 use crate::math::perspective_asymmetric;
 use crate::openxr_input::Input;
+use crate::openxr_renderer::{create_session, NewSession, Passthrough, Renderer, Shown};
 use crate::types::{
     XrEnvironmentBlendMode, XrError, XrEye, XrFeatures, XrInteractionMode, XrNativeEvent,
-    XrNativeFrame, XrNativePose, XrNativeView, XrNativeViewport, XrReferenceSpaceType,
-    XrSessionInfo, XrSessionInit, XrSessionMode, XrSwapchainInfo, XrVisibilityState,
+    XrNativeFrame, XrNativePose, XrNativeView, XrReferenceSpaceType, XrSessionInfo, XrSessionInit,
+    XrSessionMode, XrSwapchainInfo, XrSwapchainInit, XrVisibilityState,
 };
-
-#[cfg(target_os = "windows")]
-pub(crate) type Graphics = xr::D3D11;
-#[cfg(target_os = "android")]
-pub(crate) type Graphics = xr::OpenGlEs;
-#[cfg(target_os = "linux")]
-pub(crate) type Graphics = crate::openxr_egl::LinuxEglOpenGlEs;
-
-/// sRGB first: colours reach the swapchain encoded, as they do a canvas.
-#[cfg(target_os = "windows")]
-const FORMATS: [u32; 4] = [
-    29, // DXGI_FORMAT_R8G8B8A8_UNORM_SRGB
-    91, // DXGI_FORMAT_B8G8R8A8_UNORM_SRGB
-    28, // DXGI_FORMAT_R8G8B8A8_UNORM
-    87, // DXGI_FORMAT_B8G8R8A8_UNORM
-];
-#[cfg(not(target_os = "windows"))]
-const FORMATS: [u32; 2] = [
-    0x8C43, // GL_SRGB8_ALPHA8
-    0x8058, // GL_RGBA8
-];
 
 const STEREO: xr::ViewConfigurationType = xr::ViewConfigurationType::PRIMARY_STEREO;
 /// For runtimes that don't say where the floor is.
@@ -47,6 +27,13 @@ const FEATURES: XrFeatures = XrFeatures::VIEWER
     .with(XrFeatures::LOCAL)
     .with(XrFeatures::LOCAL_FLOOR)
     .with(XrFeatures::BOUNDED_FLOOR);
+
+/// A GPU, as `VkPhysicalDevice`, and the device extensions the headset needs, space separated.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub struct XrVulkanDevice {
+    pub physical_device: *const std::ffi::c_void,
+    pub extensions: String,
+}
 
 pub(crate) fn failed(what: &str) -> impl Fn(xr::sys::Result) -> XrError + '_ {
     move |error| XrError::operation(format!("OpenXR could not {what}: {error}"))
@@ -105,6 +92,16 @@ pub mod android {
 struct System {
     instance: xr::Instance,
     id: xr::SystemId,
+    /// Which APIs its sessions can be drawn with.
+    webgl: bool,
+    webgpu: bool,
+}
+
+/// How the room is seen.
+#[derive(Clone, Copy)]
+enum Environment {
+    Blend(xr::EnvironmentBlendMode),
+    Passthrough,
 }
 
 impl System {
@@ -114,26 +111,31 @@ impl System {
             |error: xr::sys::Result| XrError::not_supported(format!("No headset: {error}"));
         let available = entry.enumerate_extensions().map_err(unavailable)?;
         let mut enabled = xr::ExtensionSet::default();
+        enabled.fb_passthrough = available.fb_passthrough;
         #[cfg(target_os = "windows")]
-        let graphics = {
-            enabled.khr_d3d11_enable = true;
-            available.khr_d3d11_enable
+        let (webgl, webgpu) = {
+            enabled.khr_d3d11_enable = available.khr_d3d11_enable;
+            enabled.khr_d3d12_enable = available.khr_d3d12_enable;
+            (enabled.khr_d3d11_enable, enabled.khr_d3d12_enable)
         };
         #[cfg(target_os = "android")]
-        let graphics = {
-            enabled.khr_opengl_es_enable = true;
+        let (webgl, webgpu) = {
             enabled.khr_android_create_instance = available.khr_android_create_instance;
-            available.khr_opengl_es_enable
+            enabled.khr_opengl_es_enable = available.khr_opengl_es_enable;
+            enabled.khr_vulkan_enable = available.khr_vulkan_enable;
+            (enabled.khr_opengl_es_enable, enabled.khr_vulkan_enable)
         };
         #[cfg(target_os = "linux")]
-        let graphics = {
-            enabled.khr_opengl_es_enable = true;
-            enabled.mndx_egl_enable = true;
-            available.khr_opengl_es_enable && available.mndx_egl_enable
+        let (webgl, webgpu) = {
+            let egl = available.khr_opengl_es_enable && available.mndx_egl_enable;
+            enabled.khr_opengl_es_enable = egl;
+            enabled.mndx_egl_enable = egl;
+            enabled.khr_vulkan_enable = available.khr_vulkan_enable;
+            (egl, enabled.khr_vulkan_enable)
         };
-        if !graphics {
+        if !webgl && !webgpu {
             return Err(XrError::not_supported(
-                "The OpenXR runtime cannot be used from WebGL",
+                "The OpenXR runtime cannot be used from WebGL or WebGPU",
             ));
         }
         let app = xr::ApplicationInfo {
@@ -149,7 +151,41 @@ impl System {
         let id = instance
             .system(xr::FormFactor::HEAD_MOUNTED_DISPLAY)
             .map_err(unavailable)?;
-        Ok(Self { instance, id })
+        Ok(Self {
+            instance,
+            id,
+            webgl,
+            webgpu,
+        })
+    }
+
+    /// Meta's headsets show the room as a layer, not through a blend mode.
+    fn has_passthrough(&self) -> bool {
+        if self.instance.exts().fb_passthrough.is_none() {
+            return false;
+        }
+        let mut passthrough = xr::sys::SystemPassthroughPropertiesFB {
+            ty: xr::sys::SystemPassthroughPropertiesFB::TYPE,
+            next: std::ptr::null(),
+            supports_passthrough: xr::sys::FALSE,
+        };
+        let mut properties = xr::sys::SystemProperties::out(&mut passthrough as *mut _ as *mut _);
+        let result = unsafe {
+            (self.instance.fp().get_system_properties)(
+                self.instance.as_raw(),
+                self.id,
+                properties.as_mut_ptr(),
+            )
+        };
+        result.into_raw() >= 0 && passthrough.supports_passthrough == xr::sys::TRUE
+    }
+
+    fn environment(&self, mode: XrSessionMode) -> Option<Environment> {
+        if let Some(blend) = self.blend_mode(mode) {
+            return Some(Environment::Blend(blend));
+        }
+        (mode == XrSessionMode::ImmersiveAr && self.has_passthrough())
+            .then_some(Environment::Passthrough)
     }
 
     fn blend_mode(&self, mode: XrSessionMode) -> Option<xr::EnvironmentBlendMode> {
@@ -180,193 +216,89 @@ impl System {
                 )
             })
     }
-
-    fn create_session(
-        &self,
-        binding: &XrGraphicsBinding,
-    ) -> Result<
-        (
-            xr::Session<Graphics>,
-            xr::FrameWaiter,
-            xr::FrameStream<Graphics>,
-        ),
-        XrError,
-    > {
-        // Required before xrCreateSession, whatever the answer.
-        self.instance
-            .graphics_requirements::<Graphics>(self.id)
-            .map_err(failed("query its graphics requirements"))?;
-        #[cfg(target_os = "windows")]
-        let info = xr::d3d::SessionCreateInfoD3D11 {
-            device: binding.d3d11_device as *mut _,
-        };
-        #[cfg(target_os = "android")]
-        let info = xr::opengles::SessionCreateInfo::Android {
-            display: binding.egl_display as _,
-            config: binding.egl_config as _,
-            context: binding.egl_context as _,
-        };
-        #[cfg(target_os = "linux")]
-        let info = crate::openxr_egl::SessionCreateInfo {
-            display: binding.egl_display,
-            config: binding.egl_config,
-            context: binding.egl_context,
-        };
-        unsafe { self.instance.create_session::<Graphics>(self.id, &info) }
-            .map_err(failed("create a session"))
-    }
-}
-
-struct Swapchain {
-    id: u32,
-    handle: xr::Swapchain<Graphics>,
-    width: u32,
-    height: u32,
-    /// GL names, or `ID3D11Texture2D*` on Windows.
-    images: Vec<u64>,
 }
 
 /// Destroyed in this order.
 struct Running {
-    swapchain: Option<Swapchain>,
+    passthrough: Option<Passthrough>,
     input: Input,
     local: xr::Space,
     view: xr::Space,
     stage: Option<xr::Space>,
     waiter: xr::FrameWaiter,
-    stream: xr::FrameStream<Graphics>,
-    session: xr::Session<Graphics>,
+    renderer: Box<dyn Renderer>,
+    session: xr::Session<xr::AnyGraphics>,
 }
 
 impl Running {
-    fn new(system: &System, binding: &XrGraphicsBinding) -> Result<Self, XrError> {
-        let (session, waiter, stream) = system.create_session(binding)?;
+    fn new(
+        system: &System,
+        environment: Environment,
+        device: XrGraphicsDevice,
+    ) -> Result<Self, XrError> {
+        let NewSession {
+            passthrough,
+            session,
+            waiter,
+            renderer,
+        } = create_session(
+            &system.instance,
+            system.id,
+            device,
+            matches!(environment, Environment::Passthrough),
+        )?;
         let space = |kind| session.create_reference_space(kind, xr::Posef::IDENTITY);
         Ok(Self {
-            swapchain: None,
+            passthrough,
             input: Input::new(&system.instance, &session)?,
             local: space(xr::ReferenceSpaceType::LOCAL).map_err(failed("create a local space"))?,
             view: space(xr::ReferenceSpaceType::VIEW).map_err(failed("create a view space"))?,
             // Not every runtime knows the room.
             stage: space(xr::ReferenceSpaceType::STAGE).ok(),
             waiter,
-            stream,
+            renderer,
             session,
         })
     }
 
-    fn create_swapchain(&mut self, id: u32, width: u32, height: u32) -> Result<(), XrError> {
-        let available = self
-            .session
-            .enumerate_swapchain_formats()
-            .map_err(failed("list its image formats"))?;
-        let format = FORMATS
-            .into_iter()
-            .find(|format| available.contains(format))
-            .ok_or_else(|| XrError::operation("The OpenXR runtime has no RGBA8 image format"))?;
-        let handle = self
-            .session
-            .create_swapchain(&xr::SwapchainCreateInfo {
-                create_flags: xr::SwapchainCreateFlags::EMPTY,
-                usage_flags: xr::SwapchainUsageFlags::COLOR_ATTACHMENT
-                    | xr::SwapchainUsageFlags::SAMPLED,
-                format,
-                // The layer's framebuffer does the antialiasing.
-                sample_count: 1,
-                width,
-                height,
-                face_count: 1,
-                array_size: 1,
-                mip_count: 1,
-            })
-            .map_err(failed("create a swapchain"))?;
-        let images = handle
-            .enumerate_images()
-            .map_err(failed("list the swapchain's images"))?
-            .into_iter()
-            .map(|image| image as u64)
-            .collect();
-        self.swapchain = Some(Swapchain {
-            id,
-            handle,
-            width,
-            height,
-            images,
-        });
-        Ok(())
-    }
-
     /// Starts the frame and returns the image to draw into, or None to leave it empty.
-    fn begin(&mut self, frame: &xr::FrameState) -> Option<u64> {
-        self.stream.begin().ok()?;
-        let image = frame.should_render.then(|| self.acquire()).flatten();
+    fn begin(&mut self, frame: &xr::FrameState) -> Option<usize> {
+        if !self.renderer.begin_frame() {
+            return None;
+        }
+        let image = frame
+            .should_render
+            .then(|| self.renderer.acquire_image())
+            .flatten();
         if image.is_none() {
-            self.end(frame, None);
+            self.end(frame, xr::EnvironmentBlendMode::OPAQUE, None);
         }
         image
-    }
-
-    fn acquire(&mut self) -> Option<u64> {
-        let swapchain = self.swapchain.as_mut()?;
-        let index = swapchain.handle.acquire_image().ok()?;
-        let ready = swapchain.handle.wait_image(xr::Duration::INFINITE).is_ok();
-        if !ready {
-            let _ = swapchain.handle.release_image();
-        }
-        ready.then(|| swapchain.images[index as usize])
     }
 
     fn end(
         &mut self,
         frame: &xr::FrameState,
-        views: Option<(&[xr::View], xr::EnvironmentBlendMode)>,
+        blend: xr::EnvironmentBlendMode,
+        views: Option<&[xr::View]>,
     ) {
-        let time = frame.predicted_display_time;
-        let blend = views.map_or(xr::EnvironmentBlendMode::OPAQUE, |(_, blend)| blend);
-        let (Some((views, _)), Some(swapchain)) = (views, &self.swapchain) else {
-            let _ = self.stream.end(time, blend, &[]);
-            return;
-        };
-        let projection: Vec<_> = views
-            .iter()
-            .enumerate()
-            .map(|(eye, view)| {
-                let area = eye_viewport(eye, swapchain.width, swapchain.height);
-                xr::CompositionLayerProjectionView::new()
-                    .pose(view.pose)
-                    .fov(view.fov)
-                    .sub_image(
-                        xr::SwapchainSubImage::new()
-                            .swapchain(&swapchain.handle)
-                            .image_rect(xr::Rect2Di {
-                                offset: xr::Offset2Di {
-                                    x: area.x as i32,
-                                    y: area.y as i32,
-                                },
-                                extent: xr::Extent2Di {
-                                    width: area.width as i32,
-                                    height: area.height as i32,
-                                },
-                            }),
-                    )
-            })
-            .collect();
-        // WebXR content has premultiplied alpha, so UNPREMULTIPLIED_ALPHA stays off.
-        let layer = xr::CompositionLayerProjection::new()
-            .layer_flags(xr::CompositionLayerFlags::BLEND_TEXTURE_SOURCE_ALPHA)
-            .space(&self.local)
-            .views(&projection);
-        let _ = self.stream.end(time, blend, &[&layer]);
+        self.renderer.end_frame(
+            frame.predicted_display_time,
+            blend,
+            self.passthrough.as_ref().map(|room| &room.layer),
+            views.map(|views| Shown {
+                space: &self.local,
+                views,
+            }),
+        );
     }
 }
 
-fn eye_viewport(eye: usize, width: u32, height: u32) -> XrNativeViewport {
-    let half = (width / 2).max(1);
-    XrNativeViewport {
-        x: if eye == 0 { 0 } else { half },
-        y: 0,
-        width: if eye == 0 { half } else { width - half },
-        height,
+/// Destroys the swapchain of `running`, if there is one.
+fn drop_swapchain(binding: &XrGraphicsBinding, running: &mut Running) {
+    if let Some((id, _)) = running.renderer.swapchain() {
+        binding.images_expired(id);
+        binding.run(|| running.renderer.destroy_swapchain());
     }
 }
 
@@ -392,14 +324,15 @@ fn pose(pose: &xr::Posef, emulated_position: bool) -> XrNativePose {
 struct Session {
     id: u32,
     system: System,
-    blend: xr::EnvironmentBlendMode,
+    environment: Environment,
+    webgpu: bool,
     depth: (f64, f64),
     floor_offset: f64,
     /// The context the layers draw with, and what was made for it.
     running: Option<(XrGraphicsBinding, Running)>,
     begun: bool,
-    /// What JS is drawing now.
-    frame: Option<(xr::FrameState, Vec<xr::View>)>,
+    /// What JS is drawing now, and into which image.
+    frame: Option<(xr::FrameState, Vec<xr::View>, usize)>,
     visibility: XrVisibilityState,
     events: Vec<XrNativeEvent>,
     storage: xr::EventDataBuffer,
@@ -486,13 +419,11 @@ impl Session {
         // Blocks until the runtime wants the next frame, so not on the context's thread.
         let state = running.waiter.wait().ok()?;
         let image = binding.run(|| running.begin(&state))?;
+        let raw = running.renderer.images()[image];
         let time = state.predicted_display_time;
 
         let running = &*running;
-        let (width, height) = running
-            .swapchain
-            .as_ref()
-            .map(|swapchain| (swapchain.width, swapchain.height))?;
+        let (_, swapchain) = running.renderer.swapchain()?;
         let (flags, views) = running
             .session
             .locate_views(STEREO, time, &running.local)
@@ -547,7 +478,7 @@ impl Session {
                             depth.0,
                             depth.1,
                         ),
-                        viewport: eye_viewport(index, width, height),
+                        viewport: swapchain.eye_viewport(index),
                         recommended_viewport_scale: None,
                     }
                 })
@@ -565,27 +496,39 @@ impl Session {
                     input.sources(session, local, time, &mut self.events)
                 })
                 .unwrap_or_default(),
-            color_texture: if cfg!(windows) { 0 } else { image as u32 },
-            color_texture_d3d11: if cfg!(windows) { image } else { 0 },
+            color_texture: match (self.webgpu, cfg!(windows)) {
+                (true, _) => image as u32 + 1,
+                (false, true) => 0,
+                (false, false) => raw as u32,
+            },
+            color_texture_d3d11: if cfg!(windows) && !self.webgpu {
+                raw
+            } else {
+                0
+            },
         };
-        self.frame = Some((state, if tracked { views } else { Vec::new() }));
+        self.frame = Some((state, if tracked { views } else { Vec::new() }, image));
         Some(frame)
     }
 
     fn end_frame(&mut self, rendered: bool) {
-        let Some((state, views)) = self.frame.take() else {
+        let Some((state, views, image)) = self.frame.take() else {
             return;
         };
-        let blend = self.blend;
+        let blend = match self.environment {
+            Environment::Blend(blend) => blend,
+            Environment::Passthrough => xr::EnvironmentBlendMode::OPAQUE,
+        };
         let Some((binding, running)) = &mut self.running else {
             return;
         };
+        if let Some((id, _)) = running.renderer.swapchain() {
+            binding.image_drawn(id, image);
+        }
         binding.run(|| {
-            if let Some(swapchain) = &mut running.swapchain {
-                let _ = swapchain.handle.release_image();
-            }
+            running.renderer.release_image();
             let shown = rendered && !views.is_empty();
-            running.end(&state, shown.then_some((views.as_slice(), blend)));
+            running.end(&state, blend, shown.then_some(views.as_slice()));
         });
     }
 }
@@ -593,7 +536,8 @@ impl Session {
 impl Drop for Session {
     fn drop(&mut self) {
         self.end_frame(false);
-        if let Some((binding, running)) = self.running.take() {
+        if let Some((binding, mut running)) = self.running.take() {
+            drop_swapchain(&binding, &mut running);
             binding.run(|| drop(running));
         }
     }
@@ -622,11 +566,47 @@ impl OpenXrBackend {
                     .properties()
                     .map(|properties| properties.runtime_name)
                     .unwrap_or_default(),
-                vr: system.blend_mode(XrSessionMode::ImmersiveVr).is_some(),
-                ar: system.blend_mode(XrSessionMode::ImmersiveAr).is_some(),
+                vr: system.environment(XrSessionMode::ImmersiveVr).is_some(),
+                ar: system.environment(XrSessionMode::ImmersiveAr).is_some(),
             });
         }
         self.probe.as_ref()
+    }
+
+    /// Asks the running session's headset, if there is one: a runtime may allow only one instance.
+    fn with_system<R>(&self, ask: impl FnOnce(&System) -> xr::Result<R>) -> Option<R> {
+        let opened;
+        let system = match &self.session {
+            Some(session) => &session.system,
+            None => {
+                opened = System::open().ok()?;
+                &opened
+            }
+        };
+        system.webgpu.then(|| ask(system).ok()).flatten()
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    pub fn vulkan_device(&self, instance: *const std::ffi::c_void) -> Option<XrVulkanDevice> {
+        self.with_system(|system| {
+            Ok(XrVulkanDevice {
+                physical_device: unsafe {
+                    system.instance.vulkan_graphics_device(system.id, instance)
+                }?,
+                extensions: system.instance.vulkan_legacy_device_extensions(system.id)?,
+            })
+        })
+    }
+
+    #[cfg(target_os = "windows")]
+    pub fn d3d12_adapter(&self) -> Option<u64> {
+        let luid = self.with_system(|system| {
+            let requirements = system
+                .instance
+                .graphics_requirements::<xr::D3D12>(system.id)?;
+            Ok(requirements.adapter_luid)
+        })?;
+        Some(luid.LowPart as u64 | (luid.HighPart as u32 as u64) << 32)
     }
 
     pub fn runtime_name(&mut self) -> Option<String> {
@@ -660,16 +640,27 @@ impl XrBackend for OpenXrBackend {
                 "There is already an immersive XRSession",
             ));
         }
-        let features = init.enable(FEATURES)?;
         let system = System::open()?;
-        let blend = system.blend_mode(init.mode).ok_or_else(|| {
+        let features = init.enable(if system.webgpu {
+            FEATURES.with(XrFeatures::WEBGPU)
+        } else {
+            FEATURES
+        })?;
+        let webgpu = features.contains(XrFeatures::WEBGPU);
+        if !webgpu && !system.webgl {
+            return Err(XrError::not_supported(
+                "This headset needs the 'webgpu' feature",
+            ));
+        }
+        let environment = system.environment(init.mode).ok_or_else(|| {
             XrError::not_supported(format!("No headset for '{}'", init.mode.as_str()))
         })?;
         let (recommended_width, recommended_height) = system.recommended_size();
         self.session = Some(Session {
             id: session_id,
             system,
-            blend,
+            environment,
+            webgpu,
             depth: (0.1, 1000.0),
             floor_offset: ESTIMATED_FLOOR_OFFSET,
             running: None,
@@ -681,9 +672,14 @@ impl XrBackend for OpenXrBackend {
         });
         Ok(XrSessionInfo {
             session_id,
-            environment_blend_mode: match blend {
-                xr::EnvironmentBlendMode::ALPHA_BLEND => XrEnvironmentBlendMode::AlphaBlend,
-                xr::EnvironmentBlendMode::ADDITIVE => XrEnvironmentBlendMode::Additive,
+            environment_blend_mode: match environment {
+                Environment::Passthrough
+                | Environment::Blend(xr::EnvironmentBlendMode::ALPHA_BLEND) => {
+                    XrEnvironmentBlendMode::AlphaBlend
+                }
+                Environment::Blend(xr::EnvironmentBlendMode::ADDITIVE) => {
+                    XrEnvironmentBlendMode::Additive
+                }
                 _ => XrEnvironmentBlendMode::Opaque,
             },
             interaction_mode: XrInteractionMode::WorldSpace,
@@ -729,37 +725,52 @@ impl XrBackend for OpenXrBackend {
         &mut self,
         session_id: u32,
         swapchain_id: u32,
-        width: u32,
-        height: u32,
+        init: &XrSwapchainInit,
         binding: Option<XrGraphicsBinding>,
     ) -> Result<XrSwapchainInfo, XrError> {
         let session = self.session(session_id)?;
         let binding = binding
-            .ok_or_else(|| XrError::invalid_state("The layer's context has no native WebGL"))?;
+            .ok_or_else(|| XrError::invalid_state("The layer's context has no native device"))?;
         if let Some((current, _)) = &session.running {
             if !current.is_same_context(&binding) {
                 return Err(XrError::invalid_state(
-                    "The XRSession already renders with another WebGL context",
+                    "The XRSession already renders with another context or device",
                 ));
             }
         }
         // An image can't be swapped from under the frame being drawn.
         session.end_frame(false);
-        let (width, height) = (width.max(2), height.max(1));
+        let init = XrSwapchainInit {
+            width: init.width.max(2),
+            height: init.height.max(1),
+            ..*init
+        };
         if session.running.is_none() {
-            let running = binding.run(|| Running::new(&session.system, &binding))?;
+            let device = binding.device();
+            let running =
+                binding.run(|| Running::new(&session.system, session.environment, device))?;
             session.running = Some((binding, running));
         }
         let (binding, running) = session.running.as_mut().expect("set above");
-        binding.run(|| {
-            running.swapchain = None;
-            running.create_swapchain(swapchain_id, width, height)
-        })?;
+        drop_swapchain(binding, running);
+        binding.run(|| running.renderer.create_swapchain(swapchain_id, &init))?;
         Ok(XrSwapchainInfo {
             swapchain_id,
-            width,
-            height,
+            width: init.width,
+            height: init.height,
         })
+    }
+
+    fn swapchain_images(&self, session_id: u32, swapchain_id: u32) -> Vec<u64> {
+        self.session
+            .as_ref()
+            .filter(|session| session.id == session_id)
+            .and_then(|session| session.running.as_ref())
+            .filter(|(_, running)| {
+                matches!(running.renderer.swapchain(), Some((id, _)) if id == swapchain_id)
+            })
+            .map(|(_, running)| running.renderer.images().to_vec())
+            .unwrap_or_default()
     }
 
     fn destroy_swapchain(&mut self, session_id: u32, swapchain_id: u32) {
@@ -767,15 +778,12 @@ impl XrBackend for OpenXrBackend {
             return;
         };
         let current = session.running.as_ref().is_some_and(|(_, running)| {
-            running
-                .swapchain
-                .as_ref()
-                .is_some_and(|swapchain| swapchain.id == swapchain_id)
+            matches!(running.renderer.swapchain(), Some((id, _)) if id == swapchain_id)
         });
         if current {
             session.end_frame(false);
             if let Some((binding, running)) = &mut session.running {
-                binding.run(|| running.swapchain = None);
+                drop_swapchain(binding, running);
             }
         }
     }

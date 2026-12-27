@@ -80,6 +80,23 @@ export interface XRWebGLRenderingContextLike {
 	[key: string]: any;
 }
 
+export interface XRGPUProjectionLayerInit {
+	colorFormat: string;
+	depthStencilFormat?: string;
+	textureUsage?: number;
+	scaleFactor?: number;
+}
+
+export interface XRGPUDeviceLike {
+	readonly native: any;
+	readonly limits?: any;
+	readonly __xrCompatible: boolean;
+	readonly __destroyed?: boolean;
+	readonly __canvasContext?: any;
+	__wrapTexture(texture: any): any;
+	createTexture(descriptor: any): any;
+}
+
 export interface XRGamepadButton {
 	readonly pressed: boolean;
 	readonly touched: boolean;
@@ -180,7 +197,7 @@ export interface XRNativeFrame {
 	floorOffsetY: number;
 	views: XRNativeView[];
 	inputSources: XRNativeInputSource[];
-	/** The runtime's GL name for the image to draw into; 0 for none. */
+	/** The runtime's GL name for the image to draw into, or its number from 1 for WebGPU; 0 for none. */
 	colorTexture: number;
 	/** Windows: an `ID3D11Texture2D` instead. */
 	colorTextureD3D11?: number;
@@ -206,7 +223,10 @@ export interface XRBackend {
 	updateTargetFrameRate?(sessionId: number, rate: number): number;
 	getBoundsGeometry?(sessionId: number): number[] | null;
 	/** `context` is what renders into it. */
-	createSwapchain(sessionId: number, width: number, height: number, context: XRWebGLRenderingContextLike): XRSwapchainInfo;
+	createSwapchain(sessionId: number, width: number, height: number, context: XRWebGLRenderingContextLike | null): XRSwapchainInfo;
+	/** The size is an eye's. */
+	createGPUSwapchain?(sessionId: number, width: number, height: number, device: XRGPUDeviceLike, format: string, usage: number): XRSwapchainInfo;
+	swapchainTexture?(swapchainId: number, image: number): any;
 	destroySwapchain(sessionId: number, swapchainId: number): void;
 	/** Null when there is no frame to draw now: ask again. */
 	beginFrame(sessionId: number): XRNativeFrame | null;

@@ -28,7 +28,13 @@ export class GPU {
 	}
 
 	/** `nativeLimits` (non-standard): `adapter.limits` reports the backend's own binding limits, not browser-capped ones. */
-	requestAdapter(options: { powerPreference?: 'low-power' | 'high-performance'; isFallbackAdapter?: boolean; featureLevel?: 'core' | 'compatibility'; nativeLimits?: boolean } = { powerPreference: undefined, isFallbackAdapter: false }) {
+	requestAdapter(options: { powerPreference?: 'low-power' | 'high-performance'; isFallbackAdapter?: boolean; featureLevel?: 'core' | 'compatibility'; nativeLimits?: boolean; xrCompatible?: boolean } = { powerPreference: undefined, isFallbackAdapter: false }) {
+		// The headset's GPU is only known once navigator.xr has set the runtime up.
+		const ready = options?.xrCompatible ? Promise.resolve((globalThis as any).navigator?.xr?.isSessionSupported('immersive-vr')).catch(() => false) : null;
+		return ready ? ready.then(() => this._requestAdapter(options)) : this._requestAdapter(options);
+	}
+
+	private _requestAdapter(options: any) {
 		return new Promise<GPUAdapter | null>((resolve, reject) => {
 			this.native.requestAdapter(options, (error: any, adapter: any) => {
 				if (error) {
@@ -36,7 +42,9 @@ export class GPU {
 				} else if (!adapter) {
 					resolve(null);
 				} else {
-					resolve(GPUAdapter.fromNative(adapter));
+					const ret = GPUAdapter.fromNative(adapter);
+					ret.__xrCompatible = options?.xrCompatible === true;
+					resolve(ret);
 				}
 			});
 		});

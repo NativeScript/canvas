@@ -139,7 +139,42 @@ impl QueueThread {
             return;
         }
         self.deliver_to_js();
-        self.recorded.lock().push(job);
+        self.push(job);
+    }
+
+    /// `record` for callers that hold a lock: JS is not called.
+    pub(crate) fn push(&self, job: Job) {
+        if self.on_worker() {
+            job();
+        } else {
+            self.recorded.lock().push(job);
+        }
+    }
+
+    /// Runs `job` after everything queued before it and waits for it. JS is not called.
+    pub(crate) fn run(&self, job: &mut dyn FnMut()) {
+        if self.on_worker() {
+            job();
+            return;
+        }
+        struct Borrowed(*mut dyn FnMut());
+        unsafe impl Send for Borrowed {}
+        impl Borrowed {
+            unsafe fn call(self) {
+                unsafe { (*self.0)() }
+            }
+        }
+        // Outlived by this call, which waits.
+        let job = Borrowed(unsafe {
+            std::mem::transmute::<*mut (dyn FnMut() + '_), *mut (dyn FnMut() + 'static)>(job)
+        });
+        let (done, finished) = mpsc::channel::<()>();
+        self.push(Box::new(move || {
+            unsafe { job.call() };
+            let _ = done.send(());
+        }));
+        self.flush();
+        let _ = finished.recv();
     }
 
     /// Runs `job` after everything queued before it.

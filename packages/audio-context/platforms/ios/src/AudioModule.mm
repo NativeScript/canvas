@@ -3,13 +3,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <CoreFoundation/CoreFoundation.h>
 
-#if __has_include(<NativeScript/runtime/Runtime.h>)
-#import <NativeScript/runtime/Runtime.h>
-#elif __has_include("Runtime.h")
-#import "Runtime.h"
-#else
-#import <runtime/Runtime.h>
-#endif
+#import "include/v8.h"
 
 static void NSCAudioModuleCreateFloat32ArrayFromPCMBufferAddress(const v8::FunctionCallbackInfo<v8::Value> &args) {
     auto isolate = args.GetIsolate();
@@ -86,10 +80,7 @@ static void NSCAudioModuleCreateFloat32ArrayFromPCMBufferAddress(const v8::Funct
 @implementation AudioModule
 
 + (void)install {
-    tns::Runtime *runtime = tns::Runtime::GetCurrentRuntime();
-    if (!runtime) return;
-
-    v8::Isolate *isolate = runtime->GetIsolate();
+    v8::Isolate *isolate = v8::Isolate::TryGetCurrent();
     if (!isolate) return;
 
     v8::Locker locker(isolate);

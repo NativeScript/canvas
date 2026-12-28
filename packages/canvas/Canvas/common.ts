@@ -2,6 +2,8 @@ import { CSSType, View, Property, booleanConverter, Screen, ContainerView, Utils
 import type { CanvasRenderingContext } from '../common';
 import { CANVAS_VIEW, dataUrlToBlob, encodeOptions, isPercentLength, removeItemFromArray } from './utils';
 import { OffscreenCanvas } from '../OffscreenCanvas';
+import { exitFullscreen, fullscreenElement, fullscreenEnabled, requestFullscreen } from './fullscreen';
+import { keyCodeOf, keyLocationOf } from './keyCodes';
 import { createDrawableController, DrawableController, ElementImage, ElementSource, elementImageSource, isDrawable, mat4 } from './drawable';
 
 export { ElementImage } from './drawable';
@@ -170,7 +172,7 @@ export class MouseEvent extends UIEvent {
 	readonly pageX: number;
 	readonly pageY: number;
 
-	constructor(type: 'dblclick' | 'mousedown' | 'mouseenter' | 'mouseleave' | 'mousemove' | 'mouseout' | 'mouseover' | 'mouseup', options?: MouseEventOptions) {
+	constructor(type: 'click' | 'auxclick' | 'contextmenu' | 'dblclick' | 'wheel' | 'mousedown' | 'mouseenter' | 'mouseleave' | 'mousemove' | 'mouseout' | 'mouseover' | 'mouseup', options?: MouseEventOptions) {
 		super(type as any, options);
 		this.screenX = options?.screenX ?? 0;
 		this.screenY = options?.screenY ?? 0;
@@ -217,7 +219,7 @@ export class PointerEvent extends MouseEvent {
 	readonly twist?: number;
 	readonly isPrimary?: boolean;
 
-	constructor(type: 'pointerover' | 'pointerenter' | 'pointerdown' | 'pointermove' | 'pointerrawupdate' | 'pointerup' | 'pointercancel' | 'pointerout' | 'pointerleave' | 'gotpointercapture' | 'lostpointercapture', options?: PointerEventOptions) {
+	constructor(type: 'click' | 'auxclick' | 'contextmenu' | 'pointerover' | 'pointerenter' | 'pointerdown' | 'pointermove' | 'pointerrawupdate' | 'pointerup' | 'pointercancel' | 'pointerout' | 'pointerleave' | 'gotpointercapture' | 'lostpointercapture', options?: PointerEventOptions) {
 		super(type as any, options);
 		this.pointerType = options?.pointerType ?? '';
 		this.type = type;
@@ -329,21 +331,29 @@ export class TouchEvent extends UIEvent {
 	}
 }
 
-interface WheelEventOptions extends UIEventOptions {
+interface WheelEventOptions extends MouseEventOptions {
 	deltaX?: number;
 	deltaY?: number;
 	deltaZ?: number;
 	deltaMode?: number;
 }
 
-export class WheelEvent extends UIEvent {
+export class WheelEvent extends MouseEvent {
+	static readonly DOM_DELTA_PIXEL = 0;
+	static readonly DOM_DELTA_LINE = 1;
+	static readonly DOM_DELTA_PAGE = 2;
+
+	readonly DOM_DELTA_PIXEL = 0;
+	readonly DOM_DELTA_LINE = 1;
+	readonly DOM_DELTA_PAGE = 2;
+
 	readonly deltaX?: number;
 	readonly deltaY?: number;
 	readonly deltaZ?: number;
 	readonly deltaMode?: number;
 
 	constructor(type: 'wheel', options?: WheelEventOptions) {
-		super('wheel' as any, options);
+		super('wheel', options);
 		this.deltaX = options?.deltaX ?? 0;
 		this.deltaY = options?.deltaY ?? 0;
 		this.deltaZ = options?.deltaZ ?? 0;
@@ -373,16 +383,36 @@ export class KeyboardEvent extends UIEvent {
 	readonly ctrlKey: boolean;
 	readonly altKey: boolean;
 	readonly metaKey: boolean;
+	readonly keyCode: number;
+	readonly which: number;
+	readonly location: number;
 
 	constructor(type: 'keydown' | 'keyup', options?: KeyboardEventOptions) {
 		super(type as any, options);
 		this.key = options?.key ?? '';
 		this.code = options?.code ?? '';
+		this.keyCode = this.which = keyCodeOf(this.key, this.code);
+		this.location = keyLocationOf(this.code);
 		this.repeat = options?.repeat ?? false;
 		this.shiftKey = options?.shiftKey ?? false;
 		this.ctrlKey = options?.ctrlKey ?? false;
 		this.altKey = options?.altKey ?? false;
 		this.metaKey = options?.metaKey ?? false;
+	}
+
+	getModifierState(modifier: string): boolean {
+		switch (modifier) {
+			case 'Shift':
+				return this.shiftKey;
+			case 'Control':
+				return this.ctrlKey;
+			case 'Alt':
+				return this.altKey;
+			case 'Meta':
+				return this.metaKey;
+			default:
+				return false;
+		}
 	}
 }
 
@@ -399,15 +429,17 @@ export interface HostKey {
 }
 
 function keyboardEvent(data: HostKey, options: EventOptions) {
+	// Hosts differ on whether a modifier counts for its own key; on the web it does, until it is up.
+	const held = (name: string, flag?: boolean) => (data.key === name ? data.phase === 'down' : !!flag);
 	return new KeyboardEvent(data.phase === 'up' ? 'keyup' : 'keydown', {
 		...options,
 		key: data.key,
 		code: data.code,
 		repeat: !!data.repeat,
-		shiftKey: !!data.shiftKey,
-		ctrlKey: !!data.ctrlKey,
-		altKey: !!data.altKey,
-		metaKey: !!data.metaKey,
+		shiftKey: held('Shift', data.shiftKey),
+		ctrlKey: held('Control', data.ctrlKey),
+		altKey: held('Alt', data.altKey),
+		metaKey: held('Meta', data.metaKey),
 		cancelable: true,
 	});
 }
@@ -419,6 +451,10 @@ function keyboardEvent(data: HostKey, options: EventOptions) {
  */
 export function dispatchWindowKey(data: HostKey, canvas?: CanvasBase | null): boolean {
 	const g = global as any;
+	if (data.phase === 'down' && data.key === 'Escape' && fullscreenElement()) {
+		exitFullscreen();
+		return true;
+	}
 	let defaultPrevented = false;
 	let stopped = false;
 	const event = keyboardEvent(data, {
@@ -445,6 +481,20 @@ export function dispatchWindowKey(data: HostKey, canvas?: CanvasBase | null): bo
 		console.error(error);
 	}
 	return defaultPrevented;
+}
+
+/** Touches wander this far, in CSS pixels, and are still a tap. */
+const TAP_SLOP = 15;
+const LONG_PRESS_MS = 500;
+const DOUBLE_CLICK_MS = 500;
+const DOUBLE_CLICK_SLOP = 24;
+
+let focusedCanvas: WeakRef<CanvasBase> | null = null;
+
+/** The canvas keys go to on hosts without their own keyboard focus for it: the last one pressed or focused. */
+export function keyboardCanvas(): CanvasBase | null {
+	const canvas = focusedCanvas?.deref();
+	return canvas?.isLoaded ? canvas : null;
 }
 
 let pointerLockCanvas: CanvasBase | null = null;
@@ -618,6 +668,38 @@ interface HostPointer {
 	/** Under pointer lock: the travel, while `x`/`y` stay where the lock began. */
 	movementX?: number;
 	movementY?: number;
+	/** 0 to 1, where the hardware reports it. */
+	pressure?: number;
+	tiltX?: number;
+	tiltY?: number;
+	shiftKey?: boolean;
+	ctrlKey?: boolean;
+	altKey?: boolean;
+	metaKey?: boolean;
+}
+
+interface HostWheel extends HostPointer {
+	deltaX: number;
+	deltaY: number;
+	deltaMode?: number;
+}
+
+/** What every pointer, mouse and wheel event says about where and how. */
+function positionInit({ x, y, shiftKey, ctrlKey, altKey, metaKey }: HostPointer) {
+	return { clientX: x, clientY: y, screenX: x, screenY: y, pageX: x, pageY: y, shiftKey, ctrlKey, altKey, metaKey };
+}
+
+/** Contact that reports no pressure counts as half, as the Pointer Events spec has it. */
+function pointerInit(pointer: HostPointer, pressed: boolean) {
+	return {
+		...positionInit(pointer),
+		pointerId: pointer.ptrId,
+		pointerType: pointer.pointerType ?? 'touch',
+		isPrimary: pointer.isPrimary ?? false,
+		pressure: pressed ? pointer.pressure || 0.5 : 0,
+		tiltX: pointer.tiltX,
+		tiltY: pointer.tiltY,
+	};
 }
 
 function domError(name: string, message: string) {
@@ -670,6 +752,8 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 	private _hovering = new Set<number>();
 	private _pressed = new Set<number>();
 	private _captures = new Map<number, { wanted: boolean; held: boolean }>();
+	private _press: (HostPointer & { time: number }) | null = null;
+	private _lastClick: { x: number; y: number; time: number; count: number } | null = null;
 
 	private _nodeName = 'CANVAS';
 
@@ -704,6 +788,13 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 				get pointerLockElement() {
 					return CanvasBase.pointerLockElement;
 				},
+				get fullscreenElement() {
+					return fullscreenElement();
+				},
+				get fullscreenEnabled() {
+					return fullscreenEnabled();
+				},
+				exitFullscreen,
 				exitPointerLock() {
 					CanvasBase.exitPointerLock();
 				},
@@ -806,6 +897,7 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 			case 'mousewheel':
 			case 'dommousescroll':
 				this._mouseWheelCallbacks.push(callback);
+				this._setHandlesWheel(true);
 				break;
 			case 'keydown':
 				this._keyDownCallbacks.push(callback);
@@ -888,6 +980,7 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 			case 'mousewheel':
 			case 'dommousescroll':
 				removeItemFromArray(this._mouseWheelCallbacks, callback);
+				this._setHandlesWheel(this._mouseWheelCallbacks.length > 0);
 				break;
 			case 'keydown':
 				removeItemFromArray(this._keyDownCallbacks, callback);
@@ -919,19 +1012,11 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 
 				if (hasPointerCallbacks) {
 					const event = new PointerEvent('pointermove', {
-						pointerType: pointer.pointerType ?? 'touch',
-						pointerId,
-						clientX: pointer.x,
-						clientY: pointer.y,
-						screenX: pointer.x,
-						screenY: pointer.y,
-						pageX: pointer.x,
-						pageY: pointer.y,
+						...pointerInit(pointer, pointer.buttons !== 0),
 						movementX: movement.x,
 						movementY: movement.y,
-						isPrimary: pointer.isPrimary,
 						button: pointer.button ?? -1,
-						buttons: pointer.buttons,
+						buttons: pointer.buttons ?? 1,
 						target: this.__target ?? this,
 						cancelable: true,
 						preventDefault: () => {
@@ -945,7 +1030,7 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 				}
 
 				// A hovering mouse or pen is not a touch, as on the web.
-				if (!preventDefault && hasTouchCallbacks && pointer.buttons !== 0) {
+				if (!preventDefault && hasTouchCallbacks && pointer.pointerType !== 'mouse' && pointer.buttons !== 0) {
 					changedTouches.push(
 						new Touch({
 							identifier: pointer.ptrId,
@@ -985,16 +1070,11 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 			if (!preventDefault && hasMouseCallbacks) {
 				pointers.forEach((pointer, i) => {
 					const event = new MouseEvent('mousemove', {
-						clientX: pointer.x,
-						clientY: pointer.y,
-						screenX: pointer.x,
-						screenY: pointer.y,
-						pageX: pointer.x,
-						pageY: pointer.y,
+						...positionInit(pointer),
 						movementX: movements[i].x,
 						movementY: movements[i].y,
-						button: pointer.button ?? -1,
-						buttons: pointer.buttons,
+						button: Math.max(pointer.button ?? 0, 0),
+						buttons: pointer.buttons ?? 1,
 						target: this.__target ?? this,
 						preventDefault: () => {
 							preventDefault = true;
@@ -1008,7 +1088,8 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 		}
 	}
 
-	private _upCallback({ ptrId, x, y, isPrimary = false, pointerType = 'touch', button = 0, buttons }: HostPointer) {
+	private _upCallback(pointer: HostPointer) {
+		const { ptrId, x, y, isPrimary = false, pointerType = 'touch', button = 0, buttons } = pointer;
 		const upSubs = this._pointerUpCallbacks.slice();
 		// A lifted touch leaves; a mouse or pen leaves when the host reports it (`leave`).
 		const isTouch = pointerType === 'touch';
@@ -1016,21 +1097,13 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 		const leaveSubs = isTouch ? this._pointerLeaveCallbacks.slice() : [];
 		const hasPointerCallbacks = upSubs.length > 0 || outSubs.length > 0 || leaveSubs.length > 0;
 		const hasMouseCallbacks = this._mouseUpCallbacks.length > 0;
-		const hasTouchCallbacks = this._touchEndCallbacks.length > 0;
+		const hasTouchCallbacks = pointerType !== 'mouse' && this._touchEndCallbacks.length > 0;
 		const pointerId = ptrId;
 		if (hasPointerCallbacks || hasMouseCallbacks || hasTouchCallbacks) {
 			let preventDefault = false;
 			if (hasPointerCallbacks) {
 				const up = new PointerEvent('pointerup', {
-					pointerType,
-					pointerId,
-					clientX: x,
-					clientY: y,
-					screenX: x,
-					screenY: y,
-					isPrimary,
-					pageX: x,
-					pageY: y,
+					...pointerInit(pointer, false),
 					button,
 					buttons,
 					target: this.__target ?? this,
@@ -1111,12 +1184,7 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 
 			if (hasMouseCallbacks && !preventDefault) {
 				const event = new MouseEvent('mouseup', {
-					clientX: x,
-					clientY: y,
-					screenX: x,
-					screenY: y,
-					pageX: x,
-					pageY: y,
+					...positionInit(pointer),
 					button,
 					buttons,
 					target: this.__target ?? this,
@@ -1146,29 +1214,21 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 	}
 
 	private _downCallback(pointer: HostPointer) {
-		const { ptrId, x, y, isPrimary = false, pointerType = 'touch', button = 0, buttons } = pointer;
+		const { ptrId, x, y, pointerType = 'touch', button = 0, buttons } = pointer;
 		if (pointerType !== 'touch') {
 			this._enterCallback(pointer);
 		}
 		const hasPointerCallbacks = this._pointerDownCallbacks.length > 0;
 		const hasMouseCallbacks = this._mouseDownCallbacks.length > 0;
-		const hasTouchCallbacks = this._touchStartCallbacks.length > 0;
+		const hasTouchCallbacks = pointerType !== 'mouse' && this._touchStartCallbacks.length > 0;
 		if (hasPointerCallbacks || hasMouseCallbacks || hasTouchCallbacks) {
 			let preventDefault = false;
 			const pointerId = ptrId;
 			if (hasPointerCallbacks) {
 				const event = new PointerEvent('pointerdown', {
-					pointerType,
-					pointerId,
-					clientX: x,
-					clientY: y,
-					screenX: x,
-					screenY: y,
-					isPrimary,
-					pageX: x,
-					pageY: y,
+					...pointerInit(pointer, true),
 					button,
-					buttons,
+					buttons: buttons ?? 1,
 					target: this.__target ?? this,
 					cancelable: true,
 					preventDefault: () => {
@@ -1214,14 +1274,9 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 
 			if (hasMouseCallbacks && !preventDefault) {
 				const event = new MouseEvent('mousedown', {
-					clientX: x,
-					clientY: y,
-					screenX: x,
-					screenY: y,
-					pageX: x,
-					pageY: y,
+					...positionInit(pointer),
 					button,
-					buttons,
+					buttons: buttons ?? 1,
 					target: this.__target ?? this,
 					preventDefault: () => {
 						preventDefault = true;
@@ -1240,7 +1295,7 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 	private _cancelCallback({ ptrId, x, y, isPrimary = false, pointerType = 'touch' }: HostPointer) {
 		const hasPointerCallbacks = this._pointerCancelCallbacks.length > 0;
 		const hasMouseCallbacks = this._mouseCancelCallbacks.length > 0;
-		const hasTouchCallbacks = this._touchCancelCallbacks.length > 0;
+		const hasTouchCallbacks = pointerType !== 'mouse' && this._touchCancelCallbacks.length > 0;
 
 		if (hasPointerCallbacks || hasMouseCallbacks || hasTouchCallbacks) {
 			let preventDefault = false;
@@ -1380,6 +1435,27 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 		}
 	}
 
+	/** The element shown full screen, or null. */
+	static get fullscreenElement(): any {
+		return fullscreenElement();
+	}
+
+	static get fullscreenEnabled(): boolean {
+		return fullscreenEnabled();
+	}
+
+	static requestFullscreen(element: any): Promise<void> {
+		return requestFullscreen(element);
+	}
+
+	static exitFullscreen(): Promise<void> {
+		return exitFullscreen();
+	}
+
+	requestFullscreen(): Promise<void> {
+		return requestFullscreen(this.__target ?? this);
+	}
+
 	/** The canvas holding the pointer lock (its DOM element when it has one), or null. */
 	static get pointerLockElement(): any {
 		return pointerLockCanvas ? (pointerLockCanvas.__target ?? pointerLockCanvas) : null;
@@ -1437,6 +1513,86 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 		}
 		pointerLockCanvas = this;
 		return Promise.resolve().then(() => firePointerLockEvent('pointerlockchange', this));
+	}
+
+	private _wheelCallback(data: HostWheel) {
+		if (this._mouseWheelCallbacks.length === 0) {
+			return;
+		}
+		const event = new WheelEvent('wheel', {
+			...positionInit(data),
+			deltaX: data.deltaX,
+			deltaY: data.deltaY,
+			deltaZ: 0,
+			deltaMode: data.deltaMode ?? 0,
+			target: this.__target ?? this,
+			bubbles: true,
+			cancelable: true,
+		});
+		for (const callback of this._mouseWheelCallbacks.slice()) {
+			callback(event);
+		}
+	}
+
+	/** Hosts take scrolling from the views around the canvas only while a page listens for it. */
+	protected _setHandlesWheel(_handles: boolean) {}
+
+	private _tracksClicks() {
+		return this.hasListeners('click') || this.hasListeners('dblclick') || this.hasListeners('auxclick') || this.hasListeners('contextmenu');
+	}
+
+	private _pressCallback(pointer: HostPointer) {
+		focusedCanvas = new WeakRef(this);
+		this._press = null;
+		if (!this._tracksClicks()) {
+			return;
+		}
+		// A second finger makes it a gesture, not a click.
+		if (this._pressed.size === 1) {
+			this._press = { ...pointer, time: Date.now() };
+		}
+	}
+
+	private _dragCallback(pointer: HostPointer) {
+		const press = this._press;
+		if (press?.ptrId === pointer.ptrId && (pointer.pointerType ?? 'touch') === 'touch' && Math.hypot(pointer.x - press.x, pointer.y - press.y) > TAP_SLOP) {
+			this._press = null;
+		}
+	}
+
+	private _releaseCallback(pointer: HostPointer) {
+		const press = this._press;
+		this._press = null;
+		if (!press || press.ptrId !== pointer.ptrId) {
+			return;
+		}
+		const button = press.button ?? 0;
+		if (button !== 0) {
+			this._raiseClick('auxclick', pointer, button, 1);
+			return;
+		}
+		const touch = (pointer.pointerType ?? 'touch') === 'touch';
+		const now = Date.now();
+		if (touch && now - press.time > LONG_PRESS_MS) {
+			return;
+		}
+		const last = this._lastClick;
+		const again = last && now - last.time <= DOUBLE_CLICK_MS && Math.hypot(pointer.x - last.x, pointer.y - last.y) <= DOUBLE_CLICK_SLOP;
+		const count = again ? last.count + 1 : 1;
+		this._lastClick = { x: pointer.x, y: pointer.y, time: now, count };
+		this._raiseClick('click', pointer, 0, count);
+		if (count % 2 === 0) {
+			this._raiseClick('dblclick', pointer, 0, count);
+		}
+	}
+
+	private _raiseClick(type: 'click' | 'dblclick' | 'auxclick' | 'contextmenu', pointer: HostPointer, button: number, detail: number) {
+		if (!this.hasListeners(type)) {
+			return;
+		}
+		const init = { button, buttons: 0, detail, bubbles: true, cancelable: true, target: this.__target ?? this };
+		const event = type === 'dblclick' ? new MouseEvent(type, { ...positionInit(pointer), ...init }) : new PointerEvent(type, { ...pointerInit(pointer, false), ...init });
+		this.notify(Object.create(event, { eventName: { value: type }, object: { value: this, writable: true } }));
 	}
 
 	private _pinchCallback(data: { event: string; deltaX: number; deltaY: number; deltaMode: number; pointers: { ptrId: number; x: number; y: number }[]; isInProgress: boolean }) {
@@ -1546,17 +1702,7 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 			}
 
 			if (hasMouseWheel) {
-				const event = new WheelEvent('wheel', {
-					deltaX: data.deltaX,
-					deltaY: data.deltaY,
-					deltaZ: 0,
-					deltaMode: data.deltaMode,
-					target: this.__target ?? this,
-				});
-
-				for (const callback of this._mouseWheelCallbacks) {
-					callback(event);
-				}
+				this._wheelCallback({ ...data.pointers[0], ptrId: 0, x: data.pointers[0]?.x ?? 0, y: data.pointers[0]?.y ?? 0, deltaX: data.deltaX, deltaY: data.deltaY, deltaMode: data.deltaMode });
 			}
 		}
 	}
@@ -1572,11 +1718,16 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 					if ((data.pointerType ?? 'touch') === 'touch') {
 						this.setPointerCapture(data.ptrId);
 					}
+					this._pressCallback(data);
 					this._downCallback(data);
+					if ((data.pointerType ?? 'touch') !== 'touch' && data.button === 2) {
+						this._raiseClick('contextmenu', data, 2, 0);
+					}
 					break;
 				case 'move':
 					for (const pointer of data.pointers) {
 						this._updateCapture(pointer);
+						this._dragCallback(pointer);
 					}
 					this._moveCallback(data.pointers);
 					break;
@@ -1584,6 +1735,7 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 					this._updateCapture(data);
 					this._upCallback(data);
 					this._endCapture(data);
+					this._releaseCallback(data);
 					break;
 				case 'enter':
 					this._enterCallback(data);
@@ -1597,6 +1749,9 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 					}
 					this._pinchCallback(data);
 					break;
+				case 'wheel':
+					this._wheelCallback(data);
+					break;
 				case 'key':
 					this._keyCallback(data);
 					break;
@@ -1604,6 +1759,7 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 					this._updateCapture(data);
 					this._cancelCallback(data);
 					this._endCapture(data);
+					this._press = null;
 					break;
 				default:
 					break;
@@ -2130,9 +2286,30 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 		dataUrlToBlob(this.toDataURL(options.type, options.quality)).then(callback, () => callback(null));
 	}
 
+	focus(): boolean {
+		focusedCanvas = new WeakRef(this);
+		return super.focus();
+	}
+
+	blur() {
+		if (focusedCanvas?.deref() === this) {
+			focusedCanvas = null;
+		}
+	}
+
 	getRootNode() {
 		return this;
 	}
 }
 
 (CanvasBase.prototype as any)[CANVAS_VIEW] = true;
+
+let keyboardInstalled = false;
+
+/** Sends the keys a mobile host hands over to the page. */
+export function installKeyboard(listen: (onKey: (json: string) => boolean) => void) {
+	if (!keyboardInstalled) {
+		keyboardInstalled = true;
+		listen((json) => dispatchWindowKey(JSON.parse(json), keyboardCanvas()));
+	}
+}

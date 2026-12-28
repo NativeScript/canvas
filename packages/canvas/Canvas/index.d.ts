@@ -103,6 +103,17 @@ export declare class Canvas extends CanvasBase {
 
 	toHTMLCanvas?(): any;
 
+	/** Hides the system and action bars. The canvas keeps its place in the page's layout. */
+	requestFullscreen(): Promise<void>;
+
+	static requestFullscreen(element: any): Promise<void>;
+
+	static exitFullscreen(): Promise<void>;
+
+	static readonly fullscreenElement: any;
+
+	static readonly fullscreenEnabled: boolean;
+
 	/** Windows and Linux: locks the mouse to the canvas, as `Element.requestPointerLock()`. */
 	requestPointerLock?(options?: { unadjustedMovement?: boolean }): Promise<void>;
 }

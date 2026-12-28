@@ -725,16 +725,23 @@ public class NSCCanvas: UIView {
 		self.isOpaque = false
 		mtlView.isOpaque = false
 		cpuView.isOpaque = false
-		addGestureRecognizer(handler!.gestureRecognizer!)
+		handler!.attach()
+		NSCKeyboard.install()
 	}
 	
+	/// Whether a page listens for wheel events: the views around the canvas scroll otherwise.
+	public var handlesWheel = false {
+		didSet {
+			handler?.updateWheel()
+		}
+	}
 	
 	public var ignoreTouchEvents = false {
 		didSet {
 			if(ignoreTouchEvents){
-				removeGestureRecognizer(handler!.gestureRecognizer!)
+				handler!.detach()
 			}else {
-				addGestureRecognizer(handler!.gestureRecognizer!)
+				handler!.attach()
 			}
 		}
 	}

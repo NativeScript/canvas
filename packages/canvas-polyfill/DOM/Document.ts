@@ -209,6 +209,18 @@ export class Document extends Node {
 		return this._documentElement;
 	}
 
+	get fullscreenElement() {
+		return Canvas.fullscreenElement;
+	}
+
+	get fullscreenEnabled() {
+		return Canvas.fullscreenEnabled;
+	}
+
+	exitFullscreen() {
+		return Canvas.exitFullscreen();
+	}
+
 	get pointerLockElement() {
 		return Canvas.pointerLockElement;
 	}

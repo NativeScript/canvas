@@ -33,6 +33,7 @@ import { registerAudioNodesSpec } from './audio-nodes';
 import { registerAudioInterruptionSpec } from './audio-interruption';
 import { registerMediaSpec } from './media';
 import { registerHostSpec } from './host';
+import { registerInputSpec } from './input';
 import { registerLifecycleSpec } from './lifecycle';
 import { registerOffscreenCanvasSpec } from './offscreen';
 import { registerOffscreenWorkerSpec } from './offscreen-worker';
@@ -62,6 +63,7 @@ export async function runSpecTests(group: SpecGroup = 'all') {
 	registerScalingSpec();
 	registerLifecycleSpec();
 	registerHostSpec();
+	registerInputSpec();
 	registerOffscreenCanvasSpec();
 	registerOffscreenWorkerSpec();
 	registerHtmlInCanvasSpec();

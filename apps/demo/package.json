@@ -25,6 +25,7 @@
 		"@nativescript/core": "https://pkg.pr.new/@nativescript/core@11620",
 		"@nativescript/font-manager": "file:../../node_modules/@nativescript/font-manager",
 		"@pixi-essentials/svg": "file:../../node_modules/@pixi-essentials/svg",
+		"@valor/nativescript-websockets": "^2.0.4",
 		"babylonjs": "file:../../node_modules/babylonjs",
 		"babylonjs-materials": "file:../../node_modules/babylonjs-materials",
 		"chart.js": "file:../../node_modules/chart.js",

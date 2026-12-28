@@ -40,5 +40,13 @@
 		"@xmldom/xmldom": ">=0.8.15",
 		"query-selector": "2.0.0",
 		"set-value": "4.1.0"
+	},
+	"peerDependencies": {
+		"@valor/nativescript-websockets": ">=2.0.4"
+	},
+	"peerDependenciesMeta": {
+		"@valor/nativescript-websockets": {
+			"optional": true
+		}
 	}
 }

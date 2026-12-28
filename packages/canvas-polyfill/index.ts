@@ -169,6 +169,7 @@ defineGlobalIfAbsent('TextEncoder', TextEncoder, true);
 
 import './urlBlobPatch';
 import './localFetch';
+import './websocket';
 
 try {
 	// @ts-ignore

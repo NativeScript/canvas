@@ -951,10 +951,10 @@ export class Blob {
 			} else if (typeof chunk === 'string') {
 				const textEncoder = new TextEncoder();
 				dataChunks.push(textEncoder.encode(chunk));
-			} else if (chunk instanceof DataView) {
-				dataChunks.push(new Uint8Array(chunk.buffer.slice(0)));
-			} else if (chunk instanceof ArrayBuffer || ArrayBuffer.isView(chunk)) {
-				dataChunks.push(new Uint8Array(ArrayBuffer.isView(chunk) ? chunk.buffer.slice(0) : chunk.slice(0)));
+			} else if (ArrayBuffer.isView(chunk)) {
+				dataChunks.push(new Uint8Array(chunk.buffer as ArrayBuffer, chunk.byteOffset, chunk.byteLength));
+			} else if (chunk instanceof ArrayBuffer) {
+				dataChunks.push(new Uint8Array(chunk));
 			} else {
 				const textEncoder = new TextEncoder();
 				dataChunks.push(textEncoder.encode(String(chunk)));
@@ -982,7 +982,7 @@ export class Blob {
 	}
 
 	public arrayBuffer(): Promise<ArrayBuffer> {
-		return Promise.resolve(this._buffer);
+		return Promise.resolve(this._buffer.slice().buffer as ArrayBuffer);
 	}
 
 	public text(): Promise<string> {
@@ -992,7 +992,7 @@ export class Blob {
 	}
 
 	public slice(start?: number, end?: number, type?: string): Blob {
-		const slice = this._buffer.slice(start || 0, end || this._buffer.length);
+		const slice = this._buffer.slice(start, end);
 
 		return new Blob([slice], { type: type });
 	}

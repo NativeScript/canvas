@@ -129,6 +129,33 @@ global.__debug_browser_polyfill_image = true;
 By default `global.__debug_browser_polyfill_image` is false.
 
 
+## WebSocket
+
+On iOS and Android, add the plugin that provides the connection:
+
+```bash
+npm i @valor/nativescript-websockets
+```
+
+`WebSocket` is then global, and behaves as it does on the web: `binaryType` starts as `'blob'`, `send` takes strings, buffers, views and `Blob`s, and a connection that fails ends with `error` and a `close` of code 1006, with the reason in the console. The Windows and Linux runtimes have their own connection, so no plugin is needed there.
+
+```js
+const socket = new WebSocket('wss://example.com/socket', 'chat');
+socket.binaryType = 'arraybuffer';
+socket.onmessage = ({ data }) => {};
+```
+
+A third argument takes the plugin's [options](https://www.npmjs.com/package/@valor/nativescript-websockets), such as `headers` and certificate pins in `ssl`.
+
+In a worker, import it on its own:
+
+```js
+import '@nativescript/canvas-polyfill/websocket';
+```
+
+- iOS and Android block unencrypted `ws:` connections unless the app allows them, with `NSAppTransportSecurity` and `android:usesCleartextTraffic`.
+- `bufferedAmount` is 0 for an open socket on iOS and Linux.
+
 ## License
 
 Apache License Version 2.0, January 2004

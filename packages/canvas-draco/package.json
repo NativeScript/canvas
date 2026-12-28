@@ -1,6 +1,6 @@
 {
 	"name": "@nativescript/canvas-draco",
-	"version": "3.0.35",
+	"version": "3.1.0",
 	"description": "Draco for NativeScript: the draco3d API on the native library, with no WebAssembly.",
 	"main": "index",
 	"typings": "index.d.ts",

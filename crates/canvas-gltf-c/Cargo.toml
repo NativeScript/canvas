@@ -1,0 +1,13 @@
+[package]
+name = "canvas-gltf-c"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Basis Universal and meshoptimizer decoders behind one C ABI, as a static library for the @nativescript/canvas-gltf bindings."
+
+[lib]
+name = "canvasgltf"
+crate-type = ["staticlib", "rlib"]
+
+[build-dependencies]
+cc = { version = "1.2", features = ["parallel"] }

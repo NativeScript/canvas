@@ -33,6 +33,8 @@ members = [
     "crates/canvas-jolt-napi",
     "crates/canvas-draco-c",
     "crates/canvas-draco-napi",
+    "crates/canvas-gltf-c",
+    "crates/canvas-gltf-napi",
     "crates/canvas-webxr",
 ]
 
@@ -82,7 +84,7 @@ opt-level = 3
 debug = "line-tables-only"
 strip = "none"
 
-# Physics plugins (canvas-rapier3d, canvas-rapier2d, canvas-jolt) and canvas-draco on iOS and Android: `unwind` so a panic in the
+# Physics plugins (canvas-rapier3d, canvas-rapier2d, canvas-jolt), canvas-draco and canvas-gltf on iOS and Android: `unwind` so a panic in the
 # engine becomes a JS exception, as it does in the wasm builds, and opt-level 3 for the solver.
 [profile.release-physics]
 inherits = "release"

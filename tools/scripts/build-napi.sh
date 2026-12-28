@@ -16,8 +16,9 @@
 #            (@nativescript/canvas-gamepad, canvasgamepad.node), canvas-rapier3d-napi
 #            (@nativescript/canvas-rapier3d, canvasrapier3d.node), canvas-rapier2d-napi
 #            (@nativescript/canvas-rapier2d, canvasrapier2d.node), canvas-jolt-napi
-#            (@nativescript/canvas-jolt, canvasjolt.node) or canvas-draco-napi
-#            (@nativescript/canvas-draco, canvasdraco.node)
+#            (@nativescript/canvas-jolt, canvasjolt.node), canvas-draco-napi
+#            (@nativescript/canvas-draco, canvasdraco.node) or canvas-gltf-napi
+#            (@nativescript/canvas-gltf, canvasgltf.node)
 
 set -e
 
@@ -42,6 +43,7 @@ case "$CRATE" in
   canvas-rapier2d-napi) PACKAGE="$ROOT/packages/canvas-rapier2d"; NAME=canvasrapier2d ;;
   canvas-jolt-napi) PACKAGE="$ROOT/packages/canvas-jolt"; NAME=canvasjolt ;;
   canvas-draco-napi) PACKAGE="$ROOT/packages/canvas-draco"; NAME=canvasdraco ;;
+  canvas-gltf-napi) PACKAGE="$ROOT/packages/canvas-gltf"; NAME=canvasgltf ;;
   *)
     echo "unsupported crate: $CRATE"
     exit 1

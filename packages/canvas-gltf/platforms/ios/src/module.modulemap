@@ -1,0 +1,4 @@
+module NSCCanvasGltf {
+    header "NSCCanvasGltf.h"
+    export *
+}

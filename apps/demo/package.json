@@ -10,6 +10,7 @@
 		"@nativescript/canvas-chartjs": "file:../../packages/canvas-chartjs",
 		"@nativescript/canvas-draco": "file:../../packages/canvas-draco",
 		"@nativescript/canvas-gamepad": "file:../../packages/canvas-gamepad",
+		"@nativescript/canvas-gltf": "file:../../packages/canvas-gltf",
 		"@nativescript/canvas-media": "file:../../packages/canvas-media",
 		"@nativescript/canvas-phaser": "file:../../packages/canvas-phaser",
 		"@nativescript/canvas-phaser-ce": "file:../../packages/canvas-phaser-ce",

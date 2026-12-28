@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+  <PropertyGroup>
+    <_NSCanvasGltfArch Condition="'$(NSLibPlatform)' != ''">$(NSLibPlatform)</_NSCanvasGltfArch>
+    <_NSCanvasGltfArch Condition="'$(_NSCanvasGltfArch)' == '' and ('$(Platform)' == 'ARM64' or '$(Platform)' == 'arm64')">arm64</_NSCanvasGltfArch>
+    <!-- x64 when $(Platform) is unset/AnyCPU during evaluation. -->
+    <_NSCanvasGltfArch Condition="'$(_NSCanvasGltfArch)' == '' or '$(_NSCanvasGltfArch)' == 'x86_64'">x64</_NSCanvasGltfArch>
+    <_NSCanvasGltfDir>$(MSBuildThisFileDirectory)$(_NSCanvasGltfArch)\</_NSCanvasGltfDir>
+  </PropertyGroup>
+
+  <!-- An explicit Copy: with EnableMsixTooling, Content items do not reliably reach $(OutDir). -->
+  <Target Name="CopyNativeScriptCanvasGltf" AfterTargets="Build">
+    <ItemGroup>
+      <_NSCanvasGltfFiles Include="$(_NSCanvasGltfDir)*.node" />
+    </ItemGroup>
+    <Warning Text="[@nativescript/canvas-gltf] No native module for $(_NSCanvasGltfArch) in $(_NSCanvasGltfDir); build it with `make windows-gltf`." Condition="!Exists('$(_NSCanvasGltfDir)canvasgltf.node')" />
+    <Copy SourceFiles="@(_NSCanvasGltfFiles)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

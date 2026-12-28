@@ -1,3 +1,5 @@
+import { Helpers } from '../helpers';
+
 const defaultGLOptions = {
 	alpha: true,
 	antialias: true,
@@ -26,6 +28,29 @@ const default2DOptions = {
 };
 
 export type CanvasContextType = '2d' | 'bitmaprenderer' | 'webgl' | 'webgl2' | 'experimental-webgl' | 'experimental-webgl2';
+
+const ENCODE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+
+/** The type and quality an image is encoded with when a page asks for `type` and `quality`. */
+export function encodeOptions(type?: any, quality?: any): { type: string; quality: number } {
+	const requested = typeof type === 'string' ? type.toLowerCase() : 'image/png';
+	return {
+		type: ENCODE_TYPES.indexOf(requested) === -1 ? 'image/png' : requested,
+		quality: typeof quality === 'number' && quality >= 0 && quality <= 1 ? quality : 0.92,
+	};
+}
+
+/** Null when `url` holds no image. */
+export async function dataUrlToBlob(url: string): Promise<Blob | null> {
+	const comma = typeof url === 'string' ? url.indexOf(',') : -1;
+	if (comma < 0 || comma === url.length - 1) {
+		return null;
+	}
+	const decoded = await Helpers.base64DecodeAsync(url.substring(comma + 1));
+	const buffer = decoded?.[1];
+	// The encoder may have fallen back to another format.
+	return buffer ? new Blob([buffer], { type: /^data:([^;,]+)/.exec(url)?.[1] ?? 'image/png' }) : null;
+}
 
 export function parsePowerPreference(powerPreference: string) {
 	switch (powerPreference) {

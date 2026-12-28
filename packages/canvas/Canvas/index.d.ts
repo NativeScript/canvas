@@ -59,6 +59,14 @@ export declare class Canvas extends CanvasBase {
 
 	toDataURL(type?: string, encoderOptions?: number): any;
 
+	toBlob(callback: (blob: Blob | null) => void, type?: string, quality?: number): void;
+
+	setPointerCapture(pointerId: number): void;
+
+	releasePointerCapture(pointerId: number): void;
+
+	hasPointerCapture(pointerId: number): boolean;
+
 	/**
 	 * Hands drawing over to an OffscreenCanvas that draws into this canvas's surface. Throws an
 	 * `InvalidStateError` if the canvas already has a context or was transferred; afterwards its

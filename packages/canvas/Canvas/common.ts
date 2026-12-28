@@ -1,6 +1,6 @@
 import { CSSType, View, Property, booleanConverter, Screen, ContainerView, Utils } from '@nativescript/core';
 import type { CanvasRenderingContext } from '../common';
-import { CANVAS_VIEW, isPercentLength, removeItemFromArray } from './utils';
+import { CANVAS_VIEW, dataUrlToBlob, encodeOptions, isPercentLength, removeItemFromArray } from './utils';
 import { OffscreenCanvas } from '../OffscreenCanvas';
 import { createDrawableController, DrawableController, ElementImage, ElementSource, elementImageSource, isDrawable, mat4 } from './drawable';
 
@@ -668,6 +668,8 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 	_lastPointerEventById: Map<number, { pointerId: number; x: number; y: number }> = new Map();
 	/** Mice and pens over the canvas: they get pointerover/enter once, and pointerout/leave when they go. */
 	private _hovering = new Set<number>();
+	private _pressed = new Set<number>();
+	private _captures = new Map<number, { wanted: boolean; held: boolean }>();
 
 	private _nodeName = 'CANVAS';
 
@@ -1565,13 +1567,23 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 			const data = typeof event === 'string' ? JSON.parse(event) : event;
 			switch (data.event) {
 				case 'down':
+					this._pressed.add(data.ptrId);
+					// A touch belongs to the canvas it started on.
+					if ((data.pointerType ?? 'touch') === 'touch') {
+						this.setPointerCapture(data.ptrId);
+					}
 					this._downCallback(data);
 					break;
 				case 'move':
+					for (const pointer of data.pointers) {
+						this._updateCapture(pointer);
+					}
 					this._moveCallback(data.pointers);
 					break;
 				case 'up':
+					this._updateCapture(data);
 					this._upCallback(data);
+					this._endCapture(data);
 					break;
 				case 'enter':
 					this._enterCallback(data);
@@ -1580,18 +1592,25 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 					this._leaveCallback(data);
 					break;
 				case 'scale':
+					for (const pointer of data.pointers) {
+						this._updateCapture(pointer);
+					}
 					this._pinchCallback(data);
 					break;
 				case 'key':
 					this._keyCallback(data);
 					break;
 				case 'cancel':
+					this._updateCapture(data);
 					this._cancelCallback(data);
+					this._endCapture(data);
 					break;
 				default:
 					break;
 			}
-		} catch (error) {}
+		} catch (error) {
+			console.error(error);
+		}
 	}
 
 	get classList() {
@@ -2029,9 +2048,87 @@ export abstract class CanvasBase extends ContainerView implements ICanvasBase {
 		left: number;
 	};
 
-	setPointerCapture(id) {}
+	setPointerCapture(pointerId: number) {
+		this._assertActivePointer('setPointerCapture', pointerId);
+		if (!this._pressed.has(pointerId)) {
+			return;
+		}
+		const capture = this._captures.get(pointerId);
+		if (capture) {
+			capture.wanted = true;
+		} else {
+			this._captures.set(pointerId, { wanted: true, held: false });
+		}
+	}
 
-	releasePointerCapture(id) {}
+	releasePointerCapture(pointerId: number) {
+		this._assertActivePointer('releasePointerCapture', pointerId);
+		const capture = this._captures.get(pointerId);
+		if (capture) {
+			capture.wanted = false;
+		}
+	}
+
+	hasPointerCapture(pointerId: number): boolean {
+		return this._captures.get(pointerId)?.wanted ?? false;
+	}
+
+	private _assertActivePointer(method: string, pointerId: number) {
+		if (!this._pressed.has(pointerId) && !this._hovering.has(pointerId)) {
+			throw domError('NotFoundError', `Failed to execute '${method}' on 'Element': No active pointer with the given id is found.`);
+		}
+	}
+
+	/** Fires gotpointercapture or lostpointercapture ahead of the pointer's next event. */
+	private _updateCapture(pointer: HostPointer) {
+		const capture = this._captures.get(pointer.ptrId);
+		if (!capture || capture.wanted === capture.held) {
+			return;
+		}
+		capture.held = capture.wanted;
+		if (!capture.held) {
+			this._captures.delete(pointer.ptrId);
+		}
+		const type = capture.held ? 'gotpointercapture' : 'lostpointercapture';
+		if (!this.hasListeners(type)) {
+			return;
+		}
+		const event = new PointerEvent(type, {
+			bubbles: true,
+			pointerId: pointer.ptrId,
+			pointerType: pointer.pointerType ?? 'touch',
+			clientX: pointer.x,
+			clientY: pointer.y,
+			screenX: pointer.x,
+			screenY: pointer.y,
+			pageX: pointer.x,
+			pageY: pointer.y,
+			isPrimary: pointer.isPrimary,
+			target: this.__target ?? this,
+		});
+		this.notify(Object.create(event, { eventName: { value: type }, object: { value: this, writable: true } }));
+	}
+
+	private _endCapture(pointer: HostPointer) {
+		const capture = this._captures.get(pointer.ptrId);
+		if (capture) {
+			capture.wanted = false;
+			this._updateCapture(pointer);
+			this._captures.delete(pointer.ptrId);
+		}
+		this._pressed.delete(pointer.ptrId);
+	}
+
+	abstract toDataURL(type?: string, encoderOptions?: number): any;
+
+	toBlob(callback: (blob: Blob | null) => void, type?: string, quality?: number): void {
+		if (typeof callback !== 'function') {
+			throw new TypeError("Failed to execute 'toBlob' on 'HTMLCanvasElement': parameter 1 is not of type 'Function'.");
+		}
+		const options = encodeOptions(type, quality);
+		// Encoded now: the canvas may be drawn to before the callback.
+		dataUrlToBlob(this.toDataURL(options.type, options.quality)).then(callback, () => callback(null));
+	}
 
 	getRootNode() {
 		return this;

@@ -139,6 +139,9 @@ export abstract class NapiCanvas extends CanvasBase {
 	private _isReady = false;
 	private _pendingWidth: number | undefined;
 	private _pendingHeight: number | undefined;
+	// The native surface is never smaller than 1x1.
+	private _emptyWidth = false;
+	private _emptyHeight = false;
 	private _viewWidth = 0;
 	private _viewHeight = 0;
 	private _viewScaleX = 0;
@@ -313,6 +316,9 @@ export abstract class NapiCanvas extends CanvasBase {
 
 	// @ts-ignore
 	get width(): number {
+		if (this._emptyWidth) {
+			return 0;
+		}
 		if (this._pendingWidth !== undefined) {
 			return this._pendingWidth;
 		}
@@ -329,6 +335,9 @@ export abstract class NapiCanvas extends CanvasBase {
 
 	// @ts-ignore
 	get height(): number {
+		if (this._emptyHeight) {
+			return 0;
+		}
 		if (this._pendingHeight !== undefined) {
 			return this._pendingHeight;
 		}
@@ -358,6 +367,7 @@ export abstract class NapiCanvas extends CanvasBase {
 			return;
 		}
 		const width = Math.floor(px);
+		this._emptyWidth = width <= 0;
 		if (this._pendingHeight !== undefined) {
 			const height = this._pendingHeight;
 			this._pendingHeight = undefined;
@@ -385,6 +395,7 @@ export abstract class NapiCanvas extends CanvasBase {
 			return;
 		}
 		const height = Math.floor(px);
+		this._emptyHeight = height <= 0;
 		if (this._pendingWidth !== undefined) {
 			const width = this._pendingWidth;
 			this._pendingWidth = undefined;

@@ -6,7 +6,7 @@
  *   adb logcat -d | grep 'SPEC|'
  *
  * `--es suite <prefix>` narrows the run: a group (`2d`, `webgl`, `webgpu`,
- * `imagebitmap`, `bitmaprenderer`, `lifecycle`, `offscreen` (with `offscreen.worker`), `htmlincanvas`, `svg`, `audio` and `media` on Windows and Linux) or a single suite (`2d.path2d`).
+ * `imagebitmap`, `bitmaprenderer`, `lifecycle`, `host`, `offscreen` (with `offscreen.worker`), `htmlincanvas`, `svg`, `audio` and `media` on Windows and Linux) or a single suite (`2d.path2d`).
  * `contextlost` (Windows) runs on its own: it removes the GPU device.
  */
 
@@ -32,6 +32,7 @@ import { registerAudioDspSpec } from './audio-dsp';
 import { registerAudioNodesSpec } from './audio-nodes';
 import { registerAudioInterruptionSpec } from './audio-interruption';
 import { registerMediaSpec } from './media';
+import { registerHostSpec } from './host';
 import { registerLifecycleSpec } from './lifecycle';
 import { registerOffscreenCanvasSpec } from './offscreen';
 import { registerOffscreenWorkerSpec } from './offscreen-worker';
@@ -60,6 +61,7 @@ export async function runSpecTests(group: SpecGroup = 'all') {
 	registerNativeImageSpec();
 	registerScalingSpec();
 	registerLifecycleSpec();
+	registerHostSpec();
 	registerOffscreenCanvasSpec();
 	registerOffscreenWorkerSpec();
 	registerHtmlInCanvasSpec();

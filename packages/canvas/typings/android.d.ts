@@ -200,6 +200,20 @@ declare module org {
 declare module org {
 	export module nativescript {
 		export module canvas {
+			export class NSCIdleCallbacks {
+				public static class: java.lang.Class<org.nativescript.canvas.NSCIdleCallbacks>;
+				public constructor(context: globalAndroid.content.Context, callback: org.nativescript.canvas.NSCIdleCallbacks.Callback);
+				public request(id: number, timeout: number): void;
+				public cancel(id: number): void;
+			}
+			export module NSCIdleCallbacks {
+				export class Callback {
+					public static class: java.lang.Class<org.nativescript.canvas.NSCIdleCallbacks.Callback>;
+					public constructor(implementation: { onIdle(id: number, remaining: number, didTimeout: boolean): void });
+					public constructor();
+					public onIdle(id: number, remaining: number, didTimeout: boolean): void;
+				}
+			}
 			export class NSCCanvas {
 				public static class: java.lang.Class<org.nativescript.canvas.NSCCanvas>;
 				public textureView: org.nativescript.canvas.GLView;

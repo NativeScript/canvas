@@ -236,31 +236,11 @@ if ((global as any).document) {
 (global as any).window.clearInterval = clearInterval;
 (global as any).window.requestAnimationFrame = requestAnimationFrame;
 (global as any).window.cancelAnimationFrame = cancelAnimationFrame;
-const matchMediaStub = (query?: string) => ({
-	matches: false,
-	media: query ?? '',
-	onchange: null,
-	addListener() {},
-	removeListener() {},
-	addEventListener() {},
-	removeEventListener() {},
-	dispatchEvent() {
-		return false;
-	},
-});
-if (typeof (global as any).window.matchMedia !== 'function') (global as any).window.matchMedia = matchMediaStub;
-if (typeof (global as any).matchMedia !== 'function') (global as any).matchMedia = matchMediaStub;
 // devicePixelRatio: resize.ts (read live).
 if ((global as any).window.parent == null) (global as any).window.parent = (global as any).window;
 if ((global as any).document) {
 	const docEl = (global as any).document.documentElement;
 	if (docEl && !docEl.dataset) docEl.dataset = {};
-	if (typeof (global as any).document.hidden === 'undefined') {
-		Object.defineProperty((global as any).document, 'hidden', { get: () => false, configurable: true });
-	}
-	if (typeof (global as any).document.visibilityState === 'undefined') {
-		Object.defineProperty((global as any).document, 'visibilityState', { get: () => 'visible', configurable: true });
-	}
 }
 (global as any).window.getComputedStyle = function (element, pseudoEltOptional) {
 	const obj: any = {};

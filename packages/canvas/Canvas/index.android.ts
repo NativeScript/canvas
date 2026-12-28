@@ -676,8 +676,4 @@ export class Canvas extends CanvasBase {
 		org.nativescript.canvas.NSCCanvas.getBoundingClientRect(this._canvas);
 		return new DOMRect(rect[6], rect[7], rect[4], rect[5], rect[0], rect[1], rect[2], rect[3]);
 	}
-
-	setPointerCapture() {}
-
-	releasePointerCapture() {}
 }

@@ -442,9 +442,17 @@ export class Element extends Node {
 		return {};
 	}
 
-	setPointerCapture(id: string) {}
+	setPointerCapture(pointerId: number) {
+		(this.nativeElement as any)?.setPointerCapture?.(pointerId);
+	}
 
-	releasePointerCapture(id: string) {}
+	releasePointerCapture(pointerId: number) {
+		(this.nativeElement as any)?.releasePointerCapture?.(pointerId);
+	}
+
+	hasPointerCapture(pointerId: number): boolean {
+		return (this.nativeElement as any)?.hasPointerCapture?.(pointerId) ?? false;
+	}
 
 	remove() {
 		// todo remove

@@ -3,7 +3,7 @@ import type { Canvas } from '../Canvas';
 import { CanvasRenderingContext2D } from '../Canvas2D/CanvasRenderingContext2D';
 import { ImageBitmap } from '../ImageBitmap';
 import { ImageBitmapRenderingContext } from '../ImageBitmapRenderingContext';
-import { handleContextOptions, holdBackAnimationFramesWhileBehind, parsePowerPreference } from '../Canvas/utils';
+import { dataUrlToBlob, encodeOptions, handleContextOptions, holdBackAnimationFramesWhileBehind, parsePowerPreference } from '../Canvas/utils';
 import { Helpers } from '../helpers';
 import { WebGLRenderingContext } from '../WebGL/WebGLRenderingContext';
 import { WebGL2RenderingContext } from '../WebGL2/WebGL2RenderingContext';
@@ -15,8 +15,6 @@ declare const navigator: any;
 export type OffscreenRenderingContextId = '2d' | 'bitmaprenderer' | 'webgl' | 'webgl2' | 'webgpu';
 
 const CONTEXT_IDS: OffscreenRenderingContextId[] = ['2d', 'bitmaprenderer', 'webgl', 'webgl2', 'webgpu'];
-
-const ENCODE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 /** Forwarded from the host canvas, which fires them on GPU device loss. */
 const HOST_EVENTS = ['contextlost', 'contextrestored', 'webglcontextlost', 'webglcontextrestored'];
@@ -346,9 +344,7 @@ export class OffscreenCanvas {
 				reject(domError('IndexSizeError', "Failed to execute 'convertToBlob' on 'OffscreenCanvas': The size of the OffscreenCanvas is zero."));
 				return;
 			}
-			const requested = typeof options?.type === 'string' ? options.type.toLowerCase() : 'image/png';
-			const type = ENCODE_TYPES.indexOf(requested) === -1 ? 'image/png' : requested;
-			const quality = typeof options?.quality === 'number' && options.quality >= 0 && options.quality <= 1 ? options.quality : 0.92;
+			const { type, quality } = encodeOptions(options?.type, options?.quality);
 
 			let url: string;
 			try {
@@ -357,21 +353,13 @@ export class OffscreenCanvas {
 				reject(e);
 				return;
 			}
-			const comma = typeof url === 'string' ? url.indexOf(',') : -1;
-			if (comma < 0 || comma === url.length - 1) {
-				reject(domError('EncodingError', "Failed to execute 'convertToBlob' on 'OffscreenCanvas': Encoding the image failed."));
-				return;
-			}
-			// The encoder may have fallen back to another format.
-			const mime = /^data:([^;,]+)/.exec(url)?.[1] ?? type;
-			Helpers.base64DecodeAsync(url.substring(comma + 1))
-				.then((decoded) => {
-					const buffer = decoded?.[1];
-					if (!buffer) {
+			dataUrlToBlob(url)
+				.then((blob) => {
+					if (blob) {
+						resolve(blob);
+					} else {
 						reject(domError('EncodingError', "Failed to execute 'convertToBlob' on 'OffscreenCanvas': Encoding the image failed."));
-						return;
 					}
-					resolve(new Blob([buffer], { type: mime }));
 				})
 				.catch(reject);
 		});

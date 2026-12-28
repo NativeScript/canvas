@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.core.graphics.createBitmap
 import androidx.core.text.TextUtilsCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.drawToBitmap
 import dalvik.annotation.optimization.CriticalNative
 import dalvik.annotation.optimization.FastNative
@@ -150,6 +151,18 @@ class NSCCanvas : FrameLayout {
 		handler.handle(event)
 		return true
 	}
+
+	var handlesWheel = false
+
+	override fun onHoverEvent(event: MotionEvent): Boolean {
+		return (!ignoreTouchEvents && handler.handleHover(event)) || super.onHoverEvent(event)
+	}
+
+	override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+		return (!ignoreTouchEvents && handler.handleGeneric(event)) || super.onGenericMotionEvent(event)
+	}
+
+	private val keyListener = ViewCompat.OnUnhandledKeyEventListenerCompat { _, event -> NSCKeyboard.dispatch(event) }
 
 	var touchEventListener: TouchEvents? = null
 
@@ -864,12 +877,14 @@ class NSCCanvas : FrameLayout {
 
 	override fun onDetachedFromWindow() {
 		super.onDetachedFromWindow()
+		ViewCompat.removeOnUnhandledKeyEventListener(this, keyListener)
 		isPaused = true
 		isAttachedToWindow = false
 	}
 
 	override fun onAttachedToWindow() {
 		super.onAttachedToWindow()
+		ViewCompat.addOnUnhandledKeyEventListener(this, keyListener)
 		isPaused = false
 		isAttachedToWindow = true
 		// ViewGroup defers the new child's attach until this returns.

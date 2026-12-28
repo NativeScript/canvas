@@ -11,10 +11,20 @@ class NSCTouchHandler: NSObject {
     
     private let view: NSCCanvas
     var gestureRecognizer: TouchGestureRecognizer?
-    var panRecognizer: UIPanGestureRecognizer?
     #if !os(tvOS)
-    var pinchRecognizer: UIPinchGestureRecognizer?
+    private var hoverRecognizer: UIGestureRecognizer?
+    private var scrollRecognizer: UIPanGestureRecognizer?
+    private var zoomRecognizer: UIPinchGestureRecognizer?
+    private var hovering = false
+    private var hoverType = "mouse"
+    private var hoverLocation = CGPoint.zero
+    private var leave: DispatchWorkItem?
     #endif
+
+    // Touches are numbered from 0.
+    private static let mouseId = 1000
+    private var mouseButtons = 0
+    private var mouseButton = 0
     
     
     var pointers: [Pointer] = []
@@ -41,10 +51,10 @@ class NSCTouchHandler: NSObject {
         super.init()
         self.gestureRecognizer = TouchGestureRecognizer(target: self, action: nil)
         self.gestureRecognizer?.handler = self
-        self.panRecognizer = UIPanGestureRecognizer(target: self, action: #selector(handle))
         #if !os(tvOS)
-        // tvOS has no UIPinchGestureRecognizer (Siri Remote touch surface is single-touch).
-        self.pinchRecognizer = UIPinchGestureRecognizer(target: self, action: #selector(handle))
+        if #available(iOS 13.0, *) {
+            self.hoverRecognizer = UIHoverGestureRecognizer(target: self, action: #selector(handleHover))
+        }
         #endif
         self.pointers.reserveCapacity(10)
     }
@@ -63,19 +73,28 @@ class NSCTouchHandler: NSObject {
 
                 let location = touch.location(in: view)
 
-                let pointer = Pointer(pointerId: handler.nextId, location: location, touch: touch, released: false)
+                let mouse = handler.isMouse(touch)
+                let pointer = Pointer(pointerId: mouse ? NSCTouchHandler.mouseId : handler.nextId, location: location, touch: touch, released: false)
+                if mouse {
+                    handler.mouseButton = handler.updateButtons(event) ?? 0
+                    #if !os(tvOS)
+                    handler.leave?.cancel()
+                    handler.hovering = true
+                    handler.hoverLocation = location
+                    #endif
+                }
 
                 handler.pointers.append(pointer)
-                handler.onPress(pointer.pointerId, location.x, location.y, self)
+                handler.onPress(pointer, location.x, location.y, event, handler.mouseButton, self)
 
-                handler.nextId += 1
+                if !mouse { handler.nextId += 1 }
             }
 
             view?.touchesBegan(touches, with: event)
         }
         
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
-            handler?.onMove(self, touches)
+            handler?.onMove(self, touches, event)
             view?.touchesMoved(touches, with: event)
         }
         
@@ -101,7 +120,14 @@ class NSCTouchHandler: NSObject {
                         handler.pointers.remove(at: index)
                         continue
                     }
-                    handler.onRelease(pointer.pointerId, location.x, location.y, self)
+                    if handler.isMouse(touch) { handler.mouseButtons = 0 }
+                    handler.onRelease(pointer, location.x, location.y, event, handler.mouseButton, self)
+                    #if !os(tvOS)
+                    if handler.isMouse(touch) {
+                        handler.hoverLocation = location
+                        if view?.bounds.contains(location) == false { handler.endHover(self) }
+                    }
+                    #endif
                     pointer.released = true
                     handler.pointers.remove(at: index)
                 }
@@ -133,7 +159,8 @@ class NSCTouchHandler: NSObject {
                         continue
                     }
 
-                    handler.onCancel(pointer.pointerId, location.x, location.y, self)
+                    if handler.isMouse(touch) { handler.mouseButtons = 0 }
+                    handler.onCancel(pointer, location.x, location.y, event, handler.mouseButton, self)
                     pointer.released = true
                     handler.pointers.remove(at: index)
                 }
@@ -145,122 +172,202 @@ class NSCTouchHandler: NSObject {
         }
     }
     
-    @objc func handle(_ gestureRecognizer: UIGestureRecognizer) {
-        
-        /*  let numberOfTouches = gestureRecognizer.numberOfTouches
-         
-         let action = gestureRecognizer.state
-         let ptridx = numberOfTouches > 0 ? numberOfTouches - 1 : 0
-         
-         let press = (action == .began)
-         let move = press || action == .changed
-         let release = (action == .ended)
-         let cancelled = action == .cancelled || action == .failed
-         
-         let location = numberOfTouches > 1 ?  gestureRecognizer.location(in: gestureRecognizer.view) : gestureRecognizer.location(ofTouch: ptridx, in: gestureRecognizer.view)
-         
-         let x = location.x
-         let y = location.y
-         
-         guard let me = gestureRecognizer as? UIPinchGestureRecognizer else {
-         
-         // pan
-         if(press){
-         pointers[ptridx] = location
-         onPress(ptridx, x, y, gestureRecognizer)
-         }
-         
-         if(release){
-         onRelease(ptridx, x, y, gestureRecognizer)
-         }
-         
-         if(move){
-         onMove(gestureRecognizer)
-         }
-         
-         if(cancelled){
-         onCancel(ptridx, x, y, gestureRecognizer)
-         }
-         
-         if(release || cancelled){
-         pointers[ptridx] = CGPointZero
-         }
-         
-         return
-         }
-         
-         if(release || cancelled){
-         if(release){
-         onRelease(ptridx, x, y, gestureRecognizer)
-         }
-         
-         
-         if(cancelled){
-         onCancel(ptridx, x, y, gestureRecognizer)
-         }
-         
-         if(release || cancelled){
-         pointers[ptridx] = CGPointZero
-         }
-         
-         return
-         }
-         
-         
-         let start = pointers[ptridx]
-         
-         let deltaX = x - start.x
-         let deltaY = y - start.y
-         
-         
-         
-         //        let deltaX = pinchRecognizer?.view?.transform.tx ?? 0
-         //        let deltaY = pinchRecognizer?.view?.transform.ty ?? 0
-         let pointerCount = me.numberOfTouches
-         var sb = "{"
-         append("event", "scale", &sb)
-         
-         append("deltaX", deltaX, &sb)
-         append("deltaY", deltaY, &sb)
-         // todo
-         append("deltaZ", 0, &sb)
-         append("deltaMode", 0, &sb)
-         append("isInProgress", move, &sb)
-         
-         
-         let last = pointerCount - 1
-         sb.append("\"pointers\": [")
-         for p in 0..<pointerCount {
-         let pid = p
-         sb += "{"
-         append("ptrId", pid, &sb)
-         let tmpLocation = gestureRecognizer.location(ofTouch: p, in: gestureRecognizer.view)
-         append("x", tmpLocation.x, &sb)
-         append("y", tmpLocation.y, &sb, true)
-         
-         if p != last {
-         sb += "},"
-         } else {
-         sb += "}"
-         }
-         }
-         sb += "]"
-         
-         sb += "}"
-         
-         view.touchEventListener?(sb, gestureRecognizer)
-         
-         */
+    func attach() {
+        view.addGestureRecognizer(gestureRecognizer!)
+        #if !os(tvOS)
+        if let recognizer = hoverRecognizer { view.addGestureRecognizer(recognizer) }
+        updateWheel()
+        #endif
     }
-    
-    
+
+    func detach() {
+        view.removeGestureRecognizer(gestureRecognizer!)
+        #if !os(tvOS)
+        for recognizer in [hoverRecognizer, scrollRecognizer, zoomRecognizer] as [UIGestureRecognizer?] {
+            if let recognizer = recognizer { view.removeGestureRecognizer(recognizer) }
+        }
+        scrollRecognizer = nil
+        zoomRecognizer = nil
+        #endif
+    }
+
+    func updateWheel() {
+        #if !os(tvOS)
+        guard #available(iOS 13.4, *) else { return }
+        if !view.handlesWheel || view.ignoreTouchEvents {
+            for recognizer in [scrollRecognizer, zoomRecognizer] as [UIGestureRecognizer?] {
+                if let recognizer = recognizer { view.removeGestureRecognizer(recognizer) }
+            }
+            scrollRecognizer = nil
+            zoomRecognizer = nil
+            return
+        }
+        if scrollRecognizer != nil { return }
+        let scroll = UIPanGestureRecognizer(target: self, action: #selector(handleScroll))
+        scroll.allowedScrollTypesMask = .all
+        scroll.allowedTouchTypes = []
+        view.addGestureRecognizer(scroll)
+        scrollRecognizer = scroll
+        let zoom = UIPinchGestureRecognizer(target: self, action: #selector(handleZoom))
+        zoom.allowedTouchTypes = []
+        view.addGestureRecognizer(zoom)
+        zoomRecognizer = zoom
+        #endif
+    }
+
+    private func modifiers(_ flags: UIKeyModifierFlags, _ sb: inout String) {
+        if flags.contains(.shift) { append("shiftKey", true, &sb) }
+        if flags.contains(.control) { append("ctrlKey", true, &sb) }
+        if flags.contains(.alternate) { append("altKey", true, &sb) }
+        if flags.contains(.command) { append("metaKey", true, &sb) }
+    }
+
+    /// UIKit's button bits are the web's.
+    private func updateButtons(_ event: UIEvent) -> Int? {
+        #if os(tvOS)
+        return nil
+        #else
+        guard #available(iOS 13.4, *) else { return nil }
+        let buttons = event.buttonMask.rawValue & 31
+        let changed = buttons ^ mouseButtons
+        mouseButtons = buttons
+        switch changed {
+        case 1: return 0
+        case 4: return 1
+        case 2: return 2
+        case 8: return 3
+        case 16: return 4
+        default: return changed & 1 != 0 ? 0 : nil
+        }
+        #endif
+    }
+
+    private func isMouse(_ touch: UITouch) -> Bool {
+        if #available(iOS 13.4, tvOS 13.4, *) { return touch.type == .indirectPointer }
+        return false
+    }
+
+    private func details(_ touch: UITouch, _ event: UIEvent?, pressed: Bool, button: Int?, _ sb: inout String) {
+        if isMouse(touch) {
+            append("pointerType", "mouse", &sb)
+            append("button", button ?? -1, &sb)
+            append("buttons", pressed ? max(mouseButtons, 1) : 0, &sb)
+        } else {
+            append("buttons", pressed ? 1 : 0, &sb)
+            #if !os(tvOS)
+            if touch.type == .pencil {
+                append("pointerType", "pen", &sb)
+                if touch.maximumPossibleForce > 0 {
+                    append("pressure", min(touch.force / touch.maximumPossibleForce, 1), &sb)
+                }
+                let slope = tan(max(touch.altitudeAngle, 0.0001))
+                let azimuth = touch.azimuthAngle(in: view)
+                append("tiltX", atan(cos(azimuth) / slope) * 180 / .pi, &sb)
+                append("tiltY", atan(sin(azimuth) / slope) * 180 / .pi, &sb)
+            }
+            #endif
+        }
+        if #available(iOS 13.4, tvOS 13.4, *), let event = event {
+            modifiers(event.modifierFlags, &sb)
+        }
+    }
+
+    #if !os(tvOS)
+    private func sendHover(_ name: String, _ location: CGPoint, _ recognizer: UIGestureRecognizer) {
+        var sb = "{"
+        append("event", name, &sb)
+        if name == "move" { sb += "\"pointers\": [{" }
+        append("ptrId", NSCTouchHandler.mouseId, &sb)
+        append("pointerType", hoverType, &sb)
+        append("isPrimary", true, &sb)
+        append("button", -1, &sb)
+        append("buttons", 0, &sb)
+        if #available(iOS 13.4, *) { modifiers(recognizer.modifierFlags, &sb) }
+        append("x", location.x, &sb)
+        append("y", location.y, &sb, true)
+        sb += name == "move" ? "}]}" : "}"
+        view.touchEventListener?(sb, recognizer)
+    }
+
+    private func endHover(_ recognizer: UIGestureRecognizer) {
+        leave?.cancel()
+        // A press ends the hover too, just before its touch begins.
+        let item = DispatchWorkItem { [weak self] in
+            guard let self = self, self.hovering, self.mouseButtons == 0 else { return }
+            self.hovering = false
+            self.sendHover("leave", self.hoverLocation, recognizer)
+        }
+        leave = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04, execute: item)
+    }
+
+    @available(iOS 13.0, *)
+    @objc private func handleHover(_ recognizer: UIHoverGestureRecognizer) {
+        if mouseButtons != 0 { return }
+        if #available(iOS 16.1, *) {
+            hoverType = recognizer.zOffset > 0 ? "pen" : "mouse"
+        }
+        switch recognizer.state {
+        case .began, .changed:
+            // Not known once it ended.
+            hoverLocation = recognizer.location(in: view)
+            leave?.cancel()
+            if !hovering {
+                hovering = true
+                sendHover("enter", hoverLocation, recognizer)
+            } else {
+                sendHover("move", hoverLocation, recognizer)
+            }
+        case .ended, .cancelled, .failed:
+            endHover(recognizer)
+        default:
+            break
+        }
+    }
+
+    private func sendWheel(_ deltaX: CGFloat, _ deltaY: CGFloat, zoom: Bool, _ recognizer: UIGestureRecognizer) {
+        if deltaX == 0 && deltaY == 0 { return }
+        let location = recognizer.location(in: view)
+        var sb = "{"
+        append("event", "wheel", &sb)
+        append("ptrId", NSCTouchHandler.mouseId, &sb)
+        if #available(iOS 13.4, *) {
+            modifiers(zoom ? recognizer.modifierFlags.union(.control) : recognizer.modifierFlags, &sb)
+        }
+        append("deltaX", deltaX, &sb)
+        append("deltaY", deltaY, &sb)
+        append("deltaMode", 0, &sb)
+        append("x", location.x, &sb)
+        append("y", location.y, &sb, true)
+        sb += "}"
+        view.touchEventListener?(sb, recognizer)
+    }
+
+    @objc private func handleScroll(_ recognizer: UIPanGestureRecognizer) {
+        let moved = recognizer.translation(in: view)
+        recognizer.setTranslation(.zero, in: view)
+        sendWheel(-moved.x, -moved.y, zoom: false, recognizer)
+    }
+
+    // A trackpad pinch is a wheel with ctrlKey, as on the web.
+    @objc private func handleZoom(_ recognizer: UIPinchGestureRecognizer) {
+        let scale = recognizer.scale
+        recognizer.scale = 1
+        sendWheel(0, -log(max(scale, 0.0001)) * 100, zoom: true, recognizer)
+    }
+    #endif
+
+
     private func onPress(
-        _ ptrId: Int, _ x: CGFloat, _ y: CGFloat,
+        _ pointer: Pointer, _ x: CGFloat, _ y: CGFloat,
+        _ event: UIEvent, _ button: Int?,
         _ gestureRecognizer: UIGestureRecognizer
     ) {
+        let ptrId = pointer.pointerId
         var sb = "{"
         append("event", "down", &sb)
         append("ptrId", ptrId, &sb)
+        details(pointer.touch, event, pressed: true, button: button, &sb)
         append("isPrimary", pointers.first?.pointerId == ptrId, &sb)
         append("x", x, &sb)
         append("y", y, &sb, true)
@@ -272,12 +379,15 @@ class NSCTouchHandler: NSObject {
     }
     
     private func onRelease(
-        _ ptrId: Int, _ x: CGFloat, _ y: CGFloat,
+        _ pointer: Pointer, _ x: CGFloat, _ y: CGFloat,
+        _ event: UIEvent, _ button: Int?,
         _ gestureRecognizer: UIGestureRecognizer
     ) {
+        let ptrId = pointer.pointerId
         var sb = "{"
         append("event", "up", &sb)
         append("ptrId", ptrId, &sb)
+        details(pointer.touch, event, pressed: false, button: button, &sb)
         append("isPrimary", pointers.first?.pointerId == ptrId, &sb)
         append("x", x, &sb)
         append("y", y, &sb, true)
@@ -288,12 +398,15 @@ class NSCTouchHandler: NSObject {
     }
     
     private func onCancel(
-        _ ptrId: Int, _ x: CGFloat, _ y: CGFloat,
+        _ pointer: Pointer, _ x: CGFloat, _ y: CGFloat,
+        _ event: UIEvent, _ button: Int?,
         _ gestureRecognizer: UIGestureRecognizer
     ) {
+        let ptrId = pointer.pointerId
         var sb = "{"
         append("event", "cancel", &sb)
         append("ptrId", ptrId, &sb)
+        details(pointer.touch, event, pressed: false, button: button, &sb)
         append("isPrimary", pointers.first?.pointerId == ptrId, &sb)
         append("x", x, &sb)
         append("y", y, &sb, true)
@@ -304,10 +417,12 @@ class NSCTouchHandler: NSObject {
     
     private func onMove(
         _ gestureRecognizer: UIGestureRecognizer,
-        _ touches: Set<UITouch>? = nil
+        _ touches: Set<UITouch>? = nil,
+        _ event: UIEvent
     ) {
         
         if(touches != nil){
+            let button = pointers.contains { isMouse($0.touch) } ? updateButtons(event) : nil
             var sb = "{"
             append("event", "move", &sb)
             
@@ -321,6 +436,7 @@ class NSCTouchHandler: NSObject {
                 sb += "{"
                 append("ptrId", pointerId, &sb)
                 append("isPrimary", index == 0, &sb)
+                details(pointer.touch, event, pressed: true, button: button, &sb)
                 append("x", location.x, &sb)
                 append("y", location.y, &sb, true)
                 

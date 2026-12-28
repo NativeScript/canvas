@@ -214,6 +214,20 @@ declare module org {
 					public onIdle(id: number, remaining: number, didTimeout: boolean): void;
 				}
 			}
+			export class NSCKeyboard {
+				public static class: java.lang.Class<org.nativescript.canvas.NSCKeyboard>;
+				public static INSTANCE: org.nativescript.canvas.NSCKeyboard;
+				public static getListener(): org.nativescript.canvas.NSCKeyboard.Listener;
+				public static setListener(value: org.nativescript.canvas.NSCKeyboard.Listener): void;
+			}
+			export module NSCKeyboard {
+				export class Listener {
+					public static class: java.lang.Class<org.nativescript.canvas.NSCKeyboard.Listener>;
+					public constructor(implementation: { onKey(event: string): boolean });
+					public constructor();
+					public onKey(event: string): boolean;
+				}
+			}
 			export class NSCCanvas {
 				public static class: java.lang.Class<org.nativescript.canvas.NSCCanvas>;
 				public textureView: org.nativescript.canvas.GLView;
@@ -285,6 +299,8 @@ declare module org {
 				public releaseNativeContext(): void;
 				public getNativeContextString(): string;
 				public getIgnoreTouchEvents(): boolean;
+				public getHandlesWheel(): boolean;
+				public setHandlesWheel(value: boolean): void;
 				public static context2DRender(context: number): void;
 				public setTouchEventListener(value: org.nativescript.canvas.NSCCanvas.TouchEvents): void;
 				public resize$canvas_release(): void;

@@ -1197,6 +1197,8 @@ declare class NSCCanvas extends UIView {
 
 	readonly height: number;
 
+	handlesWheel: boolean;
+
 	ignoreTouchEvents: boolean;
 
 	readonly is2D: boolean;
@@ -3562,4 +3564,12 @@ declare class NSCIdleCallbacks extends NSObject {
 	request(id: number, timeout: number): void;
 
 	cancel(id: number): void;
+}
+
+declare class NSCKeyboard extends NSObject {
+	static listener: (p1: string) => boolean;
+}
+
+declare class NSCFullscreen extends NSObject {
+	static active: boolean;
 }

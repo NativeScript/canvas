@@ -442,6 +442,10 @@ export class Element extends Node {
 		return {};
 	}
 
+	requestFullscreen(): Promise<void> {
+		return Canvas.requestFullscreen(this);
+	}
+
 	setPointerCapture(pointerId: number) {
 		(this.nativeElement as any)?.setPointerCapture?.(pointerId);
 	}

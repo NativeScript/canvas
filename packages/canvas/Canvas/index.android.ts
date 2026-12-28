@@ -1,4 +1,4 @@
-import { CanvasBase, doc, ignoreTouchEventsProperty, DOMRect, lengthToDevicePixels, fromCssLength } from './common';
+import { CanvasBase, installKeyboard, doc, ignoreTouchEventsProperty, DOMRect, lengthToDevicePixels, fromCssLength } from './common';
 import { DOMMatrix } from '../Canvas2D';
 import { CanvasRenderingContext2D } from '../Canvas2D/CanvasRenderingContext2D';
 import { WebGLRenderingContext } from '../WebGL/WebGLRenderingContext';
@@ -133,6 +133,7 @@ export class Canvas extends CanvasBase {
 					},
 				}),
 			);
+			installKeyboard((onKey) => org.nativescript.canvas.NSCKeyboard.setListener(new org.nativescript.canvas.NSCKeyboard.Listener({ onKey })));
 		}
 	}
 
@@ -162,6 +163,10 @@ export class Canvas extends CanvasBase {
 			const ctx = Utils.android.getApplicationContext();
 			ctx.getResources().getConfiguration().setLocale(new java.util.Locale(value));
 		} catch (error) {}
+	}
+
+	protected _setHandlesWheel(handles: boolean) {
+		this._canvas?.setHandlesWheel(handles);
 	}
 
 	[ignoreTouchEventsProperty.setNative](value: boolean) {

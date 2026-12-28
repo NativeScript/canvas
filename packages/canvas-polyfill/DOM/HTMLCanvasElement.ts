@@ -102,6 +102,18 @@ export class HTMLCanvasElement extends HTMLElement {
 	}
 
 	// For `ownerDocument`, which is the canvas itself (below).
+	get fullscreenElement() {
+		return Canvas.fullscreenElement;
+	}
+
+	get fullscreenEnabled() {
+		return Canvas.fullscreenEnabled;
+	}
+
+	exitFullscreen() {
+		return Canvas.exitFullscreen();
+	}
+
 	get pointerLockElement() {
 		return Canvas.pointerLockElement;
 	}

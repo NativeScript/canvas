@@ -1,4 +1,4 @@
-import { CanvasBase, doc, ignoreTouchEventsProperty, DOMRect, lengthToDevicePixels, fromCssLength } from './common';
+import { CanvasBase, installKeyboard, doc, ignoreTouchEventsProperty, DOMRect, lengthToDevicePixels, fromCssLength } from './common';
 import { DOMMatrix } from '../Canvas2D';
 import { CanvasRenderingContext2D } from '../Canvas2D/CanvasRenderingContext2D';
 import { WebGLRenderingContext } from '../WebGL/WebGLRenderingContext';
@@ -7,7 +7,7 @@ import { ImageSource, Utils, Screen, View, isUserInteractionEnabledProperty, wid
 import { GPUCanvasContext } from '../WebGPU';
 import { ImageBitmapRenderingContext } from '../ImageBitmapRenderingContext';
 import { handleContextOptions, microtask, CanvasContextType, setParentPercentSize, holdBackAnimationFramesWhileBehind } from './utils';
-declare var NSCCanvas, NSCCanvasListener;
+declare var NSCCanvas, NSCCanvasListener, NSCKeyboard;
 
 export function createSVGMatrix(): DOMMatrix {
 	return new DOMMatrix();
@@ -117,6 +117,9 @@ export class Canvas extends CanvasBase {
 			this._canvas.touchEventListener = (event, recognizer) => {
 				this._handleEvents(event);
 			};
+			installKeyboard((onKey) => {
+				NSCKeyboard.listener = onKey;
+			});
 		}
 	}
 
@@ -134,6 +137,12 @@ export class Canvas extends CanvasBase {
 
 	set lang(value: string) {
 		// todo
+	}
+
+	protected _setHandlesWheel(handles: boolean) {
+		if (this._canvas) {
+			this._canvas.handlesWheel = handles;
+		}
 	}
 
 	[ignoreTouchEventsProperty.setNative](value: boolean) {

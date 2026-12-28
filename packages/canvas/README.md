@@ -178,6 +178,35 @@ canvas.on('paint', () => {
 - On Linux, GTK renders the snapshots from each view's render nodes, so GL content (other canvases) is in them. Hit testing follows the geometry of the canvas's own children only: a drawable view nested deeper gets input through its top-level ancestor's geometry.
 - On Windows, snapshots come from XAML's `RenderTargetBitmap`, which is asynchronous: a `paint` event follows a change by a frame or more, and views are re-rendered and compared to notice changes. Other canvases (SwapChainPanel content) are not in them. As on Linux, hit testing follows the geometry of the canvas's own children only.
 
+### Mouse, pen, wheel and keyboard
+
+`Canvas` raises the events a page would get, on every platform:
+
+```ts
+canvas.addEventListener('click', (event) => {}); // also dblclick, auxclick, contextmenu
+canvas.addEventListener('wheel', (event) => zoom(event.deltaY));
+canvas.addEventListener('pointermove', (event) => {
+  if (event.pointerType === 'mouse' && event.buttons === 0) hover(event.clientX, event.clientY);
+});
+window.addEventListener('keydown', (event) => {
+  if (event.code === 'Space') event.preventDefault();
+});
+```
+
+- **Pointer type:** a mouse or trackpad reports `mouse` and raises no touch events. A stylus or Apple Pencil reports `pen`, with `pressure`, `tiltX` and `tiltY`.
+- **Wheel:** a canvas takes the scroll from the views around it only while it has a `wheel` listener. On iPad a trackpad pinch is a wheel event with `ctrlKey`.
+- **Keys:** they come from a hardware keyboard and go to the canvas last touched, then `document`, then `window`. A focused text field keeps its own. `preventDefault()` keeps a key from the rest of the app.
+
+### Full screen
+
+```ts
+await canvas.requestFullscreen();
+document.fullscreenElement === canvas;
+await document.exitFullscreen();
+```
+
+This hides the status, navigation and action bars, or fills the screen with the window on Linux. The canvas keeps its place in the page's layout, so give it the whole page if it should cover the screen. Escape, the Android back button and leaving the page exit. Windows, tvOS, visionOS and Mac Catalyst report `document.fullscreenEnabled` as `false`.
+
 ### Keyboard, cursor and pointer lock (Windows and Linux)
 
 While a canvas is loaded, its window's keys reach `window` and `document` listeners (with the polyfill) whatever has focus: `keydown`/`keyup` go to the focused canvas first, then `document`, then `window`, with `key`, `code`, `repeat` and the modifier flags. `stopPropagation()` stops it at the current target; `preventDefault()` keeps the key from the focused view (a text field, a button).

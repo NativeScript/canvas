@@ -67,7 +67,7 @@ function translations(...offsets) {
 
 // Three rays along -z from z = 5, at x = -2, 0 and 2. Each writes (customData, t, instanceIndex,
 // primitiveIndex) of the closest hit, or -1s on a miss.
-const raysWGSL = /* wgsl */ `
+const raysWGSL = (flags = '0u') => /* wgsl */ `
 enable wgpu_ray_query;
 
 @group(0) @binding(0) var scene: acceleration_structure;
@@ -77,7 +77,7 @@ enable wgpu_ray_query;
 fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   let origin = vec3<f32>(f32(id.x) * 2.0 - 2.0, 0.0, 5.0);
   var rq: ray_query;
-  rayQueryInitialize(&rq, scene, RayDesc(0u, 0xFEu, 0.001, 100.0, origin, vec3<f32>(0.0, 0.0, -1.0)));
+  rayQueryInitialize(&rq, scene, RayDesc(${flags}, 0xFEu, 0.001, 100.0, origin, vec3<f32>(0.0, 0.0, -1.0)));
   while (rayQueryProceed(&rq)) {}
   let hit = rayQueryGetCommittedIntersection(&rq);
   if (hit.kind == RAY_QUERY_INTERSECTION_NONE) {
@@ -145,8 +145,8 @@ function triangleScene(device) {
 	return { blas, geometry, buffers: [vertices, indices] };
 }
 
-function tracer(device) {
-	const module = device.createShaderModule({ code: raysWGSL, sourceMap: undefined, compilationHints: undefined });
+function tracer(device, flags) {
+	const module = device.createShaderModule({ code: raysWGSL(flags), sourceMap: undefined, compilationHints: undefined });
 	const layout = device.createBindGroupLayout({
 		entries: [
 			{ binding: 0, visibility: ShaderStage.COMPUTE, accelerationStructure: {} },
@@ -237,6 +237,17 @@ test('instance writes, masks, clears and per-instance BLASes take effect on the 
 	tlas.setInstances(0, [blas], translations([-2, 0, 0]), new Uint32Array([4]), null, null);
 	build(device, [], [tlas]);
 	assert.deepEqual((await trace(tlas)).map((h) => h[0]), [4, 5, -1]);
+});
+
+test('RAY_FLAG_SKIP_TRIANGLES and RAY_FLAG_SKIP_AABBS leave out their kind of geometry', async (t) => {
+	if (skip) return t.skip(skip);
+	const { blas, geometry } = triangleScene(device);
+	const tlas = device.createTlas({ maxInstances: 1 });
+	tlas.setInstances(0, blas, translations([0, 0, 0]), new Uint32Array([7]), null, null);
+	build(device, [{ blas, geometries: [geometry] }], [tlas]);
+
+	assert.deepEqual(await tracer(device, 'RAY_FLAG_SKIP_TRIANGLES').trace(tlas), [MISS, MISS, MISS]);
+	assert.deepEqual(await tracer(device, 'RAY_FLAG_SKIP_AABBS').trace(tlas), [MISS, [7, 5, 0, 0], MISS]);
 });
 
 test('misuse is reported as validation errors', async (t) => {

@@ -12,12 +12,15 @@ import { Element } from './DOM/Element';
 import { Document } from './DOM/Document';
 import './window';
 import './resize';
+import './mediaQuery';
+import './idleCallback';
 import './style';
 import './process';
 import './localStorage';
 import { TextDecoder, TextEncoder, ImageBitmap } from '@nativescript/canvas';
 import './workerPatch';
 import { FontFaceSet } from '@nativescript/canvas';
+import { installVisibility } from './visibility';
 
 if (!global.Document) {
 	Object.defineProperty(global, 'Document', {
@@ -28,6 +31,8 @@ if (!global.Document) {
 }
 
 (global as any).document = (global as any).window.document = (global as any).document || new Document();
+
+installVisibility();
 
 if (!global.document.fonts) {
 	(global as any).document.fonts = global.fonts || new FontFaceSet();
@@ -111,6 +116,8 @@ if (typeof (global as any).Intl === 'undefined') {
 }
 
 import { MutationObserver } from './MutationObserver';
+import { ResizeObserver, ResizeObserverEntry, ResizeObserverSize } from './ResizeObserver';
+import { IntersectionObserver, IntersectionObserverEntry } from './IntersectionObserver';
 
 if (!global.MutationObserver) {
 	Object.defineProperty(global, 'MutationObserver', {
@@ -148,6 +155,11 @@ function defineGlobalIfAbsent(name: string, value: any, overwrite = false) {
 }
 
 defineGlobalIfAbsent('Element', Element);
+defineGlobalIfAbsent('ResizeObserver', ResizeObserver);
+defineGlobalIfAbsent('ResizeObserverEntry', ResizeObserverEntry);
+defineGlobalIfAbsent('ResizeObserverSize', ResizeObserverSize);
+defineGlobalIfAbsent('IntersectionObserver', IntersectionObserver);
+defineGlobalIfAbsent('IntersectionObserverEntry', IntersectionObserverEntry);
 defineGlobalIfAbsent('XMLHttpRequest', TNSXMLHttpRequest, true);
 defineGlobalIfAbsent('Blob', Blob, true);
 defineGlobalIfAbsent('FileReader', FileReader, true);

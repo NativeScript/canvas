@@ -56,6 +56,33 @@ const element = document.createElement('div');
 const fakeContext = element.getContext('');
 ```
 
+### Window and document
+
+```js
+window.addEventListener('resize', () => {}); // rotation, split view, desktop windows
+window.addEventListener('orientationchange', () => {});
+window.addEventListener('blur', () => {}); // and 'focus'
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pause();
+});
+
+matchMedia('(pointer: coarse)').matches;
+requestIdleCallback((deadline) => {}, { timeout: 500 });
+```
+
+`innerWidth`, `innerHeight` and `devicePixelRatio` are read from the app's window each time.
+
+### ResizeObserver, IntersectionObserver
+
+Both take polyfill elements or NativeScript views.
+
+```js
+const observer = new ResizeObserver(([entry]) => {
+  const { width, height } = entry.contentRect;
+});
+observer.observe(canvas);
+```
+
 ### Element
 
 #### All sizes return the window size:

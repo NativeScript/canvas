@@ -1,16 +1,6 @@
-let gamepadModule: { getGamepads(): unknown[] } | null | undefined;
+import { dispatchWindowEvent } from './windowEvent';
 
-function dispatch(type: string, gamepad: unknown) {
-	const g = global as any;
-	// The iOS runtime has its own global EventTarget.
-	if (typeof g.dispatchEvent === 'function' && typeof g.Event === 'function') {
-		const event = new g.Event(type);
-		event.gamepad = gamepad;
-		g.dispatchEvent(event);
-	}
-	const emitter = g.emitter;
-	emitter?.notify?.({ eventName: type, object: emitter, type, gamepad });
-}
+let gamepadModule: { getGamepads(): unknown[] } | null | undefined;
 
 export function gamepads() {
 	if (gamepadModule === undefined) {
@@ -18,7 +8,7 @@ export function gamepads() {
 		try {
 			// @ts-ignore
 			const module = require('@nativescript/canvas-gamepad');
-			module.gamepads.addListener((event) => dispatch(event.type, event.gamepad));
+			module.gamepads.addListener((event) => dispatchWindowEvent(event.type, { gamepad: event.gamepad }));
 			gamepadModule = module;
 		} catch (_e) {}
 	}

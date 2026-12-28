@@ -77,6 +77,10 @@ export class HTMLCanvasElement extends HTMLElement {
 		return 'data:,';
 	}
 
+	toBlob(callback: (blob: Blob | null) => void, type?: string, quality?: number) {
+		(this.nativeElement as any).toBlob(callback, type, quality);
+	}
+
 	getContext(contextType: string, contextOptions) {
 		const nativeElement = this.nativeElement as never as {
 			getContext: (contextType: string, contextOptions) => any;
@@ -105,10 +109,6 @@ export class HTMLCanvasElement extends HTMLElement {
 	exitPointerLock() {
 		Canvas.exitPointerLock();
 	}
-
-	setPointerCapture(id: string) {}
-
-	releasePointerCapture(id: string) {}
 
 	getRootNode() {
 		return this;

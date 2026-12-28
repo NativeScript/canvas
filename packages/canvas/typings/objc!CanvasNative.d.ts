@@ -3555,3 +3555,11 @@ declare function canvas_native_webgpu_to_data_url(context: interop.Pointer | int
 declare function canvas_native_webgpu_to_data_url_with_fallback(context: interop.Pointer | interop.Reference<any>, format: string | interop.Pointer | interop.Reference<any>, quality: number): interop.Pointer | interop.Reference<any>;
 
 declare function canvas_native_webgpu_to_data_url_with_texture(context: interop.Pointer | interop.Reference<any>, texture: interop.Pointer | interop.Reference<any>, format: string | interop.Pointer | interop.Reference<any>, quality: number): interop.Pointer | interop.Reference<any>;
+
+declare class NSCIdleCallbacks extends NSObject {
+	constructor(o: { callback: (id: number, remaining: number, didTimeout: boolean) => void });
+
+	request(id: number, timeout: number): void;
+
+	cancel(id: number): void;
+}

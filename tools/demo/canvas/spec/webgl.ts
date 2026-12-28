@@ -1268,6 +1268,38 @@ function registerCommon(version: 1 | 2) {
 			return Array.from(out);
 		}
 
+		/** The corners of the bound 2D texture, sampled: not every format can be read back. */
+		function sampledCorners(gl: any, size: number) {
+			const program = gl.createProgram();
+			for (const [type, source] of [
+				[gl.VERTEX_SHADER, 'void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0); }'],
+				[gl.FRAGMENT_SHADER, `precision highp float; uniform highp sampler2D t; out vec4 color; void main() { color = texelFetch(t, ivec2(gl_FragCoord.xy) * ${size - 1}, 0); }`],
+			]) {
+				const shader = gl.createShader(type);
+				gl.shaderSource(shader, `#version 300 es\n${source}`);
+				gl.compileShader(shader);
+				gl.attachShader(program, shader);
+			}
+			gl.linkProgram(program);
+			gl.useProgram(program);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+			const renderbuffer = gl.createRenderbuffer();
+			gl.bindRenderbuffer(gl.RENDERBUFFER, renderbuffer);
+			gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, 2, 2);
+			const framebuffer = gl.createFramebuffer();
+			gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+			gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, renderbuffer);
+			gl.viewport(0, 0, 2, 2);
+			gl.drawArrays(gl.TRIANGLES, 0, 3);
+			const out = new Uint8Array(16);
+			gl.readPixels(0, 0, 2, 2, gl.RGBA, gl.UNSIGNED_BYTE, out);
+			gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+			gl.deleteFramebuffer(framebuffer);
+			gl.deleteRenderbuffer(renderbuffer);
+			return Array.from(out);
+		}
+
 		function texture2D(gl: any) {
 			const texture = gl.createTexture();
 			gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -1596,6 +1628,39 @@ void main() {
 				equal(gl.getError(), gl.NO_ERROR);
 				arrayEqual(texel(gl, texture, 0, 0), [0, 0, 0, 255], 'first texel');
 				arrayEqual(texel(gl, texture, 63, 63), [0, 0, 0, 255], 'last texel');
+			});
+
+			test('texStorage starts zeroed, and depth at 1', () => {
+				const { gl } = makeGL(version);
+				dirty(gl, 64);
+				for (const [format, expected] of [
+					[gl.RGBA8, [0, 0, 0, 0]],
+					[gl.SRGB8, [0, 0, 0, 255]],
+					[gl.RGBA16F, [0, 0, 0, 0]],
+					[gl.DEPTH_COMPONENT24, [255, 0, 0, 255]],
+					[gl.DEPTH24_STENCIL8, [255, 0, 0, 255]],
+				]) {
+					texture2D(gl);
+					gl.texStorage2D(gl.TEXTURE_2D, 3, format, 64, 64);
+					equal(gl.getError(), gl.NO_ERROR, `format 0x${format.toString(16)}`);
+					arrayEqual(sampledCorners(gl, 64), [expected, expected, expected, expected].flat(), `format 0x${format.toString(16)}`);
+				}
+				const array = gl.createTexture();
+				gl.bindTexture(gl.TEXTURE_2D_ARRAY, array);
+				gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, 64, 64, 2);
+				equal(gl.getError(), gl.NO_ERROR, 'texStorage3D');
+				arrayEqual(texel(gl, array, 0, 0, 0), [0, 0, 0, 0], 'layer 0');
+				arrayEqual(texel(gl, array, 63, 63, 1), [0, 0, 0, 0], 'layer 1');
+			});
+
+			test('texImage2D with no data starts depth at 1', () => {
+				const { gl } = makeGL(version);
+				dirty(gl, 64);
+				texture2D(gl);
+				gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT16, 64, 64, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_SHORT, null);
+				equal(gl.getError(), gl.NO_ERROR);
+				const one = [255, 0, 0, 255];
+				arrayEqual(sampledCorners(gl, 64), [one, one, one, one].flat());
 			});
 
 			test('texImage3D with no data starts transparent black', () => {

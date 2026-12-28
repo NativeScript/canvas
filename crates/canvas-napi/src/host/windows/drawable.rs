@@ -66,6 +66,8 @@ struct Watch {
   snapshot: Option<Pixels>,
   css: (f64, f64),
   target: (i32, i32),
+  /// Pixels per DIP the snapshot was taken at.
+  scale: (f64, f64),
   probe: Option<Vec<u8>>,
   interval: Duration,
   next_check: Instant,
@@ -306,6 +308,7 @@ impl DrawableHost {
           snapshot: None,
           css: (0., 0.),
           target: (0, 0),
+          scale: (0., 0.),
           probe: None,
           interval: MIN_INTERVAL,
           next_check: now,
@@ -346,7 +349,10 @@ impl DrawableHost {
       }
       if matches!(watch.stage, Stage::Idle) {
         let hot = now <= watch.hot_until || now <= hot_all;
-        if watch.snapshot.is_none() || hot || now >= watch.next_check {
+        // Captures take a few frames, so a snapshot from before the grid's scale changed is
+        // replaced now rather than at its next check.
+        let rescaled = watch.snapshot.is_some() && watch.scale != (scale_x, scale_y);
+        if watch.snapshot.is_none() || hot || rescaled || now >= watch.next_check {
           start(watch, (scale_x, scale_y), now, false);
         }
       }
@@ -354,12 +360,18 @@ impl DrawableHost {
     changed
   }
 
-  /// Loads the current snapshot of `child` into `asset`.
+  /// Loads the current snapshot of `child` into `asset`, resampled to `width` x `height` when it
+  /// was taken at another scale and its replacement is still rendering.
   #[napi]
-  pub fn load_snapshot(&self, child: String, asset: &ImageAsset) -> bool {
-    self
-      .snapshot_of(&child)
-      .is_some_and(|p| load_bgra(asset, p.width, p.height, &p.bytes))
+  pub fn load_snapshot(&self, child: String, width: u32, height: u32, asset: &ImageAsset) -> bool {
+    let Some(pixels) = self.snapshot_of(&child) else {
+      return false;
+    };
+    if width == 0 || height == 0 || (pixels.width, pixels.height) == (width, height) {
+      return load_bgra(asset, pixels.width, pixels.height, &pixels.bytes);
+    }
+    let rect = (0., 0., pixels.width as f64, pixels.height as f64);
+    load_bgra(asset, width, height, &resample(pixels, rect, width, height))
   }
 
   /// `width` x `height` pixels of the `source` rect (DIP) of `child`'s last snapshot, or all of it
@@ -708,6 +720,7 @@ fn finish(
   watch.snapshot = Some(pixels);
   watch.target = job.target;
   watch.css = job.css;
+  watch.scale = job.scale;
   watch.fresh = true;
   settle(watch, true, now, hot_all);
   Stage::Idle

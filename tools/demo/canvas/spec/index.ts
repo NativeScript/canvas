@@ -41,6 +41,7 @@ import { registerHtmlInCanvasSpec } from './htmlincanvas';
 import { registerSvgSpec } from './svg';
 import { registerDracoSpec } from './draco';
 import { registerGltfSpec } from './gltf';
+import { registerWebSocketSpec } from './websocket';
 import { registerJoltSpec } from './jolt';
 import { registerRapier2DSpec } from './rapier2d';
 import { registerRapier3DSpec } from './rapier3d';
@@ -74,6 +75,7 @@ export async function runSpecTests(group: SpecGroup = 'all') {
 	registerJoltSpec();
 	registerDracoSpec();
 	registerGltfSpec();
+	registerWebSocketSpec();
 	registerAudioSchedulingSpec();
 	registerAudioDecodeSpec();
 	registerAudioOfflineSuspendSpec();

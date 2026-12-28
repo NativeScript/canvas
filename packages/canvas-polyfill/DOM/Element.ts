@@ -1,5 +1,5 @@
 import { Node } from './Node';
-import { Frame, StackLayout, View, ViewBase } from '@nativescript/core';
+import { Frame, View, ViewBase } from '@nativescript/core';
 import setValue from 'set-value';
 import querySelector from './querySelector';
 import { HTMLCollection } from './HTMLCollection';
@@ -245,34 +245,7 @@ export class Element extends Node {
 	removeAttributeNS() {}
 
 	getElementById(id: string) {
-		if (this.__instance) {
-			return this.__instance.getElementById(id);
-		}
-		const topmost = Frame.topmost();
-		if (topmost) {
-			let nativeElement;
-			if (topmost.currentPage?.modal) {
-				nativeElement = topmost.currentPage.modal.getViewById(id);
-			} else {
-				nativeElement = topmost.currentPage?.getViewById(id) ?? topmost.getViewById(id);
-			}
-
-			if (nativeElement) {
-				if (nativeElement instanceof Canvas) {
-					const canvas = new HTMLCanvasElement();
-					(<any>canvas).nativeElement = nativeElement;
-					return canvas;
-				} else if (nativeElement instanceof StackLayout) {
-					const div = new HTMLDivElement();
-					(<any>div).nativeElement = nativeElement;
-					return div;
-				}
-				const element = new HTMLElement();
-				(<any>element).nativeElement = nativeElement;
-				return element;
-			}
-		}
-		return null;
+		return this.__instance ? this.__instance.getElementById(id) : (document as any).getElementById(id);
 	}
 
 	getElementsByTagName(tagname: string) {

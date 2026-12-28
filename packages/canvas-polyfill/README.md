@@ -129,6 +129,33 @@ global.__debug_browser_polyfill_image = true;
 By default `global.__debug_browser_polyfill_image` is false.
 
 
+## Text fields
+
+`<input>` and `<textarea>` are native text fields from [MasonKit](https://github.com/triniwiz/nativescript-mason). It's an optional dependency:
+
+```bash
+npm i @triniwiz/nativescript-masonkit
+```
+
+```js
+const input = document.createElement('input');
+input.placeholder = 'Name';
+const { left, top } = canvas.getBoundingClientRect();
+input.style.cssText = `position: absolute; left: ${left + 20}px; top: ${top + 40}px; width: 200px; font-size: 18px`;
+input.addEventListener('input', () => console.log(input.value));
+input.addEventListener('keydown', (event) => event.key === 'Enter' && input.blur());
+document.body.appendChild(input);
+input.focus();
+```
+
+- `document.body` is laid over the page, with the origin of `canvas.getBoundingClientRect()`. Add its `left` and `top` as above, since the canvas is not always at 0, 0: on iOS it starts below the status bar, on desktop below the title bar. Touches beside the fields go to the canvas.
+- A `<div>` is shown when a field is in it. Other elements added to the body are not.
+- `value`, `selectionStart`, `setSelectionRange()`, `setRangeText()`, validation, `beforeinput`, `input`, `change`, `keydown` and the composition events work as on the web, as do the other `type`s of `<input>`, such as `checkbox` and `range`.
+- `document.activeElement` is the field with the keyboard. A press on the canvas takes the focus from it, unless a listener calls `preventDefault()`.
+- `document.getElementById()` also finds MasonKit fields in the page's own markup.
+
+Without MasonKit, `createElement('input')` gives an element that does nothing.
+
 ## WebSocket
 
 On iOS and Android, add the plugin that provides the connection:

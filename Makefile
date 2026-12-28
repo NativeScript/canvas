@@ -41,6 +41,8 @@ windows-jolt: $(addsuffix _jolt_napi,$(ARCHS_WINDOWS))
 
 windows-draco: $(addsuffix _draco_napi,$(ARCHS_WINDOWS))
 
+windows-gltf: $(addsuffix _gltf_napi,$(ARCHS_WINDOWS))
+
 # Xbox (UWP, x64): every Node-API module into packages/*/platforms/xbox/x64/.
 xbox:
 	./tools/scripts/build-napi.sh xbox release-napi canvas-napi
@@ -52,6 +54,7 @@ xbox:
 	./tools/scripts/build-napi.sh xbox release-napi canvas-rapier2d-napi
 	./tools/scripts/build-napi.sh xbox release-napi canvas-jolt-napi
 	./tools/scripts/build-napi.sh xbox release-napi canvas-draco-napi
+	./tools/scripts/build-napi.sh xbox release-napi canvas-gltf-napi
 
 ios-svg: GENERATE_IOS_SVG
 
@@ -65,8 +68,8 @@ svg: GENERATE_IOS_SVG GENERATE_VISIONOS_SVG GENERATE_TVOS_SVG GENERATE_CATALYST_
 
 android-svg: GENERATE_ANDROID_SVG
 
-# Physics plugins and canvas-draco: every Apple slice into an xcframework; the Android static libraries the AAR's
-# CMake links (then gradle :canvasrapier3d / :canvasrapier2d / :canvasjolt / :canvasdraco assembleRelease in its
+# Physics plugins, canvas-draco and canvas-gltf: every Apple slice into an xcframework; the Android static libraries the AAR's
+# CMake links (then gradle :canvasrapier3d / :canvasrapier2d / :canvasjolt / :canvasdraco / :canvasgltf assembleRelease in its
 # src-native/android).
 apple-rapier3d:
 	./tools/scripts/build-physics-apple.sh canvas-rapier3d-c CanvasRapier3D canvas-rapier3d
@@ -80,6 +83,9 @@ apple-jolt:
 apple-draco:
 	./tools/scripts/build-physics-apple.sh canvas-draco-c CanvasDraco canvas-draco
 
+apple-gltf:
+	./tools/scripts/build-physics-apple.sh canvas-gltf-c CanvasGltf canvas-gltf
+
 android-rapier3d: $(addsuffix _rapier3d,$(ARCHS_ANDROID))
 
 android-rapier2d: $(addsuffix _rapier2d,$(ARCHS_ANDROID))
@@ -87,6 +93,8 @@ android-rapier2d: $(addsuffix _rapier2d,$(ARCHS_ANDROID))
 android-jolt: $(addsuffix _jolt,$(ARCHS_ANDROID))
 
 android-draco: $(addsuffix _draco,$(ARCHS_ANDROID))
+
+android-gltf: $(addsuffix _gltf,$(ARCHS_ANDROID))
 
 apple: ios visionos tvos catalyst
 
@@ -167,8 +175,12 @@ $(addsuffix _jolt_napi,$(ARCHS_WINDOWS)): %_jolt_napi:
 $(addsuffix _draco_napi,$(ARCHS_WINDOWS)): %_draco_napi:
 	./tools/scripts/build-napi.sh $* release-napi canvas-draco-napi
 
-.PHONY: apple-rapier3d apple-rapier2d apple-jolt apple-draco android-rapier3d android-rapier2d android-jolt android-draco
-.PHONY: $(addsuffix _rapier3d,$(ARCHS_ANDROID)) $(addsuffix _rapier2d,$(ARCHS_ANDROID)) $(addsuffix _jolt,$(ARCHS_ANDROID)) $(addsuffix _draco,$(ARCHS_ANDROID))
+.PHONY: windows-gltf $(addsuffix _gltf_napi,$(ARCHS_WINDOWS))
+$(addsuffix _gltf_napi,$(ARCHS_WINDOWS)): %_gltf_napi:
+	./tools/scripts/build-napi.sh $* release-napi canvas-gltf-napi
+
+.PHONY: apple-rapier3d apple-rapier2d apple-jolt apple-draco apple-gltf android-rapier3d android-rapier2d android-jolt android-draco android-gltf
+.PHONY: $(addsuffix _rapier3d,$(ARCHS_ANDROID)) $(addsuffix _rapier2d,$(ARCHS_ANDROID)) $(addsuffix _jolt,$(ARCHS_ANDROID)) $(addsuffix _draco,$(ARCHS_ANDROID)) $(addsuffix _gltf,$(ARCHS_ANDROID))
 $(addsuffix _rapier3d,$(ARCHS_ANDROID)): %_rapier3d:
 	./tools/scripts/build-physics-android.sh canvas-rapier3d-c $*
 
@@ -180,6 +192,9 @@ $(addsuffix _jolt,$(ARCHS_ANDROID)): %_jolt:
 
 $(addsuffix _draco,$(ARCHS_ANDROID)): %_draco:
 	./tools/scripts/build-physics-android.sh canvas-draco-c $*
+
+$(addsuffix _gltf,$(ARCHS_ANDROID)): %_gltf:
+	./tools/scripts/build-physics-android.sh canvas-gltf-c $*
 
 .PHONY: windows-svg $(addsuffix _svg_napi,$(ARCHS_WINDOWS))
 $(addsuffix _svg_napi,$(ARCHS_WINDOWS)): %_svg_napi:

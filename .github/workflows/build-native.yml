@@ -15,12 +15,13 @@
 #                          (and canvas-rapier2d-ios likewise)
 #   canvas-jolt-android    canvasjolt-release.aar                packages/canvas-jolt/platforms/android/
 #   canvas-jolt-ios        CanvasJolt.xcframework (tar.gz)       packages/canvas-jolt/platforms/ios/CanvasJoltBinary/
-#                          (and canvas-draco-android, canvas-draco-ios likewise)
+#                          (and canvas-draco-*, canvas-gltf-* likewise)
 #   canvas-windows-<arch>  canvasnative.node + ANGLE + DXC DLLs  packages/canvas/platforms/windows/<arch>/
 #   <module>-windows-      canvassvg.node, audiocontext.node,    packages/<module>/platforms/windows/<arch>/
 #     <arch>               canvasmedia.node, canvasgamepad.node,
 #                          canvasrapier3d.node, canvasrapier2d.node,
-#                          canvasjolt.node, canvasdraco.node
+#                          canvasjolt.node, canvasdraco.node,
+#                          canvasgltf.node
 #   <package>-xbox-x64     the same modules built for Xbox       packages/<package>/platforms/xbox/x64/
 #                          (UWP), + ANGLE DLLs for canvas
 #   linux-<arch>           every package's .node                 packages/<package>/platforms/linux/lib/<arch>/
@@ -82,7 +83,7 @@ jobs:
           path: packages/canvas/platforms/android/canvas-release.aar
           inputs: >-
             Cargo.toml .cargo Makefile
-            crates :!crates/canvas-svg* :!crates/canvas-ios :!crates/*-napi/* :!crates/canvas-rapier* :!crates/canvas-jolt* :!crates/canvas-draco*
+            crates :!crates/canvas-svg* :!crates/canvas-ios :!crates/*-napi/* :!crates/canvas-rapier* :!crates/canvas-jolt* :!crates/canvas-draco* :!crates/canvas-gltf*
             V8_RELEASE NATIVESCRIPT_IOS_RUNTIME_REF tools/scripts/download-v8.sh
             tools/scripts/build-android-v8-stub.sh tools/scripts/build-android.sh
             packages/canvas/src-native/canvas-android packages/canvas/platforms/ios/src/cpp
@@ -140,7 +141,7 @@ jobs:
           restore-only: 'true'
           inputs: >-
             Cargo.toml .cargo Makefile
-            crates :!crates/canvas-svg* :!crates/canvas-android :!crates/*-napi/* :!crates/canvas-rapier* :!crates/canvas-jolt* :!crates/canvas-draco*
+            crates :!crates/canvas-svg* :!crates/canvas-android :!crates/*-napi/* :!crates/canvas-rapier* :!crates/canvas-jolt* :!crates/canvas-draco* :!crates/canvas-gltf*
             V8_RELEASE NATIVESCRIPT_IOS_RUNTIME_REF tools/scripts/download-v8.sh
             tools/scripts/canvas-build.sh packages/canvas/src-native/canvas-ios
       - uses: actions/upload-artifact@v4
@@ -156,7 +157,7 @@ jobs:
           restore-only: 'true'
           inputs: >-
             Cargo.toml .cargo Makefile
-            crates :!crates/canvas-2d :!crates/canvas-c :!crates/canvas-webgl :!crates/canvas-android :!crates/canvas-ios :!crates/*-napi/* :!crates/canvas-svg-android :!crates/canvas-rapier* :!crates/canvas-jolt* :!crates/canvas-draco*
+            crates :!crates/canvas-2d :!crates/canvas-c :!crates/canvas-webgl :!crates/canvas-android :!crates/canvas-ios :!crates/*-napi/* :!crates/canvas-svg-android :!crates/canvas-rapier* :!crates/canvas-jolt* :!crates/canvas-draco* :!crates/canvas-gltf*
             tools/scripts/canvas-svg-build.sh packages/canvas-svg/src-native/ios
       - uses: actions/upload-artifact@v4
         if: steps.svg.outputs.cache-hit == 'true'
@@ -250,7 +251,7 @@ jobs:
           path: packages/canvas-svg/platforms/android/canvassvg-release.aar
           inputs: >-
             Cargo.toml .cargo Makefile
-            crates :!crates/canvas-2d :!crates/canvas-c :!crates/canvas-webgl :!crates/canvas-android :!crates/canvas-ios :!crates/*-napi/* :!crates/canvas-svg-ios :!crates/canvas-rapier* :!crates/canvas-jolt* :!crates/canvas-draco*
+            crates :!crates/canvas-2d :!crates/canvas-c :!crates/canvas-webgl :!crates/canvas-android :!crates/canvas-ios :!crates/*-napi/* :!crates/canvas-svg-ios :!crates/canvas-rapier* :!crates/canvas-jolt* :!crates/canvas-draco* :!crates/canvas-gltf*
             V8_RELEASE NATIVESCRIPT_IOS_RUNTIME_REF tools/scripts/download-v8.sh
             tools/scripts/build-android-v8-stub.sh
             tools/scripts/build-svg-android.sh tools/scripts/copy-svg-android.sh
@@ -486,7 +487,7 @@ jobs:
           path: packages/canvas/platforms/${{ matrix.platform }}/${{ matrix.arch }}/
           inputs: >-
             Cargo.toml .cargo
-            crates :!crates/canvas-svg* :!crates/canvas-android :!crates/canvas-ios :!crates/canvas-rapier* :!crates/canvas-jolt* :!crates/canvas-draco*
+            crates :!crates/canvas-svg* :!crates/canvas-android :!crates/canvas-ios :!crates/canvas-rapier* :!crates/canvas-jolt* :!crates/canvas-draco* :!crates/canvas-gltf*
             :!crates/audio-context-napi :!crates/canvas-media-napi :!crates/canvas-gamepad-napi
             tools/scripts/build-napi.sh tools/scripts/download-angle.sh tools/scripts/build-angle.ps1
             tools/scripts/download-dxc.sh tools/scripts/build-dxc.ps1
@@ -562,6 +563,10 @@ jobs:
             lib: canvasdraco
             crate: canvas-draco-c
             sources: crates/canvas-draco crates/canvas-draco-c
+          - name: canvas-gltf
+            lib: canvasgltf
+            crate: canvas-gltf-c
+            sources: crates/canvas-gltf crates/canvas-gltf-c
     env:
       AAR: packages/${{ matrix.plugin.name }}/platforms/android/${{ matrix.plugin.lib }}-release.aar
     steps:
@@ -638,6 +643,10 @@ jobs:
             framework: CanvasDraco
             crate: canvas-draco-c
             sources: crates/canvas-draco crates/canvas-draco-c
+          - name: canvas-gltf
+            framework: CanvasGltf
+            crate: canvas-gltf-c
+            sources: crates/canvas-gltf crates/canvas-gltf-c
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/native-cache
@@ -727,6 +736,12 @@ jobs:
             addon-env: CANVAS_DRACO_NAPI_ADDON
             sources: crates/canvas-draco crates/canvas-draco-c crates/canvas-draco-napi
             packages: draco3d@1.5.9 three
+          - name: canvas-gltf
+            crate: canvas-gltf-napi
+            file: canvasgltf.node
+            addon-env: CANVAS_GLTF_NAPI_ADDON
+            sources: crates/canvas-gltf crates/canvas-gltf-c crates/canvas-gltf-napi packages/canvas-gltf/platforms/ios/src/cpp
+            packages: three meshoptimizer playcanvas
         slot: [windows-x64, windows-arm64, xbox-x64]
         # `build`: build-napi.sh's TARGET; Xbox skips the Skia cache, as in canvas-windows.
         include:
@@ -835,7 +850,7 @@ jobs:
           inputs: >-
             Cargo.toml .cargo
             crates :!crates/canvas-android :!crates/canvas-ios :!crates/canvas-svg-android :!crates/canvas-svg-ios
-            tools/scripts/build-linux.sh
+            packages/canvas-gltf/platforms/ios/src/cpp tools/scripts/build-linux.sh
       # Jolt and Draco are submodules; the cache key covers their commits.
       - name: Fetch Jolt and Draco
         if: steps.cache.outputs.cache-hit != 'true'
@@ -871,17 +886,19 @@ jobs:
           CANVAS_RAPIER2D_NAPI_ADDON: ${{ github.workspace }}/packages/canvas-rapier2d/platforms/linux/lib/${{ matrix.arch }}/canvasrapier2d.node
           CANVAS_JOLT_NAPI_ADDON: ${{ github.workspace }}/packages/canvas-jolt/platforms/linux/lib/${{ matrix.arch }}/canvasjolt.node
           CANVAS_DRACO_NAPI_ADDON: ${{ github.workspace }}/packages/canvas-draco/platforms/linux/lib/${{ matrix.arch }}/canvasdraco.node
+          CANVAS_GLTF_NAPI_ADDON: ${{ github.workspace }}/packages/canvas-gltf/platforms/linux/lib/${{ matrix.arch }}/canvasgltf.node
         timeout-minutes: 10
         run: |
           # The WebXR suites transpile the plugin's TS, the rapier ones the upstream wrapper; the Draco
-          # ones compare against the wasm build.
-          npm install --prefix "$RUNNER_TEMP/ts" --no-save --no-audit --no-fund "typescript@$(node -p "require('./package.json').devDependencies.typescript")" draco3d@1.5.9 three
+          # and glTF ones compare against the engines' wasm builds.
+          npm install --prefix "$RUNNER_TEMP/ts" --no-save --no-audit --no-fund "typescript@$(node -p "require('./package.json').devDependencies.typescript")" draco3d@1.5.9 three meshoptimizer playcanvas
           export NODE_PATH="$RUNNER_TEMP/ts/node_modules"
           node --expose-gc --test "crates/canvas-napi/__test__/*.test.mjs"
           node --expose-gc --test "crates/canvas-svg-napi/__test__/*.test.mjs"
           node --expose-gc --test "crates/audio-context-napi/__test__/*.test.mjs"
           node --expose-gc --test "crates/canvas-jolt-napi/__test__/*.test.mjs"
           node --expose-gc --test "crates/canvas-draco-napi/__test__/*.test.mjs"
+          node --expose-gc --test "crates/canvas-gltf-napi/__test__/*.test.mjs"
           node --expose-gc --test "crates/canvas-rapier-napi/__test__/*.test.mjs"
       - uses: actions/upload-artifact@v4
         with:

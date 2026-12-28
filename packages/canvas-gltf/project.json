@@ -1,0 +1,85 @@
+{
+	"name": "canvas-gltf",
+	"$schema": "../../node_modules/nx/schemas/project-schema.json",
+	"projectType": "library",
+	"sourceRoot": "packages/canvas-gltf",
+	"tags": [],
+	"targets": {
+		"build": {
+			"executor": "@nx/js:tsc",
+			"options": {
+				"outputPath": "dist/packages/canvas-gltf",
+				"tsConfig": "packages/canvas-gltf/tsconfig.json",
+				"packageJson": "packages/canvas-gltf/package.json",
+				"main": "packages/canvas-gltf/index.ts",
+				"assets": [
+					"packages/canvas-gltf/*.md",
+					"packages/canvas-gltf/nativescript.config.ts",
+					"LICENSE",
+					{
+						"glob": "**/*",
+						"input": "packages/canvas-gltf/platforms/",
+						"output": "./platforms/"
+					},
+					{
+						"glob": "Package.swift",
+						"input": "nativescript-v8/",
+						"output": "./platforms/ios/NativeScriptV8/"
+					},
+					{
+						"glob": "**/*",
+						"input": "nativescript-v8/Headers/",
+						"output": "./platforms/ios/NativeScriptV8/Headers/",
+						"ignore": ["**/.gitignore"]
+					},
+					{
+						"glob": "**/*",
+						"input": "nativescript-v8/Sources/",
+						"output": "./platforms/ios/NativeScriptV8/Sources/"
+					}
+				],
+				"dependsOn": [
+					{
+						"target": "build.all",
+						"projects": "dependencies"
+					}
+				]
+			}
+		},
+		"build.all": {
+			"executor": "nx:run-commands",
+			"options": {
+				"commands": ["node tools/scripts/build-finish.ts canvas-gltf"],
+				"parallel": false
+			},
+			"outputs": ["{workspaceRoot}/dist/packages/canvas-gltf"],
+			"dependsOn": [
+				{
+					"target": "build.all",
+					"dependencies": true
+				},
+				{
+					"target": "build"
+				}
+			]
+		},
+		"focus": {
+			"executor": "nx:run-commands",
+			"options": {
+				"commands": ["nx g @nativescript/plugin-tools:focus-packages canvas-gltf"],
+				"parallel": false
+			}
+		},
+		"lint": {
+			"executor": "@nx/eslint:lint"
+		},
+		"build.native.ios.framework.release": {
+			"outputs": ["{workspaceRoot}/dist/packages"],
+			"options": {
+				"commands": ["tools/scripts/build-physics-apple.sh canvas-gltf-c CanvasGltf canvas-gltf"],
+				"parallel": false
+			},
+			"executor": "nx:run-commands"
+		}
+	}
+}

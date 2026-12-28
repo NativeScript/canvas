@@ -1,0 +1,58 @@
+{
+	"name": "@nativescript/canvas-gltf",
+	"version": "3.1.0",
+	"description": "glTF decoders for NativeScript: KTX2 and Basis Universal textures and meshopt buffers in native code, with no WebAssembly.",
+	"main": "index",
+	"typings": "index.d.ts",
+	"nativescript": {
+		"platforms": {
+			"ios": "6.0.0",
+			"android": "6.0.0",
+			"windows": "9.1.0",
+			"xbox": "0.1.0",
+			"linux": "0.1.0-alpha.2"
+		}
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/NativeScript/canvas.git"
+	},
+	"keywords": [
+		"NativeScript",
+		"gltf",
+		"ktx2",
+		"basis",
+		"meshopt",
+		"three",
+		"babylonjs",
+		"playcanvas",
+		"3d",
+		"iOS",
+		"Android",
+		"Windows",
+		"Linux"
+	],
+	"author": {
+		"name": "NativeScript",
+		"email": "oss@nativescript.org"
+	},
+	"bugs": {
+		"url": "https://github.com/NativeScript/canvas/issues"
+	},
+	"peerDependencies": {
+		"playcanvas": "*",
+		"three": "*"
+	},
+	"peerDependenciesMeta": {
+		"playcanvas": {
+			"optional": true
+		},
+		"three": {
+			"optional": true
+		}
+	},
+	"license": "Apache-2.0",
+	"homepage": "https://github.com/NativeScript/canvas",
+	"readmeFilename": "README.md",
+	"bootstrapper": "@nativescript/plugin-seed"
+}

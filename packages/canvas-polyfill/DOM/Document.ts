@@ -17,6 +17,9 @@ import { HTMLHeadElement } from './HTMLHeadElement';
 import { HTMLBodyElement } from './HTMLBodyElement';
 import { domGetElementsByClassName, domGetElementsByTagName } from './domUtils';
 import { HTMLAudioElement } from './HTMLAudioElement';
+import { HTMLInputElement, HTMLTextAreaElement, activeField, fieldFor } from './HTMLInputElement';
+import { masonkit } from '../masonkit';
+import { findInPageBody, noteCanvas } from '../pageBody';
 
 export class Document extends Node {
 	readonly body: Element = null;
@@ -100,8 +103,14 @@ export class Document extends Node {
 		switch ((tagName || '').toLowerCase()) {
 			case 'audio':
 				return new HTMLAudioElement();
-			case 'div':
-				return new HTMLDivElement();
+			case 'div': {
+				const mason = masonkit();
+				return new HTMLDivElement(mason ? new mason.Div() : undefined);
+			}
+			case 'input':
+				return masonkit() ? new HTMLInputElement() : new HTMLUnknownElement(tagName);
+			case 'textarea':
+				return masonkit() ? new HTMLTextAreaElement() : new HTMLUnknownElement(tagName);
 			case 'video':
 				return new HTMLVideoElement();
 			case 'img':
@@ -163,8 +172,14 @@ export class Document extends Node {
 				nativeElement = topmost.currentPage?.getViewById(id) ?? topmost.getViewById(id);
 			}
 
+			nativeElement ??= findInPageBody((view) => view.id === id);
 			if (nativeElement) {
+				const field = fieldFor(nativeElement);
+				if (field) {
+					return field;
+				}
 				if (nativeElement instanceof Canvas) {
+					noteCanvas(nativeElement);
 					const canvas = new HTMLCanvasElement();
 					canvas.nativeElement = nativeElement;
 					return canvas;
@@ -203,6 +218,11 @@ export class Document extends Node {
 			return domGetElementsByClassName(view, className);
 		}
 		return [];
+	}
+
+	/** The text field with the keyboard, else the body. */
+	get activeElement() {
+		return activeField() ?? this.body;
 	}
 
 	get documentElement() {

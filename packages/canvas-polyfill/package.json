@@ -42,9 +42,13 @@
 		"set-value": "4.1.0"
 	},
 	"peerDependencies": {
+		"@triniwiz/nativescript-masonkit": ">=1.0.0-rc.15",
 		"@valor/nativescript-websockets": ">=2.0.4"
 	},
 	"peerDependenciesMeta": {
+		"@triniwiz/nativescript-masonkit": {
+			"optional": true
+		},
 		"@valor/nativescript-websockets": {
 			"optional": true
 		}

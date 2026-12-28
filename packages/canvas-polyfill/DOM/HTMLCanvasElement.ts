@@ -1,6 +1,7 @@
 import { Canvas } from '@nativescript/canvas';
 import { HTMLElement } from './HTMLElement';
 import setValue from 'set-value';
+import { noteCanvas } from '../pageBody';
 import { DOMParser } from '@xmldom/xmldom';
 
 export class HTMLCanvasElement extends HTMLElement {
@@ -13,6 +14,7 @@ export class HTMLCanvasElement extends HTMLElement {
 
 		if (canvas instanceof Canvas) {
 			this.nativeElement = canvas;
+			noteCanvas(canvas);
 		} else {
 			this.nativeElement = Canvas.createCustomView();
 		}

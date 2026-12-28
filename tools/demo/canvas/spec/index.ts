@@ -6,7 +6,7 @@
  *   adb logcat -d | grep 'SPEC|'
  *
  * `--es suite <prefix>` narrows the run: a group (`2d`, `webgl`, `webgpu`,
- * `imagebitmap`, `bitmaprenderer`, `lifecycle`, `host`, `offscreen` (with `offscreen.worker`), `htmlincanvas`, `svg`, `audio` and `media` on Windows and Linux) or a single suite (`2d.path2d`).
+ * `imagebitmap`, `bitmaprenderer`, `lifecycle`, `host`, `offscreen` (with `offscreen.worker`), `htmlincanvas`, `svg`, `textfields` (with Mason installed), `audio` and `media` on Windows and Linux) or a single suite (`2d.path2d`).
  * `contextlost` (Windows) runs on its own: it removes the GPU device.
  */
 
@@ -42,6 +42,7 @@ import { registerSvgSpec } from './svg';
 import { registerDracoSpec } from './draco';
 import { registerGltfSpec } from './gltf';
 import { registerWebSocketSpec } from './websocket';
+import { registerTextFieldSpec } from './textfields';
 import { registerJoltSpec } from './jolt';
 import { registerRapier2DSpec } from './rapier2d';
 import { registerRapier3DSpec } from './rapier3d';
@@ -76,6 +77,7 @@ export async function runSpecTests(group: SpecGroup = 'all') {
 	registerDracoSpec();
 	registerGltfSpec();
 	registerWebSocketSpec();
+	registerTextFieldSpec();
 	registerAudioSchedulingSpec();
 	registerAudioDecodeSpec();
 	registerAudioOfflineSuspendSpec();

@@ -50,19 +50,27 @@ export class Node extends EventTarget {
 		this.nodeName = nodeName;
 	}
 
-	append(view) {}
-
-	appendChild(view) {
-		if (view instanceof Document) {
-			return;
-		}
-		if (view instanceof Element) {
+	append(...nodes: any[]) {
+		for (const node of nodes) {
+			this.insertBefore(node);
 		}
 	}
 
-	insertBefore(view) {}
+	appendChild(node: any): any {
+		return this.insertBefore(node);
+	}
 
-	removeChild(view) {}
+	insertBefore(node: any, reference: any = null): any {
+		node?._insertInto?.(this, reference);
+		return node;
+	}
+
+	removeChild(node: any): any {
+		if (node?._parent === this) {
+			node.remove();
+		}
+		return node;
+	}
 
 	compareDocumentPosition(otherNode) {
 		// const element = (<any>this)._xmlDom?.documentElement ?? (<any>this)._xmlDom;

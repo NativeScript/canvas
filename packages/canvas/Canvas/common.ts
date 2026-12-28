@@ -57,6 +57,7 @@ export class Event {
 	readonly composed: boolean = false;
 	readonly timeStamp: number;
 	readonly target: any;
+	defaultPrevented: boolean = false;
 
 	private _preventDefault?: () => void;
 	private _stopPropagation?: () => void;
@@ -72,6 +73,9 @@ export class Event {
 	}
 
 	preventDefault() {
+		if (this.cancelable || this._preventDefault) {
+			this.defaultPrevented = true;
+		}
 		this._preventDefault?.();
 	}
 

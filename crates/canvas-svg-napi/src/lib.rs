@@ -253,23 +253,6 @@ impl SVGDocument {
     );
   }
 
-  /// HarmonyOS: the current frame as a new `OH_PixelmapNative` (its address), the caller's.
-  #[cfg(target_env = "ohos")]
-  #[napi]
-  pub fn render_to_pixelmap(&self, width: u32, height: u32, scale: f64) -> f64 {
-    let mut pixels = vec![0u8; width as usize * height as usize * 4];
-    canvas_svg_c::canvas_native_svg_document_render_to_buffer_ordered(
-      self.document,
-      pixels.as_mut_ptr(),
-      pixels.len(),
-      width as i32,
-      height as i32,
-      scale as f32,
-      false,
-    );
-    canvas_ohos::pixelmap::create(width, height, &pixels) as usize as f64
-  }
-
   #[napi]
   pub fn has_animations(&self) -> bool {
     canvas_svg_c::canvas_native_svg_document_has_animations(self.document)
@@ -299,6 +282,26 @@ impl SVGDocument {
   #[napi]
   pub fn set_current_time(&self, seconds: Option<f64>) -> i32 {
     canvas_svg_c::canvas_native_svg_document_set_current_time(self.document, seconds.unwrap_or(0.)) as i32
+  }
+}
+
+#[cfg(target_env = "ohos")]
+#[napi]
+impl SVGDocument {
+  /// HarmonyOS: the current frame as a new `OH_PixelmapNative` (its address), the caller's.
+  #[napi]
+  pub fn render_to_pixelmap(&self, width: u32, height: u32, scale: f64) -> f64 {
+    let mut pixels = vec![0u8; width as usize * height as usize * 4];
+    canvas_svg_c::canvas_native_svg_document_render_to_buffer_ordered(
+      self.document,
+      pixels.as_mut_ptr(),
+      pixels.len(),
+      width as i32,
+      height as i32,
+      scale as f32,
+      false,
+    );
+    canvas_ohos::pixelmap::create(width, height, &pixels) as usize as f64
   }
 }
 

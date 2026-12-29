@@ -11,7 +11,7 @@
 			"windows": "9.1.0",
 			"xbox": "0.1.0",
 			"linux": "0.1.0-alpha.2",
-			"harmonyos": "0.1.0"
+			"harmonyos": "0.1.0-alpha.0"
 		}
 	},
 	"repository": {

@@ -1,5 +1,5 @@
 declare const __non_webpack_require__: any, CanvasGltfModule: any, NSCCanvasGltf: any;
-declare const __ANDROID__: boolean, __APPLE__: boolean, __WINDOWS__: boolean, __LINUX__: boolean;
+declare const __ANDROID__: boolean, __APPLE__: boolean, __WINDOWS__: boolean, __LINUX__: boolean, __HARMONYOS__: boolean;
 
 type Bytes = ArrayBuffer | ArrayBufferView;
 type Done = (error: string | null, buffers: ArrayBuffer[]) => void;
@@ -23,7 +23,7 @@ export function gltfNative(): GltfNative {
 			__non_webpack_require__('system_lib://libcanvasgltfnativev8.so');
 		} else if (typeof __APPLE__ !== 'undefined' && __APPLE__) {
 			NSCCanvasGltf.install();
-		} else if ((typeof __WINDOWS__ !== 'undefined' && __WINDOWS__) || (typeof __LINUX__ !== 'undefined' && __LINUX__)) {
+		} else if ((typeof __WINDOWS__ !== 'undefined' && __WINDOWS__) || (typeof __LINUX__ !== 'undefined' && __LINUX__) || (typeof __HARMONYOS__ !== 'undefined' && __HARMONYOS__)) {
 			__non_webpack_require__('system_lib://canvasgltf.node');
 		}
 	}

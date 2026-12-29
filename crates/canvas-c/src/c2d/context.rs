@@ -995,6 +995,42 @@ pub extern "C" fn canvas_native_context_create_gl(
     }))
 }
 
+#[cfg(all(feature = "gl", target_os = "linux"))]
+fn with_gl_context(
+    context: &CanvasRenderingContext2D,
+    f: impl FnOnce(&canvas_core::gpu::gl::GLContext) + Send + 'static,
+) {
+    match context.render_target() {
+        Some(target) => target.post(move |real| {
+            if let Some(gl) = real.context.gl_context.as_ref() {
+                f(gl);
+            }
+        }),
+        None => {
+            if let Some(gl) = context.context.gl_context.as_ref() {
+                f(gl);
+            }
+        }
+    }
+}
+
+/// Linux: `hook(width, height)` gets every frame, on the thread that renders the context.
+#[cfg(all(feature = "gl", target_os = "linux"))]
+pub fn canvas_native_context_set_present_hook(
+    context: &CanvasRenderingContext2D,
+    hook: canvas_core::gpu::gl::PresentHook,
+) {
+    with_gl_context(context, move |gl| gl.set_present_hook(Some(hook)));
+}
+
+/// Linux: hands the last frame to the present hook again.
+#[cfg(all(feature = "gl", target_os = "linux"))]
+pub fn canvas_native_context_present_again(context: &CanvasRenderingContext2D) {
+    with_gl_context(context, |gl| {
+        gl.swap_buffers();
+    });
+}
+
 /// Linux: a viewless GL context rasterized on the shared render thread; the context returned only
 /// records. Its frames reach a view through a present hook. Null when that thread has no GL.
 #[cfg(all(feature = "gl", target_os = "linux"))]

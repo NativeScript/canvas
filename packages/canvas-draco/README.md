@@ -2,7 +2,7 @@
 
 [Draco](https://github.com/google/draco) for NativeScript, with the same API as [draco3d](https://www.npmjs.com/package/draco3d). It runs as native code rather than WebAssembly, so it works on iOS, where V8 runs without a JIT and has no WebAssembly.
 
-Runs on iOS, visionOS, tvOS, Mac Catalyst, Android, Windows, Xbox and Linux.
+Runs on iOS, visionOS, tvOS, Mac Catalyst, Android, Windows, Xbox, Linux and HarmonyOS.
 
 ```bash
 npm install @nativescript/canvas-draco

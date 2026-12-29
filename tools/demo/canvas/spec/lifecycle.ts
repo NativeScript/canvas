@@ -4,7 +4,7 @@ import { GridLayout, Utils } from '@nativescript/core';
 import { suite, test, skip, ok, equal, getPageCanvas, pixelEqual } from './harness';
 import { checkAntialias } from './webgl';
 
-declare const __WINDOWS__: boolean, __LINUX__: boolean;
+declare const __WINDOWS__: boolean, __LINUX__: boolean, __HARMONYOS__: boolean;
 
 function wait(ms: number) {
 	return new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -358,11 +358,11 @@ export function registerLifecycleSpec() {
 			equal(late.length, 0, `presents later than half a frame (${interval.toFixed(1)} ms) after drawing: ${delays.map((d) => d.toFixed(1)).join(', ')}`);
 		}
 
-		const v8Host = !((typeof __WINDOWS__ !== 'undefined' && __WINDOWS__) || (typeof __LINUX__ !== 'undefined' && __LINUX__));
+		const napiHost = (typeof __WINDOWS__ !== 'undefined' && __WINDOWS__) || (typeof __LINUX__ !== 'undefined' && __LINUX__) || (typeof __HARMONYOS__ !== 'undefined' && __HARMONYOS__);
 
 		for (const type of ['2d', 'webgl', 'webgl2'] as const) {
 			const name = `a ${type} frame drawn in requestAnimationFrame is presented within the same frame`;
-			if (!v8Host) {
+			if (napiHost) {
 				skip(name, 'Node-API hosts do not expose the present state');
 				continue;
 			}

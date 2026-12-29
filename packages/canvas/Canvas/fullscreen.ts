@@ -1,10 +1,12 @@
 import { Application, Frame, Page } from '@nativescript/core';
 
 declare const __LINUX__: boolean;
+declare const __HARMONYOS__: boolean;
 declare const NSCFullscreen: any;
 declare const gtk_window_fullscreen: any, gtk_window_unfullscreen: any;
 
 const linux = typeof __LINUX__ !== 'undefined' && __LINUX__;
+const harmonyos = typeof __HARMONYOS__ !== 'undefined' && __HARMONYOS__;
 
 let current: { element: any; restore: () => void } | null = null;
 
@@ -18,7 +20,7 @@ export function fullscreenEnabled(): boolean {
 		const idiom = UIDevice.currentDevice.userInterfaceIdiom;
 		return idiom === UIUserInterfaceIdiom.Phone || idiom === UIUserInterfaceIdiom.Pad;
 	}
-	return !!__ANDROID__ || linux;
+	return !!__ANDROID__ || linux || harmonyos;
 }
 
 function fire(type: 'fullscreenchange' | 'fullscreenerror', element: any) {
@@ -53,6 +55,9 @@ function showBars(visible: boolean) {
 	} else if (linux) {
 		const window = (Application as any).primaryWindow?.linux?.window;
 		visible ? gtk_window_unfullscreen(window) : gtk_window_fullscreen(window);
+	} else if (harmonyos) {
+		const window = (Application as any).primaryWindow?.harmonyos?.window;
+		window?.setWindowSystemBarEnable(visible ? ['status', 'navigation'] : []).catch((error) => console.error(error));
 	}
 }
 
@@ -72,12 +77,16 @@ function enter(page: Page | undefined) {
 	}
 	if (__ANDROID__) {
 		Application.android.on('activityBackPressed', onBack);
+	} else if (harmonyos) {
+		Application.on('backPressed', onBack);
 	}
 	showBars(false);
 	return () => {
 		showBars(true);
 		if (__ANDROID__) {
 			Application.android.off('activityBackPressed', onBack);
+		} else if (harmonyos) {
+			Application.off('backPressed', onBack);
 		}
 		if (page) {
 			page.off(Page.navigatingFromEvent, leave);
@@ -90,7 +99,7 @@ const changed = (element: any) => Promise.resolve().then(() => fire('fullscreenc
 
 /**
  * Gives `element`'s page the whole screen: no status, navigation, title or action bar. The element
- * keeps its place in the page's layout. Escape and the Android back button leave.
+ * keeps its place in the page's layout. Escape and the back button or gesture leave.
  */
 export function requestFullscreen(element: any): Promise<void> {
 	const view = element?.nativeElement ?? element;

@@ -2,7 +2,7 @@
 
 [Jolt Physics](https://github.com/jrouwe/JoltPhysics) for NativeScript, with the same API as [JoltPhysics.js](https://github.com/jrouwe/JoltPhysics.js). The engine runs as native code rather than WebAssembly, so it works on iOS, where V8 runs without a JIT and has no WebAssembly.
 
-Runs on iOS, visionOS, tvOS, Mac Catalyst, Android, Windows, Xbox and Linux.
+Runs on iOS, visionOS, tvOS, Mac Catalyst, Android, Windows, Xbox, Linux and HarmonyOS.
 
 ```bash
 npm install @nativescript/canvas-jolt

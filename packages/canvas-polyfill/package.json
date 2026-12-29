@@ -8,7 +8,8 @@
 		"platforms": {
 			"ios": "7.0.0",
 			"android": "7.0.0",
-			"linux": "0.1.0-alpha.2"
+			"linux": "0.1.0-alpha.2",
+			"harmonyos": "0.1.0-alpha.0"
 		}
 	},
 	"repository": {

@@ -127,10 +127,14 @@ fn own_module_dir() -> Option<PathBuf> {
 const LIB_EGL: &str = "libEGL.dll";
 #[cfg(target_os = "windows")]
 const LIB_GLES: &str = "libGLESv2.dll";
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_env = "ohos")))]
 const LIB_EGL: &str = "libEGL.so.1";
-#[cfg(not(target_os = "windows"))]
+#[cfg(not(any(target_os = "windows", target_env = "ohos")))]
 const LIB_GLES: &str = "libGLESv2.so.2";
+#[cfg(target_env = "ohos")]
+const LIB_EGL: &str = "libEGL.so";
+#[cfg(target_env = "ohos")]
+const LIB_GLES: &str = "libGLESv3.so";
 
 fn resolve(dir: Option<&Path>, name: &str) -> PathBuf {
     match dir {
@@ -892,8 +896,14 @@ impl Drop for GLContext {
 }
 
 fn wants_gles3(attrs: &ContextAttributes) -> bool {
-    !(attrs.get_is_canvas() || attrs.get_gl_legacy())
+    // HarmonyOS: frames are blitted into the window, which takes ES 3.
+    cfg!(target_env = "ohos") || !(attrs.get_is_canvas() || attrs.get_gl_legacy())
 }
+
+#[cfg(target_env = "ohos")]
+const SURFACE_BITS: egl::Int = egl::PBUFFER_BIT | egl::WINDOW_BIT;
+#[cfg(not(target_env = "ohos"))]
+const SURFACE_BITS: egl::Int = egl::PBUFFER_BIT;
 
 fn choose_config(egl: &Egl, attrs: &ContextAttributes) -> Option<egl::Config> {
     let renderable = if wants_gles3(attrs) {
@@ -926,7 +936,7 @@ fn choose_config(egl: &Egl, attrs: &ContextAttributes) -> Option<egl::Config> {
             egl::SAMPLES,
             samples,
             egl::SURFACE_TYPE,
-            egl::PBUFFER_BIT,
+            SURFACE_BITS,
             egl::RENDERABLE_TYPE,
             renderable,
             egl::NONE,
@@ -984,6 +994,83 @@ fn create_pbuffer_surface(egl: &Egl, config: egl::Config, width: i32, height: i3
             &[egl::WIDTH, width.max(1), egl::HEIGHT, height.max(1), egl::NONE],
         )
         .ok()
+}
+
+/// HarmonyOS: an `OHNativeWindow` frames are copied into, by contexts of one EGL config.
+#[cfg(target_env = "ohos")]
+pub struct WindowSurface {
+    surface: egl::Surface,
+    config: egl::Int,
+}
+
+#[cfg(target_env = "ohos")]
+unsafe impl Send for WindowSurface {}
+
+#[cfg(target_env = "ohos")]
+impl WindowSurface {
+    fn current_config(egl: &Egl) -> Option<egl::Int> {
+        let context = egl.instance.get_current_context()?;
+        egl.instance.query_context(egl.display, context, egl::CONFIG_ID).ok()
+    }
+
+    /// For contexts like the current one.
+    ///
+    /// # Safety
+    /// `window` is a live `OHNativeWindow`, which outlives the surface.
+    pub unsafe fn new(window: *mut c_void) -> Option<Self> {
+        let egl = shared()?;
+        let id = Self::current_config(egl)?;
+        let config = egl
+            .instance
+            .choose_first_config(egl.display, &[egl::CONFIG_ID, id, egl::NONE])
+            .ok()
+            .flatten()?;
+        match unsafe { egl.instance.create_window_surface(egl.display, config, window, None) } {
+            Ok(surface) => Some(Self { surface, config: id }),
+            Err(error) => {
+                log::error!("canvas: eglCreateWindowSurface failed: {error}");
+                None
+            }
+        }
+    }
+
+    pub fn fits_current(&self) -> bool {
+        shared().and_then(Self::current_config) == Some(self.config)
+    }
+
+    /// Runs `copy` with the window as the draw framebuffer 0 and the context's own surface as the
+    /// read one, then shows the result.
+    pub fn show(&self, copy: impl FnOnce()) -> bool {
+        let Some(egl) = shared() else { return false };
+        let (Some(context), Some(own)) = (
+            egl.instance.get_current_context(),
+            egl.instance.get_current_surface(egl::DRAW),
+        ) else {
+            return false;
+        };
+        if let Err(error) = egl.instance.make_current(egl.display, Some(self.surface), Some(own), Some(context)) {
+            log::error!("canvas: could not draw into the window: {error}");
+            return false;
+        }
+        // The caller's thread must not wait for the display.
+        let _ = egl.instance.swap_interval(egl.display, 0);
+        copy();
+        let shown = egl.instance.swap_buffers(egl.display, self.surface);
+        let _ = egl.instance.make_current(egl.display, Some(own), Some(own), Some(context));
+        if let Err(error) = shown {
+            log::error!("canvas: eglSwapBuffers failed: {error}");
+        }
+        shown.is_ok()
+    }
+}
+
+#[cfg(target_env = "ohos")]
+impl Drop for WindowSurface {
+    fn drop(&mut self) {
+        if let Some(egl) = shared() {
+            let _ = egl.instance.destroy_surface(egl.display, self.surface);
+        }
+    }
 }
 
 impl GLContext {

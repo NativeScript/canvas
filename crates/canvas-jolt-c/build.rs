@@ -48,6 +48,14 @@ fn main() {
         config.generator("Ninja");
     }
 
+    let ohos = env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("ohos");
+    if ohos {
+        let sdk = env::var("ohos_sdk_native").expect("set ohos_sdk_native to the HarmonyOS SDK's native directory");
+        config.define("CMAKE_TOOLCHAIN_FILE", format!("{sdk}/build/cmake/ohos.toolchain.cmake"));
+        config.define("OHOS_ARCH", if target_arch == "x86_64" { "x86_64" } else { "arm64-v8a" });
+        config.define("OHOS_STL", "c++_static");
+    }
+
     // Portable x86 builds (Windows, Linux, Android emulators): SSE4.2 is the baseline; Jolt's
     // AVX2/FMA/F16C/LZCNT defaults fault on CPUs without them.
     if target_arch == "x86_64" || target_arch == "x86" {
@@ -79,6 +87,10 @@ fn main() {
     // The Node-API cdylib is linked by rustc, which adds no C++ runtime on its own.
     match target_os.as_str() {
         "macos" => println!("cargo:rustc-link-lib=dylib=c++"),
+        "linux" if ohos => {
+            println!("cargo:rustc-link-lib=c++_static");
+            println!("cargo:rustc-link-lib=c++abi");
+        }
         "linux" => println!("cargo:rustc-link-lib=dylib=stdc++"),
         _ => {}
     }

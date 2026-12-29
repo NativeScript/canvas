@@ -807,11 +807,31 @@ macro_rules! __cpal_select_host_name {
     };
 }
 
-#[cfg(any(
-    target_os = "linux",
-    target_os = "dragonfly",
-    target_os = "freebsd",
-    target_os = "netbsd"
+// [canvas patch] OHAudio is HarmonyOS's only host.
+#[cfg(target_env = "ohos")]
+mod platform_impl {
+    use crate::host::ohaudio::Host as OhAudioHost;
+    impl_platform_host!(
+        OhAudio "OHAudio" => OhAudioHost,
+        #[cfg(feature = "custom")] Custom => super::CustomHost,
+    );
+
+    /// The default host for the current compilation target platform.
+    pub fn default_host() -> Host {
+        OhAudioHost::new()
+            .expect("the default host should always be available")
+            .into()
+    }
+}
+
+#[cfg(all(
+    not(target_env = "ohos"),
+    any(
+        target_os = "linux",
+        target_os = "dragonfly",
+        target_os = "freebsd",
+        target_os = "netbsd"
+    )
 ))]
 mod platform_impl {
     #[cfg(feature = "jack")]

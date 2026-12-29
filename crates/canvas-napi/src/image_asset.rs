@@ -187,12 +187,12 @@ impl Task for ReadPixelsTask {
 }
 
 /// The texture is made in `resolve`, on the GTK thread.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 pub struct GdkTextureTask {
   asset: Arc<CImageAsset>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 impl Task for GdkTextureTask {
   type Output = Option<(u32, u32, Vec<u8>)>;
   type JsValue = f64;
@@ -497,7 +497,7 @@ impl ImageAsset {
   }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 #[napi]
 impl ImageAsset {
   /// A GdkTexture (core's `ImageSource.linux`, by address): its pixels, downloaded once.
@@ -522,5 +522,109 @@ impl ImageAsset {
   #[napi(ts_return_type = "Promise<number>")]
   pub fn to_gdk_texture(&self) -> AsyncTask<GdkTextureTask> {
     AsyncTask::new(GdkTextureTask { asset: Arc::clone(&self.asset) })
+  }
+}
+
+#[cfg(target_env = "ohos")]
+pub struct PixelmapTask {
+  asset: Arc<CImageAsset>,
+}
+
+#[cfg(target_env = "ohos")]
+fn asset_pixelmap(asset: &CImageAsset) -> f64 {
+  let (width, height) = asset.dimensions();
+  let row_bytes = width as usize * 4;
+  let mut pixels = vec![0u8; row_bytes * height as usize];
+  if width == 0 || !asset.read_pixels_8888_into(false, true, &mut pixels, row_bytes) {
+    return 0.;
+  }
+  canvas_ohos::pixelmap::create(width, height, &pixels) as usize as f64
+}
+
+#[cfg(target_env = "ohos")]
+impl Task for PixelmapTask {
+  type Output = f64;
+  type JsValue = f64;
+
+  fn compute(&mut self) -> Result<Self::Output> {
+    Ok(asset_pixelmap(&self.asset))
+  }
+
+  fn resolve(&mut self, _: Env, pixelmap: Self::Output) -> Result<Self::JsValue> {
+    Ok(pixelmap)
+  }
+}
+
+/// Bilinear, premultiplied RGBA.
+#[cfg(target_env = "ohos")]
+fn resample(pixels: Vec<u8>, from: (u32, u32), to: (u32, u32), source: &[f64]) -> Option<Vec<u8>> {
+  let &[x, y, w, h] = source else {
+    return None;
+  };
+  if from == to && x == 0. && y == 0. && (w, h) == (from.0 as f64, from.1 as f64) {
+    return Some(pixels);
+  }
+  let axis = |start: f64, length: f64, size: u32, limit: u32| -> Vec<(usize, usize, f32)> {
+    (0..size)
+      .map(|i| {
+        let at = (start + (i as f64 + 0.5) * length / size as f64 - 0.5).clamp(0., (limit - 1) as f64);
+        (at as usize, (at as usize + 1).min(limit as usize - 1), at.fract() as f32)
+      })
+      .collect()
+  };
+  let (columns, rows) = (axis(x, w, to.0, from.0), axis(y, h, to.1, from.1));
+  let mut out = Vec::with_capacity(to.0 as usize * to.1 as usize * 4);
+  let stride = from.0 as usize * 4;
+  for &(top, bottom, fy) in &rows {
+    for &(left, right, fx) in &columns {
+      for channel in 0..4 {
+        let at = |row: usize, column: usize| pixels[row * stride + column * 4 + channel] as f32;
+        let upper = at(top, left) + (at(top, right) - at(top, left)) * fx;
+        let lower = at(bottom, left) + (at(bottom, right) - at(bottom, left)) * fx;
+        out.push((upper + (lower - upper) * fy).round() as u8);
+      }
+    }
+  }
+  Some(out)
+}
+
+#[cfg(target_env = "ohos")]
+#[napi]
+impl ImageAsset {
+  /// The pixels of an `OH_PixelmapNative` (core's `ImageSource.harmonyos`), by address.
+  #[napi]
+  pub fn from_pixelmap_sync(&self, pixelmap: f64) -> bool {
+    canvas_ohos::pixelmap::read(pixelmap as usize as *mut std::ffi::c_void)
+      .is_some_and(|(width, height, pixels)| load_raw(&self.asset, width, height, &pixels, true))
+  }
+
+  /// Loads the `source` rect (x, y, width, height) of a pixel map, resized: 0 when that changed nothing,
+  /// 1 when it did, 2 when the asset is now blank.
+  #[napi]
+  pub fn load_snapshot_sync(&self, pixelmap: f64, width: u32, height: u32, source: Vec<f64>) -> u32 {
+    let Some(pixels) = canvas_ohos::pixelmap::read(pixelmap as usize as *mut std::ffi::c_void)
+      .and_then(|(w, h, pixels)| resample(pixels, (w, h), (width, height), &source))
+    else {
+      return 0;
+    };
+    let mut same = false;
+    self.asset.with_bytes_dimension(|bytes, dimensions| {
+      same = dimensions == (width, height) && bytes == pixels.as_slice();
+    });
+    if same || !load_raw(&self.asset, width, height, &pixels, true) {
+      return 0;
+    }
+    if pixels.iter().all(|byte| *byte == 0) { 2 } else { 1 }
+  }
+
+  /// The caller releases the pixel map.
+  #[napi]
+  pub fn to_pixelmap_sync(&self) -> f64 {
+    asset_pixelmap(&self.asset)
+  }
+
+  #[napi(ts_return_type = "Promise<number>")]
+  pub fn to_pixelmap(&self) -> AsyncTask<PixelmapTask> {
+    AsyncTask::new(PixelmapTask { asset: Arc::clone(&self.asset) })
   }
 }

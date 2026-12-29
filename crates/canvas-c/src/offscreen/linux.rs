@@ -13,18 +13,7 @@ pub(super) struct View {
 }
 
 pub(super) fn hook_2d(context: &CanvasRenderingContext2D, hook: PresentHook) {
-    match context.render_target() {
-        Some(target) => target.post(move |real| {
-            if let Some(gl) = real.context.gl_context.as_ref() {
-                gl.set_present_hook(Some(hook));
-            }
-        }),
-        None => {
-            if let Some(gl) = context.context.gl_context.as_ref() {
-                gl.set_present_hook(Some(hook));
-            }
-        }
-    }
+    crate::canvas_native_context_set_present_hook(context, hook);
 }
 
 pub(super) fn hook_webgl(state: &WebGLState, hook: PresentHook) {
@@ -51,4 +40,29 @@ pub fn canvas_native_offscreen_surface_create_linux(
     );
     surface.inner().view = Some(View { hook });
     Arc::into_raw(Arc::new(surface))
+}
+
+/// UI thread. Hands the last frame to the hook again.
+#[cfg(target_env = "ohos")]
+pub fn canvas_native_offscreen_surface_present_again(surface: *const CanvasOffscreenSurface) {
+    use super::Binding;
+
+    let Some(surface) = (unsafe { super::surface(surface) }) else { return };
+    let state = match &surface.inner().binding {
+        Binding::TwoD(target) => {
+            return target.clone().post(|real| {
+                if let Some(gl) = real.context.gl_context.as_ref() {
+                    gl.swap_buffers();
+                }
+            });
+        }
+        Binding::WebGL(state) if state.state().is_threaded() => {
+            crate::canvas_native_webgl_state_reference(state.0);
+            state.0
+        }
+        _ => return,
+    };
+    // Can wait for the WebGL thread, so not under the surface's lock.
+    crate::canvas_native_webgl_present(state);
+    crate::canvas_native_webgl_state_destroy(state);
 }

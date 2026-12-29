@@ -150,7 +150,7 @@ const canvas = OffscreenCanvas._fromHandle(data.canvas);
 
 ### Views in the canvas (HTML-in-Canvas)
 
-The [HTML-in-Canvas](https://github.com/WICG/html-in-canvas) API, with NativeScript views as the elements (iOS, Android, Linux and Windows). With `content="drawable"` the canvas lays its children out (stacked, at its width) but never shows them; a context draws a snapshot of any descendant marked `drawable`, and touches reach the real view where it was drawn.
+The [HTML-in-Canvas](https://github.com/WICG/html-in-canvas) API, with NativeScript views as the elements (iOS, Android, Linux, Windows and HarmonyOS). With `content="drawable"` the canvas lays its children out (stacked, at its width) but never shows them; a context draws a snapshot of any descendant marked `drawable`, and touches reach the real view where it was drawn.
 
 ```xml
 <canvas:Canvas content="drawable" loaded="onLoaded">
@@ -177,6 +177,7 @@ canvas.on('paint', () => {
 - `canvas.captureElementImage(view)` returns an `ElementImage` that outlives the frame and is what an OffscreenCanvas's 2D context draws.
 - On Linux, GTK renders the snapshots from each view's render nodes, so GL content (other canvases) is in them. Hit testing follows the geometry of the canvas's own children only: a drawable view nested deeper gets input through its top-level ancestor's geometry.
 - On Windows, snapshots come from XAML's `RenderTargetBitmap`, which is asynchronous: a `paint` event follows a change by a frame or more, and views are re-rendered and compared to notice changes. Other canvases (SwapChainPanel content) are not in them. As on Linux, hit testing follows the geometry of the canvas's own children only.
+- On HarmonyOS, snapshots come from ArkUI's `componentSnapshot`, also asynchronous and compared, and hit testing is as on Linux.
 
 ### Mouse, pen, wheel and keyboard
 
@@ -231,6 +232,15 @@ shared with GTK as EGLImages, so they stay on the GPU; where GDK does not use EG
 back into memory textures. WebGPU runs on Vulkan; its frames reach GTK through GL memory objects
 (`GL_EXT_memory_object_fd`), also without a copy through the CPU. Build the module with
 `tools/scripts/build-linux.sh`.
+
+## HarmonyOS
+
+The canvas is an ArkUI `XComponent`. `canvasnative.node` renders 2D (Skia) and WebGL / WebGL 2 on
+the system's OpenGL ES and WebGPU on Vulkan, straight into the component's window. By default
+ArkUI draws that window with the page, as a texture; `Canvas.useSurface = true`, set before a canvas
+is created, hands it to the system as a surface instead. Where the system never returns a texture's
+buffers, as in Oniro's OpenHarmony 7.0 emulator, animated 2D and WebGL canvases switch to a surface.
+Build the module with `tools/scripts/build-harmonyos.sh`.
 
 ## WebGPU
 

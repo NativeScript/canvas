@@ -164,7 +164,7 @@ On iOS and Android, add the plugin that provides the connection:
 npm i @valor/nativescript-websockets
 ```
 
-`WebSocket` is then global, and behaves as it does on the web: `binaryType` starts as `'blob'`, `send` takes strings, buffers, views and `Blob`s, and a connection that fails ends with `error` and a `close` of code 1006, with the reason in the console. The Windows and Linux runtimes have their own connection, so no plugin is needed there.
+`WebSocket` is then global, and behaves as it does on the web: `binaryType` starts as `'blob'`, `send` takes strings, buffers, views and `Blob`s, and a connection that fails ends with `error` and a `close` of code 1006, with the reason in the console. The Windows, Linux and HarmonyOS runtimes have their own connection, so no plugin is needed there.
 
 ```js
 const socket = new WebSocket('wss://example.com/socket', 'chat');

@@ -157,6 +157,11 @@ fn preload_dxc() {
     });
 }
 
+#[cfg(all(target_os = "linux", not(feature = "webgpu-gles")))]
+const LINUX_BACKENDS: wgt::Backends = wgt::Backends::VULKAN;
+#[cfg(all(target_os = "linux", feature = "webgpu-gles"))]
+const LINUX_BACKENDS: wgt::Backends = wgt::Backends::VULKAN.union(wgt::Backends::GL);
+
 #[no_mangle]
 pub extern "C" fn canvas_native_webgpu_instance_create() -> *const CanvasWebGPUInstance {
     #[cfg(target_os = "windows")]
@@ -173,7 +178,7 @@ pub extern "C" fn canvas_native_webgpu_instance_create() -> *const CanvasWebGPUI
     let backends = wgt::Backends::DX12;
 
     #[cfg(target_os = "linux")]
-    let backends = wgt::Backends::VULKAN;
+    let backends = LINUX_BACKENDS;
 
     let instance = Instance::new(
         "webgpu",
@@ -288,7 +293,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_request_adapter(
 
             #[cfg(target_os = "linux")]
             {
-                inner.request_adapter(&opts, wgt::Backends::VULKAN)
+                inner.request_adapter(&opts, LINUX_BACKENDS)
             }
         };
 

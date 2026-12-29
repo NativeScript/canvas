@@ -6,3 +6,10 @@ edition = "2021"
 [dependencies]
 skia-safe = { workspace = true }
 csscolorparser = { version = "0.7.1", features = ["named-colors"] }
+
+[target.'cfg(target_env = "ohos")'.dependencies]
+libc = "0.2"
+serde_json = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

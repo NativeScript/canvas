@@ -227,6 +227,16 @@ impl<'env> JsBytes<'env> {
     }
   }
 
+  /// Bytes per element of a typed array, 1 for the rest.
+  pub(crate) fn element_size(&self) -> usize {
+    let mut kind = -1;
+    let none = ptr::null_mut();
+    unsafe {
+      sys::napi_get_typedarray_info(self.env, self.value, &mut kind, ptr::null_mut(), ptr::null_mut(), none, ptr::null_mut())
+    };
+    element_size(kind)
+  }
+
   pub(crate) fn as_mut_slice(&mut self) -> &mut [u8] {
     if self.data.is_null() || self.len == 0 {
       &mut []

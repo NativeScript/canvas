@@ -1,7 +1,8 @@
-import { Screen, Utils } from '@nativescript/core';
+import { Application, Screen, Utils } from '@nativescript/core';
 
 declare const __WINDOWS__: boolean;
 declare const __LINUX__: boolean;
+declare const __HARMONYOS__: boolean;
 
 export const desktop = (typeof __WINDOWS__ !== 'undefined' && __WINDOWS__) || (typeof __LINUX__ !== 'undefined' && __LINUX__);
 
@@ -21,6 +22,10 @@ export function windowSize(): { width: number; height: number } {
 				const view = (Utils as any).android.getCurrentActivity()?.getWindow()?.getDecorView();
 				width = (view?.getWidth() ?? 0) / screen.scale;
 				height = (view?.getHeight() ?? 0) / screen.scale;
+			} else if (typeof __HARMONYOS__ !== 'undefined' && __HARMONYOS__) {
+				const view = Application.getRootView();
+				width = (view?.getMeasuredWidth() ?? 0) / screen.scale;
+				height = (view?.getMeasuredHeight() ?? 0) / screen.scale;
 			}
 		} catch (e) {}
 	}

@@ -9,6 +9,7 @@ use napi_derive::napi;
 use std::ops::Deref;
 
 use crate::gl::*;
+use crate::module::JsBytes;
 
 use crate::gl2::webgl_query::WebGLQuery;
 use crate::gl2::webgl_sampler::WebGLSampler;
@@ -279,7 +280,7 @@ impl web_g_l_2_rendering_context {
     Idl(height): Idl<i32>,
     Idl(depth): Idl<i32>,
     Idl(border): Idl<i32>,
-    image_size_or_src_data: Either<i32, Buffer>,
+    image_size_or_src_data: Either<i32, JsBytes>,
     src_offset: Option<i64>,
     src_length_override: Option<i64>,
   ) {
@@ -304,10 +305,10 @@ impl web_g_l_2_rendering_context {
         height,
         depth,
         border,
-        buffer.as_ptr(),
-        buffer.len(),
-        src_offset.unwrap_or_default() as usize,
-        src_length_override.unwrap_or_default() as usize,
+        buffer.as_slice().as_ptr(),
+        buffer.as_slice().len(),
+        src_offset.unwrap_or_default() as usize * buffer.element_size(),
+        src_length_override.unwrap_or_default() as usize * buffer.element_size(),
         self.state,
       ),
     }
@@ -325,7 +326,7 @@ impl web_g_l_2_rendering_context {
     Idl(height): Idl<i32>,
     Idl(depth): Idl<i32>,
     Idl(format): Idl<u32>,
-    image_size_or_src_data: Either<i32, Buffer>,
+    image_size_or_src_data: Either<i32, JsBytes>,
     src_offset: Option<i64>,
     src_length_override: Option<i64>,
   ) {
@@ -354,10 +355,10 @@ impl web_g_l_2_rendering_context {
         height,
         depth,
         format,
-        buffer.as_ptr(),
-        buffer.len(),
-        src_offset.unwrap_or_default() as usize,
-        src_length_override.unwrap_or_default() as usize,
+        buffer.as_slice().as_ptr(),
+        buffer.as_slice().len(),
+        src_offset.unwrap_or_default() as usize * buffer.element_size(),
+        src_length_override.unwrap_or_default() as usize * buffer.element_size(),
         self.state,
       ),
     }

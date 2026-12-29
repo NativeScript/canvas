@@ -2,7 +2,7 @@
 
 The decoders compressed glTF models need, as native code for NativeScript: KTX2 and [Basis Universal](https://github.com/BinomialLLC/basis_universal) textures, [meshopt](https://github.com/zeux/meshoptimizer) buffers and Zstandard. The usual decoders are WebAssembly, which is not available on iOS, where V8 runs without a JIT. This package works on every platform and decodes textures on native threads.
 
-Runs on iOS, visionOS, tvOS, Mac Catalyst, Android, Windows, Xbox and Linux.
+Runs on iOS, visionOS, tvOS, Mac Catalyst, Android, Windows, Xbox, Linux and HarmonyOS.
 
 ```bash
 npm install @nativescript/canvas-gltf

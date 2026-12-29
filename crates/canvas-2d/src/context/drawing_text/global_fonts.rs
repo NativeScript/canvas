@@ -89,7 +89,7 @@ pub struct FontDescriptors {
 
 impl FontLibrary {
     pub fn shared() -> Mutex<Self> {
-        let font_mgr = FontMgr::new();
+        let font_mgr = canvas_utils::fonts::system_font_mgr();
         let mut collection = FontCollection::new();
         collection.set_default_font_manager(font_mgr.clone(), None);
         Mutex::new(FontLibrary {
@@ -190,7 +190,7 @@ impl FontLibrary {
     }
 
     pub fn add_family(alias: Option<&str>, filenames: &[&str]) -> Result<(), String> {
-        let decode_mgr = FontMgr::new();
+        let decode_mgr = canvas_utils::fonts::system_font_mgr();
         let mut typefaces = Vec::with_capacity(filenames.len());
         for filename in filenames.iter() {
             let path = std::path::Path::new(filename);
@@ -214,7 +214,7 @@ impl FontLibrary {
     }
 
     pub fn add_family_bytes(alias: Option<&str>, data: &[&[u8]]) -> Result<(), String> {
-        let decode_mgr = FontMgr::new();
+        let decode_mgr = canvas_utils::fonts::system_font_mgr();
         let mut typefaces = Vec::with_capacity(data.len());
         for bytes in data.iter() {
             match decode_mgr.new_from_data(Data::new_copy(bytes), None) {

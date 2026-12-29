@@ -103,6 +103,8 @@ export async function runAll(filter?: string): Promise<{ passed: number; failed:
 		} finally {
 			releaseCanvases();
 		}
+		// HarmonyOS kills an app whose main thread is busy for 6 seconds.
+		await new Promise((resolve) => setTimeout(resolve, 0));
 	}
 
 	const total = passed + failed;

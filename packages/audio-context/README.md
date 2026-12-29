@@ -1,6 +1,6 @@
 # @nativescript/audio-context
 
-Web Audio API style audio graph support for NativeScript (iOS, Android, Windows and Linux).
+Web Audio API style audio graph support for NativeScript (iOS, Android, Windows, Linux and HarmonyOS).
 
 This package provides a native-backed `AudioContext`/`OfflineAudioContext` with common Web Audio nodes so you can keep a familiar Web Audio programming model in NativeScript apps.
 
@@ -249,6 +249,11 @@ on the app's JS thread.
 
 Linux uses the same engine and module as Windows (`audiocontext.node`), playing through ALSA
 (PulseAudio and PipeWire through their ALSA plugins). The differences listed for Windows apply.
+
+## HarmonyOS
+
+HarmonyOS uses the same engine and module as Windows and Linux, playing through OHAudio. The
+differences listed for Windows apply.
 
 ## Optional: Global Polyfill Integration
 

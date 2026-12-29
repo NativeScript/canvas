@@ -1,8 +1,11 @@
-//! The native side of the canvas view on each desktop host: Windows (WinUI 3 `SwapChainPanel`)
-//! and Linux (a GTK 4 widget), with the same `NSCCanvas` surface.
+//! The native side of the canvas view on each Node-API host: Windows (WinUI 3 `SwapChainPanel`),
+//! Linux (a GTK 4 widget) and HarmonyOS (an ArkUI XComponent), with the same `NSCCanvas` surface.
 
 #[cfg(target_os = "windows")]
 pub mod windows;
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 pub mod linux;
+
+#[cfg(target_env = "ohos")]
+pub mod ohos;

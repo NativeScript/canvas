@@ -19,5 +19,8 @@ napi = { version = "3.13.0", default-features = false, features = ["dyn-symbols"
 napi-derive = "3.6.9"
 canvas-svg-c = { workspace = true }
 
+[target.'cfg(target_env = "ohos")'.dependencies]
+canvas-ohos = { workspace = true }
+
 [build-dependencies]
 napi-build = "2.5.0"

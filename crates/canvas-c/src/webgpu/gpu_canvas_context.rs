@@ -5,14 +5,14 @@ use crate::webgpu::gpu_adapter::CanvasGPUAdapter;
 use crate::webgpu::gpu_device::ErrorSink;
 use crate::webgpu::structs::{CanvasExtent3d, CanvasSurfaceCapabilities};
 use parking_lot::lock_api::Mutex;
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(not(target_os = "linux"), target_env = "ohos"))]
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 #[cfg(target_os = "macos")]
 use raw_window_handle::AppKitDisplayHandle;
 use std::borrow::Cow;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(not(target_os = "linux"), target_env = "ohos"))]
 use std::os::raw::c_void;
 use std::sync::Arc;
 use wgpu_core::present::SurfaceError;
@@ -80,10 +80,10 @@ pub struct CanvasGPUCanvasContext {
     /// Presents queued and not yet done; the page may run at most one frame ahead.
     pub(crate) presents_queued: Arc<PresentCount>,
     pub(crate) last_capabilities: parking_lot::Mutex<Option<SurfaceCapabilities>>,
-    /// Android: the window `surface` was made for, held so its address can't pass to another window. Vulkan
+    /// Android and HarmonyOS: the window `surface` was made for, held so its address can't pass to another window. Vulkan
     /// connects a window when it makes a surface for it, so a second surface on the same window fails with
     /// VK_ERROR_NATIVE_WINDOW_IN_USE_KHR; a resize reconfigures this surface instead.
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
     pub(crate) surface_window: parking_lot::Mutex<Option<HeldWindow>>,
     /// Windows: the SwapChainPanel stand-in wgpu binds its swapchain through (keeps the
     /// swapchain's DPI / fit transform ours).
@@ -126,15 +126,69 @@ impl PresentCount {
     }
 }
 
-/// A counted reference to an Android window. ANativeWindow is reference counted and thread-safe.
+/// A counted reference to a window. Both systems' windows are reference counted and thread-safe.
 #[cfg(target_os = "android")]
 pub(crate) struct HeldWindow(ndk::native_window::NativeWindow);
 
 #[cfg(target_os = "android")]
+impl HeldWindow {
+    unsafe fn new(window: std::ptr::NonNull<c_void>) -> Self {
+        Self(ndk::native_window::NativeWindow::clone_from_ptr(window.cast()))
+    }
+
+    fn ptr(&self) -> *mut c_void {
+        self.0.ptr().as_ptr().cast()
+    }
+}
+
+#[cfg(target_env = "ohos")]
+pub(crate) struct HeldWindow(std::ptr::NonNull<c_void>);
+
+#[cfg(target_env = "ohos")]
+#[link(name = "native_window")]
+extern "C" {
+    fn OH_NativeWindow_NativeObjectReference(window: *mut c_void) -> i32;
+    fn OH_NativeWindow_NativeObjectUnreference(window: *mut c_void) -> i32;
+}
+
+#[cfg(target_env = "ohos")]
+impl HeldWindow {
+    unsafe fn new(window: std::ptr::NonNull<c_void>) -> Self {
+        OH_NativeWindow_NativeObjectReference(window.as_ptr());
+        Self(window)
+    }
+
+    fn ptr(&self) -> *mut c_void {
+        self.0.as_ptr()
+    }
+}
+
+#[cfg(target_env = "ohos")]
+impl Drop for HeldWindow {
+    fn drop(&mut self) {
+        unsafe { OH_NativeWindow_NativeObjectUnreference(self.0.as_ptr()) };
+    }
+}
+
+#[cfg(any(target_os = "android", target_env = "ohos"))]
 unsafe impl Send for HeldWindow {}
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_env = "ohos"))]
 unsafe impl Sync for HeldWindow {}
+
+#[cfg(any(target_os = "android", target_env = "ohos"))]
+fn window_handles(window: std::ptr::NonNull<c_void>) -> (RawDisplayHandle, RawWindowHandle) {
+    #[cfg(target_os = "android")]
+    return (
+        RawDisplayHandle::Android(raw_window_handle::AndroidDisplayHandle::new()),
+        RawWindowHandle::AndroidNdk(raw_window_handle::AndroidNdkWindowHandle::new(window)),
+    );
+    #[cfg(target_env = "ohos")]
+    return (
+        RawDisplayHandle::Ohos(raw_window_handle::OhosDisplayHandle::new()),
+        RawWindowHandle::OhosNdk(raw_window_handle::OhosNdkWindowHandle::new(window)),
+    );
+}
 
 impl Drop for CanvasGPUCanvasContext {
     fn drop(&mut self) {
@@ -302,9 +356,9 @@ fn surface_capabilities(
         if let Some(capabilities) = context.last_capabilities.lock().as_ref() {
             return Ok(copy_capabilities(capabilities));
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_env = "ohos")))]
         let format = wgt::TextureFormat::Bgra8Unorm;
-        #[cfg(any(target_os = "android"))]
+        #[cfg(any(target_os = "android", target_env = "ohos"))]
         let format = wgt::TextureFormat::Rgba8Unorm;
         return Ok(SurfaceCapabilities {
             formats: vec![format],
@@ -321,7 +375,7 @@ fn surface_capabilities(
     Ok(capabilities)
 }
 
-#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "android", target_env = "ohos")), allow(dead_code))]
 fn present_held_frame(
     context: &CanvasGPUCanvasContext,
     surface: &Arc<wgpu_core::instance::Surface>,
@@ -447,7 +501,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_detach_surface(
     let mut surface = context.surface.lock();
     discard_current_texture(context, "canvas_native_webgpu_context_detach_surface");
     *surface = None;
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
     {
         *context.surface_window.lock() = None;
     }
@@ -873,7 +927,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_create_offscreen(
         current_texture: Mutex::default(),
         offscreen_texture: Mutex::default(),
         last_capabilities: Mutex::default(),
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_env = "ohos"))]
         surface_window: Mutex::new(None),
         #[cfg(target_os = "linux")]
         linux: Default::default(),
@@ -911,7 +965,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_resize_offscreen(
     context.read_back_texture.lock().take();
 }
 
-#[cfg(any(target_os = "android"))]
+#[cfg(any(target_os = "android", target_env = "ohos"))]
 #[no_mangle]
 pub unsafe extern "C" fn canvas_native_webgpu_context_create(
     instance: *mut CanvasWebGPUInstance,
@@ -929,12 +983,10 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_create(
     let surface = match std::ptr::NonNull::new(window) {
         None => Ok(None),
         Some(window) => {
-            let display_handle =
-                RawDisplayHandle::Android(raw_window_handle::AndroidDisplayHandle::new());
-            let handle = raw_window_handle::AndroidNdkWindowHandle::new(window);
+            let (display_handle, window_handle) = window_handles(window);
             instance
                 .instance()
-                .create_surface(Some(display_handle), RawWindowHandle::AndroidNdk(handle))
+                .create_surface(Some(display_handle), window_handle)
                 .map(Some)
         }
     };
@@ -944,11 +996,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_create(
             let surface_window = surface
                 .as_ref()
                 .and_then(|_| std::ptr::NonNull::new(window))
-                .map(|window| {
-                    HeldWindow(ndk::native_window::NativeWindow::clone_from_ptr(
-                        window.cast(),
-                    ))
-                });
+                .map(|window| HeldWindow::new(window));
             let ctx = CanvasGPUCanvasContext {
                 instance,
                 surface: Mutex::new(surface),
@@ -975,7 +1023,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_create(
     }
 }
 
-#[cfg(any(target_os = "android"))]
+#[cfg(any(target_os = "android", target_env = "ohos"))]
 #[no_mangle]
 pub unsafe extern "C" fn canvas_native_webgpu_context_resize(
     context: *mut CanvasGPUCanvasContext,
@@ -991,14 +1039,10 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_resize(
 
     drain_queue(context);
 
-    let display_handle = RawDisplayHandle::Android(raw_window_handle::AndroidDisplayHandle::new());
-
     let Some(window_handle_ptr) = std::ptr::NonNull::new(window) else {
         return;
     };
-
-    let handle = raw_window_handle::AndroidNdkWindowHandle::new(window_handle_ptr);
-    let window_handle = RawWindowHandle::AndroidNdk(handle);
+    let (display_handle, window_handle) = window_handles(window_handle_ptr);
 
     let mut surface = context.surface.lock();
 
@@ -1009,7 +1053,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_resize(
     let mut surface_window = context.surface_window.lock();
     let same_window = surface_window
         .as_ref()
-        .is_some_and(|held| held.0.ptr().as_ptr() as *mut c_void == window);
+        .is_some_and(|held| held.ptr() == window);
     let surface_result = match surface.as_ref() {
         Some(current) if same_window => Ok(Arc::clone(current)),
         _ => context
@@ -1022,9 +1066,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_resize(
         Ok(surface_id) => {
             *surface = Some(Arc::clone(&surface_id));
             if !same_window {
-                *surface_window = Some(HeldWindow(
-                    ndk::native_window::NativeWindow::clone_from_ptr(window_handle_ptr.cast()),
-                ));
+                *surface_window = Some(HeldWindow::new(window_handle_ptr));
             }
             let held_frame = context
                 .offscreen_texture
@@ -1681,10 +1723,10 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_configure(
             .map(|v| v.into())
             .collect::<Vec<TextureFormat>>();
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_env = "ohos")))]
     let mut format = wgt::TextureFormat::Bgra8Unorm;
 
-    #[cfg(any(target_os = "android"))]
+    #[cfg(any(target_os = "android", target_env = "ohos"))]
     let mut format = wgt::TextureFormat::Rgba8Unorm;
 
     match config.format {
@@ -1864,7 +1906,7 @@ pub extern "C" fn canvas_native_webgpu_context_get_current_texture(
         }
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(any(not(target_os = "linux"), target_env = "ohos"))]
     if let Some(texture) = drawing_current_texture(context) {
         return texture;
     }
@@ -2016,7 +2058,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_present_surface(
 }
 
 /// The drawing buffer as the frame's texture, when a surface is configured.
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(not(target_os = "linux"), target_env = "ohos"))]
 fn drawing_current_texture(context: &CanvasGPUCanvasContext) -> Option<*const CanvasGPUTexture> {
     if context.surface.lock().is_none() {
         return None;

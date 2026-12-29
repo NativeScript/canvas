@@ -6,7 +6,7 @@
  *   adb logcat -d | grep 'SPEC|'
  *
  * `--es suite <prefix>` narrows the run: a group (`2d`, `webgl`, `webgpu`,
- * `imagebitmap`, `bitmaprenderer`, `lifecycle`, `host`, `offscreen` (with `offscreen.worker`), `htmlincanvas`, `svg`, `textfields` (with Mason installed), `audio` and `media` on Windows and Linux) or a single suite (`2d.path2d`).
+ * `imagebitmap`, `bitmaprenderer`, `lifecycle`, `host`, `offscreen` (with `offscreen.worker`), `htmlincanvas`, `svg`, `textfields` (with Mason installed), `audio` and `media` on Windows, Linux and HarmonyOS) or a single suite (`2d.path2d`).
  * `contextlost` (Windows) runs on its own: it removes the GPU device.
  */
 
@@ -47,7 +47,7 @@ import { registerJoltSpec } from './jolt';
 import { registerRapier2DSpec } from './rapier2d';
 import { registerRapier3DSpec } from './rapier3d';
 
-declare const __WINDOWS__: boolean, __LINUX__: boolean;
+declare const __WINDOWS__: boolean, __LINUX__: boolean, __HARMONYOS__: boolean;
 
 export type SpecGroup = string;
 
@@ -88,7 +88,7 @@ export async function runSpecTests(group: SpecGroup = 'all') {
 	registerAudioNodesSpec();
 	registerAudioWorkletSpec();
 	registerAudioInterruptionSpec(group === 'audio.interruption.call');
-	if ((typeof __WINDOWS__ !== 'undefined' && __WINDOWS__) || (typeof __LINUX__ !== 'undefined' && __LINUX__)) {
+	if ((typeof __WINDOWS__ !== 'undefined' && __WINDOWS__) || (typeof __LINUX__ !== 'undefined' && __LINUX__) || (typeof __HARMONYOS__ !== 'undefined' && __HARMONYOS__)) {
 		registerAudioSpec();
 		registerMediaSpec();
 	}

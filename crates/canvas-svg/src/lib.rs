@@ -23,7 +23,7 @@ thread_local! {
     /// `FontMgr::new()` scans the system fonts (on Android it parses fonts.xml and maps every
     /// font file), tens of milliseconds each time. Made per document, a page of svgs froze the
     /// UI thread for hundreds of milliseconds on open.
-    static FONT_MGR: FontMgr = FontMgr::new();
+    static FONT_MGR: FontMgr = canvas_utils::fonts::system_font_mgr();
 }
 
 /// What Skia's parser gets wrong or ignores, fixed up before it sees the source.

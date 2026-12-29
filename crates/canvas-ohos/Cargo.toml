@@ -1,0 +1,6 @@
+[package]
+name = "canvas-ohos"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The HarmonyOS system calls canvas's Node-API modules share: ArkUI nodes and their windows, pixel maps."

@@ -23,7 +23,7 @@ export function nativeImageOfAsync(asset: any): Promise<any> {
 }
 
 /** Calls `registered(path, family)` for every font file the font manager finishes loading. */
-export function onFontLoaded(registered: (path: string, family: string) => void): void {}
+export function onFontLoaded(registered: (path: string, family: string, useAlias?: boolean) => void): void {}
 
 /** A native container view for the canvas DOM (`Dom`), or null for the default one. */
 export function createContainerView(): any {

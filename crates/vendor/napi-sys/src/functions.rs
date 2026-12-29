@@ -914,6 +914,16 @@ fn find_node_library() -> Result<libloading::Library, libloading::Error> {
   };
 }
 
+/// [canvas patch] The process-wide `napi_*` on HarmonyOS are the system's, for ArkTS: ask the
+/// already-loaded NativeScript runtime, or the library `NAPI_RS_HOST_MODULE` names.
+#[cfg(all(target_env = "ohos", feature = "dyn-symbols"))]
+fn find_host_library() -> Result<libloading::os::unix::Library, libloading::Error> {
+  use libloading::os::unix::{Library, RTLD_NOW};
+  const RTLD_NOLOAD: std::ffi::c_int = 4;
+  let name = std::env::var_os("NAPI_RS_HOST_MODULE").unwrap_or_else(|| "libnativescript.so".into());
+  unsafe { Library::open(Some(name), RTLD_NOW | RTLD_NOLOAD) }
+}
+
 /// [canvas patch] `NAPI_RS_HOST_MODULE` names the already-loaded module that provides napi_*.
 #[cfg(all(windows, any(target_env = "msvc", feature = "dyn-symbols")))]
 fn host_override() -> Result<libloading::Library, libloading::Error> {
@@ -983,7 +993,10 @@ pub(super) unsafe fn load_all() -> Result<libloading::Library, libloading::Error
   #[cfg(windows)]
   let host = find_node_library()?.into();
 
-  #[cfg(unix)]
+  #[cfg(target_env = "ohos")]
+  let host = find_host_library()?.into();
+
+  #[cfg(all(unix, not(target_env = "ohos")))]
   let host = libloading::os::unix::Library::this().into();
 
   napi1::load(&host)?;

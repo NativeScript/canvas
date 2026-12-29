@@ -2,7 +2,7 @@
 
 [Rapier](https://rapier.rs) 2D physics for NativeScript, with the same API as [`@dimforge/rapier2d-compat`](https://rapier.rs/docs/user_guides/javascript/getting_started_js). The engine runs as native code rather than WebAssembly, so it works on iOS, where V8 runs without a JIT and has no WebAssembly.
 
-Runs on iOS, visionOS, tvOS, Mac Catalyst, Android, Windows, Xbox and Linux. For 3D, use [`@nativescript/canvas-rapier3d`](../canvas-rapier3d); both can be installed in one app.
+Runs on iOS, visionOS, tvOS, Mac Catalyst, Android, Windows, Xbox, Linux and HarmonyOS. For 3D, use [`@nativescript/canvas-rapier3d`](../canvas-rapier3d); both can be installed in one app.
 
 ```bash
 npm install @nativescript/canvas-rapier2d

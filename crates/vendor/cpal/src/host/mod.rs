@@ -15,11 +15,18 @@ pub(crate) mod com;
 #[cfg(target_os = "android")]
 pub(crate) mod aaudio;
 
-#[cfg(any(
-    target_os = "linux",
-    target_os = "dragonfly",
-    target_os = "freebsd",
-    target_os = "netbsd"
+// [canvas patch] HarmonyOS: `target_os = "linux"` without ALSA.
+#[cfg(target_env = "ohos")]
+pub(crate) mod ohaudio;
+
+#[cfg(all(
+    not(target_env = "ohos"),
+    any(
+        target_os = "linux",
+        target_os = "dragonfly",
+        target_os = "freebsd",
+        target_os = "netbsd"
+    )
 ))]
 pub(crate) mod alsa;
 
@@ -130,6 +137,7 @@ pub(crate) type ErrorCallbackArc = std::sync::Arc<std::sync::Mutex<dyn FnMut(cra
 /// Error-delivery helpers shared by backends that hold an `ErrorCallbackArc`.
 #[cfg(any(
     target_os = "android",
+    target_env = "ohos",
     target_vendor = "apple",
     target_os = "windows",
     all(
@@ -166,6 +174,7 @@ pub(crate) mod error_emit;
 
 #[cfg(any(
     target_os = "android",
+    target_env = "ohos",
     target_vendor = "apple",
     target_os = "windows",
     all(
@@ -203,6 +212,7 @@ pub(crate) use error_emit::emit_error;
 // Unlike `emit_error`, PulseAudio has no RT callback path and never calls this.
 #[cfg(any(
     target_os = "android",
+    target_env = "ohos",
     target_vendor = "apple",
     target_os = "windows",
     all(

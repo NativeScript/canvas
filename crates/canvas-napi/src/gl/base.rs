@@ -491,10 +491,13 @@ macro_rules! impl_webgl_context {
 
         let state = unsafe { &mut *self.state };
 
-        let ext = state.call_sync(|state| canvas_webgl::webgl::canvas_native_webgl_get_extension(
-            name.as_ref(),
-            state,
-        ));
+        let ext = state.call_sync(|state| {
+            let ext = canvas_webgl::webgl::canvas_native_webgl_get_extension(name.as_ref(), state);
+            if ext.is_some() && name == "WEBGL_multi_draw" {
+                state.enable_multi_draw_shaders();
+            }
+            ext
+        });
 
 
         match ext {

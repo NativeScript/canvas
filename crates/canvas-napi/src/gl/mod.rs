@@ -122,7 +122,7 @@ pub(crate) unsafe fn present_webgl(state: *mut std::ffi::c_void) {
   {
     crate::frame::report_lost();
   }
-  #[cfg(target_os = "linux")]
+  #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
   crate::host::linux::presented(state as *mut std::ffi::c_void);
 }
 

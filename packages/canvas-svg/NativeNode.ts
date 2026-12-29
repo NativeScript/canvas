@@ -346,4 +346,9 @@ export class SvgDocumentWrapper {
 			this.__native.renderToBuffer(buffer, width, height, scale);
 		}
 	}
+
+	/** HarmonyOS: a new `OH_PixelmapNative`, by address. */
+	renderToPixelmap(width: number, height: number, scale: number): number {
+		return this.__native.renderToPixelmap(width, height, scale);
+	}
 }

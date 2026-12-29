@@ -46,10 +46,9 @@ if (__ANDROID__) {
 }
 
 if (NAPI_HOST) {
-	onFontLoaded((path, family) => {
+	// As on the other platforms: a TrueType font registers under its own name.
+	onFontLoaded((path, family, useAlias = !/\.ttf$/i.test(path)) => {
 		try {
-			// As on the other platforms: a TrueType font registers under its own name.
-			const useAlias = !/\.ttf$/i.test(path);
 			global.CanvasModule.__addFontFamily(useAlias ? family : null, [path]);
 		} catch {}
 	});

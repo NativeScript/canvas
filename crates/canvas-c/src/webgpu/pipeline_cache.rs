@@ -24,7 +24,13 @@ fn dir() -> Option<&'static Path> {
         .or_else(|| DEFAULT.get_or_init(default_dir).as_deref())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(target_env = "ohos")]
+fn default_dir() -> Option<PathBuf> {
+    // The app's cache folder, the same path in every sandbox.
+    Some(PathBuf::from("/data/storage/el2/base/cache/webgpu"))
+}
+
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 fn default_dir() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_CACHE_HOME")
         .filter(|dir| !dir.is_empty())

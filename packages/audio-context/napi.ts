@@ -854,7 +854,7 @@ export class WaveShaperNode extends AudioNode {
 	/** The engine takes one curve per node: a second one (or clearing it) throws. */
 	set curve(v: Float32Array | null) {
 		if (v == null) {
-			if (this._curve) throw new Error('InvalidStateError: a WaveShaperNode curve cannot be cleared');
+			if (this._curve) throw domError('InvalidStateError', 'a WaveShaperNode curve cannot be cleared');
 			return;
 		}
 		const curve = toFloat32Array(v);
@@ -1393,10 +1393,10 @@ export class AudioContext extends NativeAudioContextBase {
 	}
 
 	resume(): Promise<void> {
-		if (this._state !== 'closed' && this._resumeBlockedByInterruption()) return Promise.reject(new Error('InvalidStateError: AudioContext is interrupted'));
+		if (this._state !== 'closed' && this._resumeBlockedByInterruption()) return Promise.reject(domError('InvalidStateError', 'AudioContext is interrupted'));
 		if (this._stateBeforeInterruption) {
 			return this._restartOutput().then((ok) => {
-				if (!ok) throw new Error('InvalidStateError: AudioContext is interrupted');
+				if (!ok) throw domError('InvalidStateError', 'AudioContext is interrupted');
 				this._resumed();
 			});
 		}
@@ -1414,7 +1414,7 @@ export class AudioContext extends NativeAudioContextBase {
 	}
 
 	private _changeState(change: (native: NativeContext) => Promise<void>): Promise<void> {
-		if (this._state === 'closed') return Promise.reject(new Error('InvalidStateError: AudioContext is closed'));
+		if (this._state === 'closed') return Promise.reject(domError('InvalidStateError', 'AudioContext is closed'));
 		let changed: Promise<void>;
 		try {
 			changed = change(this[native_]);

@@ -2,8 +2,9 @@ import { knownFolders, path } from '@nativescript/core';
 import { MediaBase, currentTimeProperty, durationProperty } from './common';
 
 declare const __non_webpack_require__: (specifier: string) => any;
+declare const __HARMONYOS__: boolean;
 
-/** The GStreamer player in canvasmedia.node (crates/canvas-media-napi/src/linux.rs). */
+/** The player in canvasmedia.node (crates/canvas-media-napi). */
 export interface NativeMediaPlayer {
 	readonly widget: number;
 	readonly videoWidth: number;
@@ -52,9 +53,11 @@ const HAVE_NOTHING = 0;
 const HAVE_METADATA = 1;
 const HAVE_ENOUGH_DATA = 4;
 
-const PLAYABLE = /^(video\/(mp4|x-m4v|quicktime|3gpp|3gpp2|mp2t|webm|x-ms-wmv|x-ms-asf)|audio\/(mpeg|mp3|mp4|x-m4a|aac|aacp|3gpp|3gpp2|wav|wave|x-wav|vnd\.wave|flac|x-flac|ogg|opus|webm|x-ms-wma|amr))$/;
+const HARMONYOS = typeof __HARMONYOS__ !== 'undefined' && __HARMONYOS__;
 
-/** What GStreamer's usual plugin sets play; the installed decoders decide in the end. */
+/** What HarmonyOS documents for its AVPlayer, and what GStreamer's usual plugin sets play. */
+const PLAYABLE = HARMONYOS ? /^(video\/(mp4|x-m4v|x-matroska|mp2t)|audio\/(mpeg|mp3|mp4|x-m4a|aac|aacp|wav|wave|x-wav|vnd\.wave|flac|x-flac|ogg|amr|x-ape))$/ : /^(video\/(mp4|x-m4v|quicktime|3gpp|3gpp2|mp2t|webm|x-ms-wmv|x-ms-asf)|audio\/(mpeg|mp3|mp4|x-m4a|aac|aacp|3gpp|3gpp2|wav|wave|x-wav|vnd\.wave|flac|x-flac|ogg|opus|webm|x-ms-wma|amr))$/;
+
 export function canPlayType(type: string): '' | 'maybe' {
 	const mime = String(type ?? '')
 		.split(';')[0]

@@ -73,6 +73,21 @@ fn debugger_output(message: &str) {
   unsafe { OutputDebugStringW(wide.as_ptr()) };
 }
 
+/// stderr reaches the log through a pipe: too late for a panic that ends the app.
+#[cfg(target_env = "ohos")]
+fn report_panics() {
+  #[link(name = "hilog_ndk.z")]
+  extern "C" {
+    fn OH_LOG_Print(kind: i32, level: i32, domain: u32, tag: *const std::ffi::c_char, format: *const std::ffi::c_char, ...) -> i32;
+  }
+  const LOG_APP: i32 = 0;
+  const LOG_ERROR: i32 = 6;
+  std::panic::set_hook(Box::new(|panic| {
+    let message = std::ffi::CString::new(panic.to_string().replace('\0', "")).unwrap_or_default();
+    unsafe { OH_LOG_Print(LOG_APP, LOG_ERROR, 0, c"NativeScript".as_ptr(), c"%{public}s".as_ptr(), message.as_ptr()) };
+  }));
+}
+
 /// `console.error` / `console.warn` / `console.log` with the record, on the JS thread.
 unsafe extern "C" fn call_console(env: sys::napi_env, _: sys::napi_value, _: *mut c_void, data: *mut c_void) {
   let (level, message) = *unsafe { Box::from_raw(data as *mut (Level, String)) };
@@ -105,6 +120,8 @@ unsafe extern "C" fn console_finalized(_: sys::napi_env, _: *mut c_void, _: *mut
 pub fn install(env: sys::napi_env) -> napi::Result<()> {
   static LOGGER: OnceLock<()> = OnceLock::new();
   LOGGER.get_or_init(|| {
+    #[cfg(target_env = "ohos")]
+    report_panics();
     let level = std::env::var("CANVAS_LOG").ok().and_then(|level| level.parse().ok());
     if log::set_boxed_logger(Box::new(Logger { level })).is_ok() {
       log::set_max_level(level.unwrap_or(LevelFilter::Warn));

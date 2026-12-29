@@ -34,7 +34,7 @@ mod webxr;
 pub fn install_global(exports: napi::bindgen_prelude::Object, env: napi::Env) -> napi::Result<()> {
   use napi::bindgen_prelude::JsObjectValue;
   logger::install(env.raw())?;
-  #[cfg(target_os = "linux")]
+  #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
   host::linux::init();
   frame::install_flush_scheduler(env.raw())?;
   gl::constants::install(env.raw(), napi::JsValue::raw(&exports))?;

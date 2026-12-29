@@ -24,7 +24,7 @@ mod linux;
 #[cfg(all(target_os = "windows", feature = "d3d"))]
 mod windows;
 #[cfg(target_os = "linux")]
-pub use self::linux::canvas_native_offscreen_surface_create_linux;
+pub use self::linux::*;
 #[cfg(all(target_os = "windows", feature = "d3d"))]
 pub use self::windows::*;
 

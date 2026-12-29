@@ -238,7 +238,9 @@ back into memory textures. WebGPU runs on Vulkan; its frames reach GTK through G
 The canvas is an ArkUI `XComponent`. `canvasnative.node` renders 2D (Skia) and WebGL / WebGL 2 on
 the system's OpenGL ES and WebGPU on Vulkan, straight into the component's window. By default
 ArkUI draws that window with the page, as a texture; `Canvas.useSurface = true`, set before a canvas
-is created, hands it to the system as a surface instead. Build the module with `tools/scripts/build-harmonyos.sh`.
+is created, hands it to the system as a surface instead. Where the system never returns a texture's
+buffers, as in Oniro's OpenHarmony 7.0 emulator, animated 2D and WebGL canvases switch to a surface.
+Build the module with `tools/scripts/build-harmonyos.sh`.
 
 ## WebGPU
 

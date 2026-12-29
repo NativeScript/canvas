@@ -21,6 +21,7 @@ const AXIS_END: i32 = 3;
 
 const SET_BUFFER_GEOMETRY: i32 = 0;
 const SET_TIMEOUT: i32 = 10;
+const GET_BUFFERQUEUE_SIZE: i32 = 17;
 /// The system waits 3 seconds for a free buffer; a late frame is better dropped.
 const BUFFER_TIMEOUT_MS: i32 = 100;
 
@@ -164,6 +165,12 @@ pub fn set_window_buffers(window: Window, width: i32, height: i32, scaling: Scal
     OH_NativeWindow_NativeWindowHandleOpt(window, SET_TIMEOUT, BUFFER_TIMEOUT_MS);
     OH_NativeWindow_NativeWindowSetScalingModeV2(window, scaling as i32);
   }
+}
+
+pub fn buffer_count(window: Window) -> i32 {
+  let mut count = 0;
+  unsafe { OH_NativeWindow_NativeWindowHandleOpt(window, GET_BUFFERQUEUE_SIZE, &mut count as *mut i32) };
+  count
 }
 
 /// `[action, tool, changed pointer id, then id, x, y, pressure, tiltX, tiltY per pointer]`.

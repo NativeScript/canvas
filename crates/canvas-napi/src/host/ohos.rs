@@ -18,11 +18,17 @@ mod present;
 
 use present::Uploader;
 
+const STARVED_SURFACES: u32 = 3;
+
 struct Window {
   handle: usize,
   width: i32,
   height: i32,
   surface: Option<WindowSurface>,
+  /// Frames of `surface`.
+  shown: i32,
+  /// Surfaces in a row that never got a buffer back.
+  starved: u32,
 }
 
 struct Placement {
@@ -84,6 +90,7 @@ impl Screen {
       // A window takes one surface at a time.
       window.surface = None;
       window.surface = unsafe { WindowSurface::new(window.handle as *mut c_void) };
+      window.shown = 0;
     }
     let Some(surface) = window.surface.as_ref() else {
       return;
@@ -92,12 +99,19 @@ impl Screen {
     let target = self.target((width, height), size);
     if !surface.show(|| unsafe { present::blit(source, (width, height), target, size, flipped) }) {
       window.surface = None;
+      if window.shown > 0 && window.shown <= arkui::buffer_count(window.handle as arkui::Window) {
+        window.starved += 1;
+      }
       if !self.dropped.swap(true, Ordering::AcqRel) {
         if let Some(on_dropped) = self.on_dropped.get() {
           on_dropped();
         }
       }
       return;
+    }
+    window.shown = window.shown.saturating_add(1);
+    if window.shown > arkui::buffer_count(window.handle as arkui::Window) {
+      window.starved = 0;
     }
     self.dropped.store(false, Ordering::Release);
   }
@@ -147,6 +161,13 @@ impl View {
     unsafe { webgpu::canvas_native_webgpu_context_resize(context.cast_mut(), handle, width, height) };
   }
 
+  fn leave_window(&self) {
+    if let Context::WebGPU(context) = self.context.get() {
+      unsafe { webgpu::canvas_native_webgpu_context_detach_surface(context) };
+    }
+    lock(&self.screen.window).take();
+  }
+
   fn redraw(&self) {
     match self.context.get() {
       Context::None => canvas_c::offscreen::canvas_native_offscreen_surface_present_again(self.offscreen.get()),
@@ -180,17 +201,14 @@ unsafe extern "C" fn surface_changed(component: arkui::XComponent, handle: arkui
   {
     let mut window = lock(&view.screen.window);
     let surface = window.take().filter(|old| old.handle == handle as usize).and_then(|old| old.surface);
-    *window = Some(Window { handle: handle as usize, width, height, surface });
+    *window = Some(Window { handle: handle as usize, width, height, surface, shown: 0, starved: 0 });
   }
   view.redraw();
 }
 
 unsafe extern "C" fn surface_destroyed(component: arkui::XComponent, _: arkui::Window) {
   if let Some(view) = view_of(component) {
-    if let Context::WebGPU(context) = view.context.get() {
-      webgpu::canvas_native_webgpu_context_detach_surface(context);
-    }
-    lock(&view.screen.window).take();
+    view.leave_window();
   }
 }
 
@@ -326,17 +344,19 @@ impl NSCCanvas {
       views.remove(&self.component);
       views.insert(component as usize, Rc::downgrade(&self.view));
     });
+    self.view.leave_window();
     self.component = component as usize;
     arkui::register(component, &CALLBACKS);
     Ok(node as usize as f64)
   }
 
-  /// Shows the last frame again if the system had no buffer for it.
+  /// Shows the last frame again if the system had no buffer for it. False if it never returns any.
   #[napi]
-  pub fn show_dropped(&self) {
+  pub fn show_dropped(&self) -> bool {
     if self.view.screen.dropped.swap(false, Ordering::AcqRel) {
       self.view.redraw();
     }
+    !lock(&self.view.screen.window).as_ref().is_some_and(|window| window.starved >= STARVED_SURFACES)
   }
 
   #[napi]

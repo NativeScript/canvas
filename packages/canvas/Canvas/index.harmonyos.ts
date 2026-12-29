@@ -62,6 +62,8 @@ interface Pointer {
 const modifiers = { shiftKey: false, ctrlKey: false, altKey: false, metaKey: false };
 const MODIFIER_OF: Record<string, keyof typeof modifiers> = { Shift: 'shiftKey', Control: 'ctrlKey', Alt: 'altKey', Meta: 'metaKey' };
 const held = new Set<string>();
+// Some OpenHarmony systems never return a texture's buffers.
+let texturesStarve = false;
 
 export class Canvas extends NapiCanvas {
 	static threaded2D = true;
@@ -71,6 +73,7 @@ export class Canvas extends NapiCanvas {
 	private _fingers = new Map<number, Pointer>();
 	private _primary = -1;
 	private _buttons = 0;
+	private _isSurface = false;
 	private _mouseAt: [number, number] = [0, 0];
 
 	constructor(nativeInstance?: any) {
@@ -87,8 +90,9 @@ export class Canvas extends NapiCanvas {
 		if (!this._canvas) {
 			this._attachHost(new global.CanvasModule.NSCCanvas());
 		}
-		const host = new WeakRef(this._canvas);
-		const node = this._canvas.createNode(Canvas.useSurface, () => setTimeout(() => (host.deref() as any)?.showDropped(), DROPPED_FRAME_DELAY));
+		const ref = new WeakRef(this);
+		this._isSurface = Canvas.useSurface || texturesStarve;
+		const node = this._canvas.createNode(this._isSurface, () => setTimeout(() => ref.deref()?._showDropped(), DROPPED_FRAME_DELAY));
 		if (!node) {
 			throw new Error('The canvas could not create its XComponent');
 		}
@@ -124,14 +128,46 @@ export class Canvas extends NapiCanvas {
 		});
 	}
 
+	private _showDropped() {
+		if (this._canvas?.showDropped() === false && !this._isSurface) {
+			texturesStarve = true;
+			this._replaceNode();
+		}
+	}
+
+	private _replaceNode() {
+		const parent: any = this.parent;
+		if (!parent) {
+			return;
+		}
+		let index = 0;
+		parent.eachChild((child: any) => child !== this && ++index > 0);
+		const observers: any[] = Object.values(this._gestureObservers).flat();
+		for (const observer of observers) {
+			observer._detach();
+		}
+		this._stopInput();
+		parent._removeViewFromNativeVisualTree(this);
+		this.setNativeView(this.createNativeView());
+		(this as any)._isAddedToNativeVisualTree = parent._addViewToNativeVisualTree(this, parent._childIndexToNativeChildIndex(index));
+		for (const observer of observers) {
+			observer._attach(observer.type);
+		}
+		this.requestLayout();
+	}
+
 	disposeNativeView(): void {
+		this._stopInput();
+		super.disposeNativeView();
+	}
+
+	private _stopInput() {
 		const widget = (this as any)._widget;
 		const { TOUCH_EVENT, ON_MOUSE, ON_HOVER, ON_AXIS, ON_KEY_EVENT } = ArkUI_NodeEventType;
 		for (const type of [TOUCH_EVENT, ON_MOUSE, ON_HOVER, ON_AXIS, ON_KEY_EVENT]) {
 			offNodeEvent(widget, type);
 		}
 		this._fingers.clear();
-		super.disposeNativeView();
 	}
 
 	[ignoreTouchEventsProperty.setNative](value: boolean) {

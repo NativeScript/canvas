@@ -15,5 +15,8 @@ export function createBackend(): GamepadBackend {
 				}),
 			);
 		},
+		vibrate(index, strong, weak, _leftTrigger, _rightTrigger, duration) {
+			org.nativescript.canvas.gamepad.NSCGamepadManager.vibrate(index, strong, weak, duration);
+		},
 	};
 }

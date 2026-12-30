@@ -4,9 +4,13 @@ import android.app.Activity;
 import android.app.Application;
 import android.content.Context;
 import android.hardware.input.InputManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -33,9 +37,11 @@ public final class NSCGamepadManager {
 	static final int SLOT_BUTTON_COUNT = 4;
 	static final int SLOT_AXES = 5;
 	static final int SLOT_BUTTONS = SLOT_AXES + MAX_AXES;
+	static final int SLOT_HAPTICS = 77;
 	static final int SLOT_STRIDE = 80;
 	static final int BUTTON_PRESSED = 1;
 	static final int BUTTON_TOUCHED = 2;
+	static final float HAPTICS_DUAL_RUMBLE = 1;
 	static final float MAPPING_STANDARD = 1;
 	static final int STANDARD_AXES = 4;
 	static final int STANDARD_BUTTONS = 17;
@@ -56,11 +62,13 @@ public final class NSCGamepadManager {
 		final boolean hasAnalogTriggers;
 		final int rightX;
 		final int rightY;
+		final Vibrator[] vibrators;
 
 		Slot(InputDevice device) {
 			deviceId = device.getId();
 			hasHat = device.getMotionRange(MotionEvent.AXIS_HAT_X) != null;
 			hasAnalogTriggers = device.getMotionRange(MotionEvent.AXIS_LTRIGGER) != null || device.getMotionRange(MotionEvent.AXIS_BRAKE) != null;
+			vibrators = vibratorsOf(device);
 			boolean z = device.getMotionRange(MotionEvent.AXIS_Z) != null;
 			boolean rx = device.getMotionRange(MotionEvent.AXIS_RX) != null;
 			rightX = !z && rx ? MotionEvent.AXIS_RX : MotionEvent.AXIS_Z;
@@ -189,6 +197,42 @@ public final class NSCGamepadManager {
 		}
 	}
 
+	private static Vibrator[] vibratorsOf(InputDevice device) {
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+			VibratorManager manager = device.getVibratorManager();
+			int[] ids = manager.getVibratorIds();
+			if (ids.length >= 2) {
+				return new Vibrator[]{manager.getVibrator(ids[0]), manager.getVibrator(ids[1])};
+			}
+		}
+		Vibrator vibrator = device.getVibrator();
+		return vibrator != null && vibrator.hasVibrator() ? new Vibrator[]{vibrator} : new Vibrator[0];
+	}
+
+	public static void vibrate(int index, float strong, float weak, int duration) {
+		Slot slot = index >= 0 && index < MAX_GAMEPADS ? slots[index] : null;
+		if (slot == null) {
+			return;
+		}
+		if (slot.vibrators.length == 1) {
+			vibrate(slot.vibrators[0], Math.max(strong, weak), duration);
+		} else if (slot.vibrators.length == 2) {
+			vibrate(slot.vibrators[0], strong, duration);
+			vibrate(slot.vibrators[1], weak, duration);
+		}
+	}
+
+	private static void vibrate(Vibrator vibrator, float magnitude, int duration) {
+		int amplitude = Math.min(Math.round(magnitude * 255), 255);
+		if (amplitude <= 0 || duration <= 0) {
+			vibrator.cancel();
+		} else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+			vibrator.vibrate(VibrationEffect.createOneShot(duration, amplitude));
+		} else {
+			vibrator.vibrate(duration);
+		}
+	}
+
 	private static int slotOf(int deviceId) {
 		for (int i = 0; i < MAX_GAMEPADS; i++) {
 			Slot slot = slots[i];
@@ -225,6 +269,7 @@ public final class NSCGamepadManager {
 		buffer.put(base + SLOT_MAPPING, MAPPING_STANDARD);
 		buffer.put(base + SLOT_AXIS_COUNT, STANDARD_AXES);
 		buffer.put(base + SLOT_BUTTON_COUNT, STANDARD_BUTTONS);
+		buffer.put(base + SLOT_HAPTICS, slots[index].vibrators.length > 0 ? HAPTICS_DUAL_RUMBLE : 0);
 
 		if (listener != null) {
 			String id = String.format(Locale.US, "%s (STANDARD GAMEPAD Vendor: %04x Product: %04x)", device.getName(), device.getVendorId(), device.getProductId());

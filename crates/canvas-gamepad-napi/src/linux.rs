@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use gilrs::ff::{BaseEffect, BaseEffectType, Effect, EffectBuilder, Repeat, Replay, Ticks};
 use gilrs::{Axis, Button, EventType, GamepadId, Gilrs};
 use napi::bindgen_prelude::{Float32Array, Function, ObjectFinalize};
 use napi::threadsafe_function::{ThreadsafeFunctionCallMode, UnknownReturnValue};
@@ -15,6 +16,7 @@ use crate::layout::*;
 // With the guide (home) button.
 const STANDARD_BUTTONS: f32 = 17.0;
 const WATCH_INTERVAL_MS: u64 = 250;
+const SHORTEST_EFFECT_MS: u32 = 50;
 
 const DIGITAL: [(usize, Button); 15] = [
   (0, Button::South),
@@ -38,6 +40,7 @@ struct State {
   gilrs: Gilrs,
   slots: [Option<GamepadId>; MAX_GAMEPADS],
   ids: [String; MAX_GAMEPADS],
+  effects: [Option<Effect>; MAX_GAMEPADS],
   /// A pad came or went since the last poll.
   dirty: bool,
 }
@@ -61,6 +64,7 @@ impl State {
       let gone = self.slots[index].is_some_and(|id| !self.gilrs.connected_gamepad(id).is_some());
       if gone {
         self.slots[index] = None;
+        self.effects[index] = None;
         self.ids[index].clear();
         buffer[index * SLOT_STRIDE..(index + 1) * SLOT_STRIDE].fill(0.0);
         changed |= 1 << index;
@@ -81,6 +85,9 @@ impl State {
       slot[SLOT_AXIS_COUNT] = STANDARD_AXES;
       slot[SLOT_BUTTON_COUNT] = STANDARD_BUTTONS;
       let pad = self.gilrs.gamepad(id);
+      if pad.is_ff_supported() {
+        slot[SLOT_HAPTICS] = HAPTICS_DUAL_RUMBLE;
+      }
       let vendor = pad.vendor_id().unwrap_or(0);
       let product = pad.product_id().unwrap_or(0);
       // As Chrome reports a standard-mapped pad.
@@ -92,6 +99,35 @@ impl State {
       changed |= 1 << index;
     }
     changed
+  }
+
+  fn vibrate(&mut self, index: usize, strong: f64, weak: f64, duration: u32) {
+    let Some(Some(id)) = self.slots.get(index).copied() else {
+      return;
+    };
+    let previous = self.effects[index].take();
+    if (strong > 0.0 || weak > 0.0) && duration > 0 {
+      let length = Ticks::from_ms(duration.max(SHORTEST_EFFECT_MS));
+      let magnitude = |value: f64| (value.clamp(0.0, 1.0) * f64::from(u16::MAX)) as u16;
+      let base = |kind| BaseEffect {
+        kind,
+        scheduling: Replay { play_for: length, ..Default::default() },
+        ..Default::default()
+      };
+      let effect = EffectBuilder::new()
+        .add_effect(base(BaseEffectType::Strong { magnitude: magnitude(strong) }))
+        .add_effect(base(BaseEffectType::Weak { magnitude: magnitude(weak) }))
+        .repeat(Repeat::For(length))
+        .gamepads(&[id])
+        .finish(&mut self.gilrs);
+      if let Ok(effect) = effect {
+        let _ = effect.play();
+        self.effects[index] = Some(effect);
+      }
+    }
+    if let Some(previous) = previous {
+      let _ = previous.stop();
+    }
   }
 }
 
@@ -125,6 +161,7 @@ impl NSCGamepadPoller {
       gilrs,
       slots: Default::default(),
       ids: Default::default(),
+      effects: Default::default(),
       dirty: true,
     }));
     let tsfn = on_change
@@ -202,10 +239,19 @@ impl NSCGamepadPoller {
   }
 
   #[napi]
+  pub fn vibrate(&self, index: u32, strong: f64, weak: f64, _left_trigger: f64, _right_trigger: f64, duration: u32) {
+    self.state.borrow_mut().vibrate(index as usize, strong, weak, duration);
+  }
+
+  #[napi]
   pub fn close(&mut self) {
     if let Some(watch) = self.watch.take() {
       watch.remove();
     }
-    self.state.borrow_mut().slots = Default::default();
+    let mut state = self.state.borrow_mut();
+    for effect in state.effects.iter_mut().filter_map(Option::take) {
+      let _ = effect.stop();
+    }
+    state.slots = Default::default();
   }
 }

@@ -53,7 +53,7 @@ export "${CARGO_ENV}_LINKER=$OUT/$CPU-ohos-clang"
 # Keeps the paths of the machine that built them out of the modules.
 export "${CARGO_ENV}_RUSTFLAGS=--remap-path-prefix=$(rustc --print sysroot)=rust --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$ROOT=canvas"
 export CLANGCC="$LLVM/bin/$TARGET-clang" CLANGCXX="$LLVM/bin/$TARGET-clang++" LIBCLANG_PATH="$LLVM/lib"
-export "BINDGEN_EXTRA_CLANG_ARGS_$ENV=--sysroot=$ohos_sdk_native/sysroot -isystem $LLVM/include/libcxx-ohos/include/c++/v1"
+export "BINDGEN_EXTRA_CLANG_ARGS_$ENV=--sysroot=$ohos_sdk_native/sysroot -nostdinc++ -isystem $LLVM/include/libcxx-ohos/include/c++/v1"
 
 OUT_PROFILE=$PROFILE
 [ "$PROFILE" = dev ] && OUT_PROFILE=debug

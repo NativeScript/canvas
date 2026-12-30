@@ -58,12 +58,14 @@ for arch in x64 arm64; do
         rm -rf "$pkg/platforms/windows/$arch"
         mkdir -p "$pkg/platforms/windows/$arch"
         cp "$ARTIFACTS/$pkg-windows-$arch"/* "$pkg/platforms/windows/$arch/"
-        # linux-<arch> is rooted at packages/
-        f="$pkg/platforms/linux/lib/$arch/$name"
-        need "linux-$arch/$f"
-        rm -rf "$pkg/platforms/linux/lib/$arch"
-        mkdir -p "$pkg/platforms/linux/lib/$arch"
-        install -m 755 "$ARTIFACTS/linux-$arch/$f" "$f"
+        # linux-<arch> and harmonyos-<arch> are rooted at packages/
+        for os in linux harmonyos; do
+            dir="$pkg/platforms/$os/lib/$arch"
+            need "$os-$arch/$dir/$name"
+            rm -rf "$dir"
+            mkdir -p "$dir"
+            install -m 755 "$ARTIFACTS/$os-$arch/$dir/$name" "$dir/$name"
+        done
     done
 done
 

@@ -1,8 +1,8 @@
 # CI for pushes and pull requests.
 #
 # All native artifacts (Android AARs + iOS/visionOS/tvOS xcframeworks for
-# canvas, canvas-svg, audio-context, canvas-rapier3d, canvas-rapier2d, canvas-jolt, canvas-draco and canvas-gltf; the Windows and
-# Linux x64/arm64 Node-API modules) are built by the reusable build-native.yml workflow. On
+# canvas, canvas-svg, audio-context, canvas-rapier3d, canvas-rapier2d, canvas-jolt, canvas-draco and canvas-gltf; the Windows,
+# Linux and HarmonyOS x64/arm64 Node-API modules) are built by the reusable build-native.yml workflow. On
 # pushes to master (and manual dispatch) the npm job then packages everything
 # with those freshly built artifacts and publishes a `pr`-tagged prerelease of
 # each package.

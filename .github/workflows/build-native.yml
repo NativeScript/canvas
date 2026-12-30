@@ -26,6 +26,8 @@
 #                          (UWP), + ANGLE DLLs for canvas
 #   linux-<arch>           every package's .node                 packages/<package>/platforms/linux/lib/<arch>/
 #                          (tree rooted at packages/)
+#   harmonyos-<arch>       every package's .node                 packages/<package>/platforms/harmonyos/lib/<arch>/
+#                          (tree rooted at packages/)
 #
 # tools/scripts/place-native-artifacts.sh copies a download of all of them into the tree.
 #
@@ -45,6 +47,9 @@
 #
 #   Linux:   tools/scripts/build-linux.sh on Ubuntu 22.04 (glibc 2.35, GTK 4.6), natively on
 #            x64 and arm64 runners, then the Node-API tests on Mesa (surfaceless EGL, lavapipe).
+#
+#   HarmonyOS: tools/scripts/build-harmonyos.sh with the public OpenHarmony SDK, both
+#            architectures on x64 runners. Built but not tested.
 #
 #   Windows: tools/scripts/build-napi.sh <triple> release-napi [<crate>] (`make windows`,
 #            `make windows-svg`, `make windows-audio`, `make windows-media`); the modules other
@@ -904,4 +909,61 @@ jobs:
         with:
           name: linux-${{ matrix.arch }}
           path: packages/*/platforms/linux/lib/${{ matrix.arch }}/
+          if-no-files-found: error
+
+  harmonyos:
+    name: HarmonyOS (${{ matrix.arch }})
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/native-cache
+        id: cache
+        with:
+          name: harmonyos-${{ matrix.arch }}
+          path: packages/*/platforms/harmonyos/lib/${{ matrix.arch }}/
+          inputs: >-
+            Cargo.toml .cargo
+            crates :!crates/canvas-android :!crates/canvas-ios :!crates/canvas-svg-android :!crates/canvas-svg-ios
+            packages/canvas-gltf/platforms/ios/src/cpp
+            tools/scripts/build-harmonyos.sh tools/scripts/download-ohos-sdk.sh
+      # Jolt and Draco are submodules; the cache key covers their commits.
+      - name: Fetch Jolt and Draco
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: git submodule update --init --depth 1 crates/canvas-jolt/JoltPhysics crates/canvas-draco/draco
+      # The script uses unstable cargo flags, so the Rust version is fixed.
+      - name: Install Rust and ninja
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal --component rust-src
+          rustup default 1.99.1
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build
+      - name: Fetch the OpenHarmony SDK
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          tools/scripts/download-ohos-sdk.sh "$RUNNER_TEMP/ohos-sdk"
+          echo "OHOS_SDK_NATIVE=$RUNNER_TEMP/ohos-sdk/native" >> "$GITHUB_ENV"
+      # The action's key doesn't cover this target's scripts.
+      - uses: ./.github/actions/skia-cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          name: harmonyos-${{ matrix.arch }}-${{ hashFiles('tools/scripts/build-harmonyos.sh', 'tools/scripts/download-ohos-sdk.sh') }}
+      - name: Build the Node-API modules
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: ./tools/scripts/build-harmonyos.sh
+      - uses: ./.github/actions/skia-cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          name: harmonyos-${{ matrix.arch }}
+          save: 'true'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: harmonyos-${{ matrix.arch }}
+          path: packages/*/platforms/harmonyos/lib/${{ matrix.arch }}/
           if-no-files-found: error

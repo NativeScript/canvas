@@ -6,12 +6,13 @@ use napi::threadsafe_function::{ThreadsafeFunctionCallMode, UnknownReturnValue};
 use napi::{Env, Result};
 use napi_derive::napi;
 use windows::Foundation::EventHandler;
-use windows::Gaming::Input::{Gamepad, GamepadButtons, RawGameController};
+use windows::Gaming::Input::{Gamepad, GamepadButtons, GamepadVibration, RawGameController};
 
 use crate::layout::*;
 
 // Windows.Gaming.Input.Gamepad has no guide button.
 const STANDARD_BUTTONS: f32 = 16.0;
+const HAPTICS_TRIGGER_RUMBLE: f32 = 2.0;
 const MICROSOFT_VENDOR: u16 = 0x045e;
 
 const DIGITAL: [(usize, GamepadButtons); 14] = [
@@ -122,10 +123,25 @@ impl NSCGamepadPoller {
   }
 
   #[napi]
+  pub fn vibrate(&self, index: u32, strong: f64, weak: f64, left_trigger: f64, right_trigger: f64, _duration: u32) {
+    if let Some(Some(pad)) = self.slots.get(index as usize) {
+      let _ = pad.SetVibration(GamepadVibration {
+        LeftMotor: strong,
+        RightMotor: weak,
+        LeftTrigger: left_trigger,
+        RightTrigger: right_trigger,
+      });
+    }
+  }
+
+  #[napi]
   pub fn close(&mut self) {
     if let Some((added, removed)) = self.tokens.take() {
       let _ = Gamepad::RemoveGamepadAdded(added);
       let _ = Gamepad::RemoveGamepadRemoved(removed);
+    }
+    for pad in self.slots.iter().flatten() {
+      let _ = pad.SetVibration(GamepadVibration::default());
     }
     self.slots = Default::default();
   }
@@ -157,6 +173,7 @@ impl NSCGamepadPoller {
       slot[SLOT_MAPPING] = MAPPING_STANDARD;
       slot[SLOT_AXIS_COUNT] = STANDARD_AXES;
       slot[SLOT_BUTTON_COUNT] = STANDARD_BUTTONS;
+      slot[SLOT_HAPTICS] = HAPTICS_DUAL_RUMBLE + HAPTICS_TRIGGER_RUMBLE;
       self.ids[index] = describe(&pad);
       self.slots[index] = Some(pad);
       changed |= 1 << index;

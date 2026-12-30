@@ -9,11 +9,16 @@ export const SLOT_AXIS_COUNT = 3;
 export const SLOT_BUTTON_COUNT = 4;
 export const SLOT_AXES = 5;
 export const SLOT_BUTTONS = SLOT_AXES + MAX_AXES;
+export const SLOT_HAPTICS = 77;
 export const SLOT_STRIDE = 80;
 export const BUFFER_LENGTH = MAX_GAMEPADS * SLOT_STRIDE;
 
 export const BUTTON_PRESSED = 1;
 export const BUTTON_TOUCHED = 2;
+
+export const HAPTICS_DUAL_RUMBLE = 1;
+export const HAPTICS_TRIGGER_RUMBLE = 2;
+const MAX_EFFECT_MS = 5000;
 
 export const MAPPING_STANDARD = 1;
 
@@ -22,6 +27,81 @@ export type GamepadMappingType = '' | 'standard' | 'xr-standard';
 export interface GamepadBackend {
 	start(buffer: Float32Array, onConnection: (index: number, connected: boolean, id: string) => void): void;
 	poll?(buffer: Float32Array): void;
+	vibrate?(index: number, strong: number, weak: number, leftTrigger: number, rightTrigger: number, duration: number): void;
+}
+
+export type GamepadHapticEffectType = 'dual-rumble' | 'trigger-rumble';
+export type GamepadHapticsResult = 'complete' | 'preempted';
+
+export interface GamepadEffectParameters {
+	duration?: number;
+	startDelay?: number;
+	strongMagnitude?: number;
+	weakMagnitude?: number;
+	leftTrigger?: number;
+	rightTrigger?: number;
+}
+
+export class GamepadHapticActuator {
+	private _timer: ReturnType<typeof setTimeout> | null = null;
+	private _finish: ((result: GamepadHapticsResult) => void) | null = null;
+
+	constructor(
+		readonly effects: readonly GamepadHapticEffectType[],
+		private readonly _vibrate: (strong: number, weak: number, leftTrigger: number, rightTrigger: number, duration: number) => void,
+	) {}
+
+	playEffect(type: GamepadHapticEffectType, params: GamepadEffectParameters = {}): Promise<GamepadHapticsResult> {
+		const { duration = 0, startDelay = 0, strongMagnitude = 0, weakMagnitude = 0, leftTrigger = 0, rightTrigger = 0 } = params;
+		if (type !== 'dual-rumble' && type !== 'trigger-rumble') {
+			return Promise.reject(new TypeError(`Unknown effect: ${type}`));
+		}
+		const inRange = (value: number, max: number) => value >= 0 && value <= max;
+		if (![strongMagnitude, weakMagnitude, leftTrigger, rightTrigger].every((m) => inRange(m, 1)) || !inRange(duration, MAX_EFFECT_MS) || !inRange(startDelay, MAX_EFFECT_MS)) {
+			return Promise.reject(new TypeError('Magnitudes go from 0 to 1, and times up to 5000 ms'));
+		}
+		if (this.effects.indexOf(type) === -1) {
+			return Promise.reject(new Error(`This controller has no ${type}`));
+		}
+		this._end('preempted');
+		return new Promise((resolve) => {
+			this._finish = resolve;
+			const triggers = type === 'trigger-rumble';
+			const play = () => {
+				this._vibrate(strongMagnitude, weakMagnitude, triggers ? leftTrigger : 0, triggers ? rightTrigger : 0, duration);
+				this._timer = setTimeout(() => {
+					this._vibrate(0, 0, 0, 0, 0);
+					this._end('complete');
+				}, duration);
+			};
+			if (startDelay > 0) {
+				this._vibrate(0, 0, 0, 0, 0);
+				this._timer = setTimeout(play, startDelay);
+			} else {
+				play();
+			}
+		});
+	}
+
+	reset(): Promise<GamepadHapticsResult> {
+		this._end('preempted');
+		this._vibrate(0, 0, 0, 0, 0);
+		return Promise.resolve('complete');
+	}
+
+	_disconnect() {
+		this._end('preempted');
+	}
+
+	private _end(result: GamepadHapticsResult) {
+		if (this._timer !== null) {
+			clearTimeout(this._timer);
+			this._timer = null;
+		}
+		const finish = this._finish;
+		this._finish = null;
+		finish?.(result);
+	}
 }
 
 export class GamepadButton {
@@ -34,7 +114,7 @@ export class Gamepad {
 	readonly axes: number[] = [];
 	readonly buttons: GamepadButton[] = [];
 	readonly mapping: GamepadMappingType;
-	readonly vibrationActuator = null;
+	readonly vibrationActuator: GamepadHapticActuator | null;
 	readonly hapticActuators = [];
 	connected = true;
 	timestamp = 0;
@@ -43,6 +123,7 @@ export class Gamepad {
 		readonly index: number,
 		readonly id: string,
 		buffer: Float32Array,
+		vibrate?: GamepadBackend['vibrate'],
 	) {
 		const base = index * SLOT_STRIDE;
 		this.mapping = buffer[base + SLOT_MAPPING] === MAPPING_STANDARD ? 'standard' : '';
@@ -54,6 +135,15 @@ export class Gamepad {
 		for (let i = 0; i < buttonCount; i++) {
 			this.buttons.push(new GamepadButton());
 		}
+		const haptics = vibrate ? buffer[base + SLOT_HAPTICS] : 0;
+		const effects: GamepadHapticEffectType[] = [];
+		if (haptics & HAPTICS_DUAL_RUMBLE) {
+			effects.push('dual-rumble');
+		}
+		if (haptics & HAPTICS_TRIGGER_RUMBLE) {
+			effects.push('trigger-rumble');
+		}
+		this.vibrationActuator = effects.length ? new GamepadHapticActuator(effects, (...args) => this.connected && vibrate(index, ...args)) : null;
 		this._update(buffer, performance.now());
 	}
 
@@ -140,11 +230,12 @@ export class Gamepads {
 		const previous = this._pads[index];
 		if (previous) {
 			previous.connected = false;
+			previous.vibrationActuator?._disconnect();
 			this._pads[index] = null;
 			this._emit(new GamepadEvent('gamepaddisconnected', previous));
 		}
 		if (connected) {
-			const pad = new Gamepad(index, id, this._buffer);
+			const pad = new Gamepad(index, id, this._buffer, this._backend.vibrate?.bind(this._backend));
 			this._sequences[index] = this._buffer[index * SLOT_STRIDE + SLOT_SEQUENCE];
 			this._pads[index] = pad;
 			this._emit(new GamepadEvent('gamepadconnected', pad));

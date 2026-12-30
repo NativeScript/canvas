@@ -5,6 +5,7 @@ declare const __non_webpack_require__: (specifier: string) => any;
 interface GamepadPoller {
 	poll(buffer: Float32Array): number;
 	id(index: number): string;
+	vibrate?(index: number, strong: number, weak: number, leftTrigger: number, rightTrigger: number, duration: number): void;
 }
 
 const Native: { NSCGamepadPoller: new (onConnectionChanged: () => void) => GamepadPoller } = __non_webpack_require__('system_lib://canvasgamepad.node');
@@ -33,5 +34,8 @@ export function createBackend(): GamepadBackend {
 			poll(buffer);
 		},
 		poll,
+		vibrate(index, strong, weak, leftTrigger, rightTrigger, duration) {
+			poller.vibrate?.(index, strong, weak, leftTrigger, rightTrigger, duration);
+		},
 	};
 }

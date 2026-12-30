@@ -9,9 +9,13 @@ pub const SLOT_AXIS_COUNT: usize = 3;
 pub const SLOT_BUTTON_COUNT: usize = 4;
 pub const SLOT_AXES: usize = 5;
 pub const SLOT_BUTTONS: usize = SLOT_AXES + MAX_AXES;
+#[cfg_attr(target_env = "ohos", allow(dead_code))]
+pub const SLOT_HAPTICS: usize = 77;
 pub const SLOT_STRIDE: usize = 80;
 pub const BUTTON_PRESSED: u32 = 1;
 pub const BUTTON_TOUCHED: u32 = 2;
+#[cfg_attr(target_env = "ohos", allow(dead_code))]
+pub const HAPTICS_DUAL_RUMBLE: f32 = 1.0;
 pub const MAPPING_STANDARD: f32 = 1.0;
 pub const STANDARD_AXES: f32 = 4.0;
 // Float32 holds integers exactly up to 2^24.

@@ -89,9 +89,61 @@ pub struct CanvasGPUCanvasContext {
     /// swapchain's DPI / fit transform ours).
     #[cfg(all(target_os = "windows", feature = "d3d"))]
     pub(crate) panel: Option<canvas_core::gpu::dxgi::PanelSurfaceTarget>,
+    #[cfg(target_env = "ohos")]
+    starvation: Starvation,
     /// Linux: frames go to the host's view instead of a surface.
     #[cfg(target_os = "linux")]
     pub(crate) linux: parking_lot::Mutex<Option<Arc<super::linux_frames::LinuxPresenter>>>,
+}
+
+/// Some OpenHarmony systems never return a texture's buffers. Every swapchain then runs dry after a
+/// few frames, and the next one takes new buffers.
+#[cfg(target_env = "ohos")]
+#[derive(Default)]
+struct Starvation {
+    /// Frames of this swapchain.
+    shown: std::sync::atomic::AtomicU32,
+    /// Swapchains in a row that ran dry.
+    dry: std::sync::atomic::AtomicU32,
+    report: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>>,
+}
+
+#[cfg(target_env = "ohos")]
+impl Starvation {
+    const FRAMES: u32 = 20;
+    const SWAPCHAINS: u32 = 3;
+
+    fn shown(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if self.shown.fetch_add(1, Relaxed) >= Self::FRAMES {
+            self.dry.store(0, Relaxed);
+        }
+    }
+
+    fn lost(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if (1..=Self::FRAMES).contains(&self.shown.swap(0, Relaxed))
+            && self.dry.fetch_add(1, Relaxed) + 1 == Self::SWAPCHAINS
+        {
+            if let Some(report) = self.report.get() {
+                report();
+            }
+        }
+    }
+
+    fn reset(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.shown.store(0, Relaxed);
+        self.dry.store(0, Relaxed);
+    }
+}
+
+#[cfg(target_env = "ohos")]
+impl CanvasGPUCanvasContext {
+    /// Called on the queue thread once the window never gives buffers back.
+    pub fn on_starved(&self, report: impl Fn() + Send + Sync + 'static) {
+        let _ = self.starvation.report.set(Box::new(report));
+    }
 }
 
 /// Presents queued on the device timeline for one context.
@@ -929,6 +981,8 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_create_offscreen(
         last_capabilities: Mutex::default(),
         #[cfg(any(target_os = "android", target_env = "ohos"))]
         surface_window: Mutex::new(None),
+        #[cfg(target_env = "ohos")]
+        starvation: Default::default(),
         #[cfg(target_os = "linux")]
         linux: Default::default(),
         #[cfg(all(target_os = "windows", feature = "d3d"))]
@@ -1010,6 +1064,8 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_create(
                 current_texture: Mutex::default(),
                 offscreen_texture: Mutex::default(),
                 last_capabilities: Mutex::default(),
+                #[cfg(target_env = "ohos")]
+                starvation: Default::default(),
                 #[cfg(target_os = "linux")]
                 linux: Default::default(),
             };
@@ -1038,6 +1094,8 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_resize(
     let context = &*context;
 
     drain_queue(context);
+    #[cfg(target_env = "ohos")]
+    context.starvation.reset();
 
     let Some(window_handle_ptr) = std::ptr::NonNull::new(window) else {
         return;
@@ -1148,6 +1206,8 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_create(
                 current_texture: Mutex::default(),
                 offscreen_texture: Mutex::default(),
                 last_capabilities: Mutex::default(),
+                #[cfg(target_env = "ohos")]
+                starvation: Default::default(),
                 #[cfg(target_os = "linux")]
                 linux: Default::default(),
             };
@@ -1216,6 +1276,8 @@ pub(crate) unsafe fn create_swap_chain_panel(
             current_texture: Mutex::default(),
             offscreen_texture: Mutex::default(),
             last_capabilities: Mutex::default(),
+            #[cfg(target_env = "ohos")]
+            starvation: Default::default(),
             #[cfg(target_os = "linux")]
             linux: Default::default(),
             panel: Some(target),
@@ -1320,6 +1382,8 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_create_uiview(
                 current_texture: Mutex::default(),
                 offscreen_texture: Mutex::default(),
                 last_capabilities: Mutex::default(),
+                #[cfg(target_env = "ohos")]
+                starvation: Default::default(),
                 #[cfg(target_os = "linux")]
                 linux: Default::default(),
             };
@@ -1431,6 +1495,8 @@ pub unsafe extern "C" fn canvas_native_webgpu_context_create_nsview(
                 current_texture: Mutex::default(),
                 offscreen_texture: Mutex::default(),
                 last_capabilities: Mutex::default(),
+                #[cfg(target_env = "ohos")]
+                starvation: Default::default(),
                 #[cfg(target_os = "linux")]
                 linux: Default::default(),
             };
@@ -2166,6 +2232,8 @@ fn present_drawing_buffer(context: &CanvasGPUCanvasContext, texture: &CanvasGPUT
                 let _ = surface.discard();
             }
             if matches!(status, SurfaceStatus::Lost | SurfaceStatus::Outdated) {
+                #[cfg(target_env = "ohos")]
+                context.starvation.lost();
                 if let Some(data) = context.data.lock().as_mut() {
                     if data.pending_configuration.is_none() {
                         data.pending_configuration = Some(data.previous_configuration.clone());
@@ -2231,6 +2299,8 @@ fn present_drawing_buffer(context: &CanvasGPUCanvasContext, texture: &CanvasGPUT
     if let Err(cause) = surface.present() {
         handle_error_fatal(cause, "canvas_native_webgpu_context_present_surface");
     }
+    #[cfg(target_env = "ohos")]
+    context.starvation.shown();
 }
 
 fn present_now(context: &CanvasGPUCanvasContext, texture: &CanvasGPUTexture) {

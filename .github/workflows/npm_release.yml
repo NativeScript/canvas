@@ -205,7 +205,7 @@ jobs:
             done
           done
           for module in canvas/canvasnative canvas-svg/canvassvg audio-context/audiocontext canvas-media/canvasmedia canvas-gamepad/canvasgamepad canvas-rapier3d/canvasrapier3d canvas-rapier2d/canvasrapier2d canvas-jolt/canvasjolt canvas-draco/canvasdraco canvas-gltf/canvasgltf; do
-            for f in "${module%%/*}/platforms/xbox/x64/${module##*/}.node" "${module%%/*}/platforms/harmonyos/lib/arm64/${module##*/}.node"; do
+            for f in "${module%%/*}/platforms/xbox/x64/${module##*/}.node" "${module%%/*}"/platforms/harmonyos/lib/{arm64,x64}/"${module##*/}.node"; do
               [ -f "dist/packages/$f" ] || { echo "error: dist/packages/$f missing" >&2; exit 1; }
             done
           done

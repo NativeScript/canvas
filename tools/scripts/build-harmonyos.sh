@@ -1,13 +1,22 @@
 #!/bin/bash
-# Builds the HarmonyOS (arm64) Node-API modules into each package's platforms/harmonyos/lib/arm64/.
+# Builds the HarmonyOS Node-API modules into each package's platforms/harmonyos/lib/<arm64|x64>/.
 #
 # Needs the OpenHarmony native SDK (DevEco Studio's by default, else OHOS_SDK_NATIVE), ninja, and
 # the rust-src component. Runs on macOS and Linux.
+#
+# ARCH=arm64 or ARCH=x64 builds only that one.
 #
 # Usage: tools/scripts/build-harmonyos.sh [--debug] [crate...]   (crates as in build-linux.sh; default: all)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+
+case "${ARCH:-}" in
+    "") for ARCH in arm64 x64; do ARCH=$ARCH "tools/scripts/$(basename "$0")" "$@"; done; exit ;;
+    arm64) CPU=aarch64 ;;
+    x64) CPU=x86_64 ;;
+    *) echo "unknown architecture: $ARCH" >&2; exit 1 ;;
+esac
 
 PROFILE=release-napi
 if [ "${1:-}" = "--debug" ]; then
@@ -18,7 +27,7 @@ CRATES=("$@")
 [ ${#CRATES[@]} -eq 0 ] && CRATES=(canvas-napi canvas-svg-napi canvas-media-napi canvas-gamepad-napi audio-context-napi canvas-rapier3d-napi canvas-rapier2d-napi canvas-jolt-napi canvas-draco-napi canvas-gltf-napi)
 
 export ohos_sdk_native="${OHOS_SDK_NATIVE:-/Applications/DevEco-Studio.app/Contents/sdk/default/openharmony/native}"
-TARGET=aarch64-unknown-linux-ohos
+TARGET=$CPU-unknown-linux-ohos
 LLVM="$ohos_sdk_native/llvm"
 [ -x "$LLVM/bin/$TARGET-clang" ] || { echo "no OpenHarmony native SDK in $ohos_sdk_native: set OHOS_SDK_NATIVE" >&2; exit 1; }
 [ -d "$(rustc --print sysroot)/lib/rustlib/src/rust/library" ] || { echo "rust-src not found: rustup component add rust-src" >&2; exit 1; }
@@ -33,15 +42,16 @@ export RUSTC_BOOTSTRAP=1 CARGO_TARGET_DIR="$OUT/build"
 rustc -Z unstable-options --print target-spec-json --target $TARGET |
     sed 's/^{$/{ "has-thread-local": true,/' > "$OUT/$TARGET.json"
 # The name has to end in clang: rustc picks the kind of linker by it.
-BUILTINS=$(ls "$LLVM"/lib/clang/*/lib/aarch64-linux-ohos/libclang_rt.builtins.a | tail -1)
-printf '#!/bin/sh\nexec "%s" "$@" "%s"\n' "$LLVM/bin/$TARGET-clang" "$BUILTINS" > "$OUT/ohos-clang"
-chmod +x "$OUT/ohos-clang"
+BUILTINS=$(ls "$LLVM"/lib/clang/*/lib/$CPU-linux-ohos/libclang_rt.builtins.a | tail -1)
+printf '#!/bin/sh\nexec "%s" "$@" "%s"\n' "$LLVM/bin/$TARGET-clang" "$BUILTINS" > "$OUT/$CPU-ohos-clang"
+chmod +x "$OUT/$CPU-ohos-clang"
 
 ENV=${TARGET//-/_}
+CARGO_ENV=CARGO_TARGET_$(echo "$ENV" | tr '[:lower:]' '[:upper:]')
 export "CC_$ENV=$LLVM/bin/$TARGET-clang" "CXX_$ENV=$LLVM/bin/$TARGET-clang++" "AR_$ENV=$LLVM/bin/llvm-ar" "CXXSTDLIB_$ENV=c++_static"
-export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_LINKER="$OUT/ohos-clang"
+export "${CARGO_ENV}_LINKER=$OUT/$CPU-ohos-clang"
 # Keeps the paths of the machine that built them out of the modules.
-export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_OHOS_RUSTFLAGS="--remap-path-prefix=$(rustc --print sysroot)=rust --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$ROOT=canvas"
+export "${CARGO_ENV}_RUSTFLAGS=--remap-path-prefix=$(rustc --print sysroot)=rust --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$ROOT=canvas"
 export CLANGCC="$LLVM/bin/$TARGET-clang" CLANGCXX="$LLVM/bin/$TARGET-clang++" LIBCLANG_PATH="$LLVM/lib"
 export "BINDGEN_EXTRA_CLANG_ARGS_$ENV=--sysroot=$ohos_sdk_native/sysroot -isystem $LLVM/include/libcxx-ohos/include/c++/v1"
 
@@ -64,7 +74,7 @@ for CRATE in "${CRATES[@]}"; do
     esac
     # shellcheck disable=SC2086
     cargo ${CANVAS_CARGO_FLAGS:-} build -p "$CRATE" --profile "$PROFILE" -Z json-target-spec -Z build-std=std,panic_unwind,panic_abort --target "$OUT/$TARGET.json"
-    DEST="$PACKAGE/platforms/harmonyos/lib/arm64"
+    DEST="$PACKAGE/platforms/harmonyos/lib/$ARCH"
     mkdir -p "$DEST"
     install -m 755 "$CARGO_TARGET_DIR/$TARGET/$OUT_PROFILE/lib${CRATE//-/_}.so" "$DEST/$NAME.node"
     [ "$PROFILE" = dev ] || "$LLVM/bin/llvm-strip" --strip-debug "$DEST/$NAME.node"

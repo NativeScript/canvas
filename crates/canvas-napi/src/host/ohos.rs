@@ -19,6 +19,8 @@ mod present;
 use present::Uploader;
 
 const STARVED_SURFACES: u32 = 3;
+/// A surface that ran out of buffers sooner than this many times their count got too few back.
+const STARVED_ROUNDS: i32 = 4;
 
 struct Window {
   handle: usize,
@@ -27,7 +29,7 @@ struct Window {
   surface: Option<WindowSurface>,
   /// Frames of `surface`.
   shown: i32,
-  /// Surfaces in a row that never got a buffer back.
+  /// Surfaces in a row that got too few buffers back.
   starved: u32,
 }
 
@@ -40,6 +42,8 @@ struct Screen {
   window: Mutex<Option<Window>>,
   placement: Mutex<Placement>,
   dropped: AtomicBool,
+  /// The same for WebGPU, which has its own surfaces.
+  webgpu_starved: AtomicBool,
   on_dropped: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
@@ -99,21 +103,25 @@ impl Screen {
     let target = self.target((width, height), size);
     if !surface.show(|| unsafe { present::blit(source, (width, height), target, size, flipped) }) {
       window.surface = None;
-      if window.shown > 0 && window.shown <= arkui::buffer_count(window.handle as arkui::Window) {
+      if window.shown > 0 && window.shown <= STARVED_ROUNDS * arkui::buffer_count(window.handle as arkui::Window) {
         window.starved += 1;
       }
-      if !self.dropped.swap(true, Ordering::AcqRel) {
-        if let Some(on_dropped) = self.on_dropped.get() {
-          on_dropped();
-        }
-      }
+      self.report_dropped();
       return;
     }
     window.shown = window.shown.saturating_add(1);
-    if window.shown > arkui::buffer_count(window.handle as arkui::Window) {
+    if window.shown > STARVED_ROUNDS * arkui::buffer_count(window.handle as arkui::Window) {
       window.starved = 0;
     }
     self.dropped.store(false, Ordering::Release);
+  }
+
+  fn report_dropped(&self) {
+    if !self.dropped.swap(true, Ordering::AcqRel) {
+      if let Some(on_dropped) = self.on_dropped.get() {
+        on_dropped();
+      }
+    }
   }
 }
 
@@ -309,6 +317,7 @@ impl NSCCanvas {
           window: Mutex::new(None),
           placement: Mutex::new(Placement { fit: CanvasFit::default(), scale: (1., 1.) }),
           dropped: AtomicBool::new(false),
+          webgpu_starved: AtomicBool::new(false),
           on_dropped: OnceLock::new(),
         }),
         buffer: Cell::new((300, 150)),
@@ -353,7 +362,11 @@ impl NSCCanvas {
   /// Shows the last frame again if the system had no buffer for it. False if it never returns any.
   #[napi]
   pub fn show_dropped(&self) -> bool {
-    if self.view.screen.dropped.swap(false, Ordering::AcqRel) {
+    let dropped = self.view.screen.dropped.swap(false, Ordering::AcqRel);
+    if self.view.screen.webgpu_starved.swap(false, Ordering::AcqRel) {
+      return false;
+    }
+    if dropped {
       self.view.redraw();
     }
     !lock(&self.view.screen.window).as_ref().is_some_and(|window| window.starved >= STARVED_SURFACES)
@@ -735,6 +748,11 @@ impl NSCCanvas {
     if context.is_null() {
       return Err(Error::from_reason("Could not create a WebGPU context"));
     }
+    let screen = self.view.screen.clone();
+    unsafe { &*context }.on_starved(move || {
+      screen.webgpu_starved.store(true, Ordering::Release);
+      screen.report_dropped();
+    });
     self.view.context.set(Context::WebGPU(context));
     self.view.attach_webgpu(context);
     Ok(())

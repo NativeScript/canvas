@@ -11,6 +11,7 @@ use crate::gpu::buffer::g_p_u_buffer;
 use crate::gpu::compute_pipeline::g_p_u_compute_pipeline;
 use crate::gpu::handle::Handle;
 use crate::gpu::parse::{downcast, dynamic_offsets, take_string};
+use crate::module::JsBytes;
 
 #[napi(js_name = "GPUComputePassEncoder")]
 pub struct g_p_u_compute_pass_encoder {
@@ -153,6 +154,25 @@ impl g_p_u_compute_pass_encoder {
       canvas_c::webgpu::gpu_compute_pass_encoder::canvas_native_webgpu_compute_pass_encoder_set_pipeline(
         self.ptr(),
         Arc::as_ptr(&pipeline.pipeline),
+      )
+    }
+  }
+
+  /// `setImmediates(rangeOffset, data, dataOffset, size)`, the last two in bytes.
+  #[napi(
+    ts_args_type = "rangeOffset: number, data: ArrayBuffer | ArrayBufferView, dataOffset: number, size: number"
+  )]
+  pub fn set_immediates(&self, range_offset: u32, data: JsBytes, data_offset: u32, size: u32) {
+    let (start, size) = (data_offset as usize, size as usize);
+    let Some(data) = data.as_slice().get(start..start + size) else {
+      return;
+    };
+    unsafe {
+      canvas_c::webgpu::gpu_compute_pass_encoder::canvas_native_webgpu_compute_pass_encoder_set_immediates(
+        self.ptr(),
+        range_offset,
+        data.as_ptr(),
+        data.len(),
       )
     }
   }

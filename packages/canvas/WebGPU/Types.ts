@@ -177,7 +177,37 @@ export type GPUCanvasAlphaMode = 'opaque' | 'premultiplied' | 'postmultiplied' |
 
 export type GPUCanvasPresentMode = 'autoVsync' | 'autoNoVsync' | 'fifo' | 'fifoRelaxed' | 'immediate' | 'mailbox';
 
-export type GPUFeatureName = 'depth-clip-control' | 'depth32float-stencil8' | 'texture-compression-bc' | 'texture-compression-etc2' | 'texture-compression-astc' | 'timestamp-query' | 'indirect-first-instance' | 'shader-f16' | 'rg11b10ufloat-renderable' | 'bgra8unorm-storage' | 'float32-filterable';
+export type GPUFeatureName =
+	| 'depth-clip-control'
+	| 'depth32float-stencil8'
+	| 'texture-compression-bc'
+	| 'texture-compression-bc-sliced-3d'
+	| 'texture-compression-etc2'
+	| 'texture-compression-astc'
+	| 'texture-compression-astc-sliced-3d'
+	| 'timestamp-query'
+	| 'indirect-first-instance'
+	| 'shader-f16'
+	| 'rg11b10ufloat-renderable'
+	| 'bgra8unorm-storage'
+	| 'float32-filterable'
+	| 'float32-blendable'
+	| 'clip-distances'
+	| 'dual-source-blending'
+	| 'primitive-index'
+	| 'subgroups'
+	// Native only.
+	| 'immediates'
+	| 'multi-draw-indirect'
+	| 'multi-draw-indirect-count'
+	| 'texture-binding-array'
+	| 'buffer-binding-array'
+	| 'storage-resource-binding-array'
+	| 'sampled-texture-and-storage-buffer-array-non-uniform-indexing'
+	| 'storage-texture-array-non-uniform-indexing'
+	| 'partially-bound-binding-array'
+	| 'wgpu-ray-query'
+	| 'wgpu-ray-hit-vertex-return';
 
 export type GPUBindingResource = GPUSampler | GPUTextureView | GPUBufferBinding | GPUExternalTexture | GPUTlas;
 

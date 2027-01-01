@@ -15,6 +15,7 @@ import { registerContext2DSpec } from './context2d';
 import { registerImageBitmapSpec } from './imagebitmap';
 import { registerWebGLSpec } from './webgl';
 import { registerWebGPUSpec } from './webgpu';
+import { registerWebGPUBindlessSpec } from './webgpu-bindless';
 import { registerWebGPURayQuerySpec } from './webgpu-rayquery';
 import { registerCanvasSourceSpec } from './canvassource';
 import { registerNativeImageSpec } from './nativeimage';
@@ -61,6 +62,7 @@ export async function runSpecTests(group: SpecGroup = 'all') {
 	registerImageBitmapSpec();
 	registerWebGLSpec();
 	registerWebGPUSpec();
+	registerWebGPUBindlessSpec();
 	registerWebGPURayQuerySpec();
 	registerCanvasSourceSpec();
 	registerNativeImageSpec();

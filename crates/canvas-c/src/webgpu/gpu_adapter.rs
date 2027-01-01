@@ -151,6 +151,8 @@ pub extern "C" fn canvas_native_webgpu_adapter_request_device(
 
     // importExternalTexture is core WebGPU, so enable it wherever the backend can.
     features |= adapter.adapter.features() & wgt::Features::EXTERNAL_TEXTURE;
+    // setImmediates isn't a feature on the web either.
+    features |= adapter.adapter.features() & wgt::Features::IMMEDIATES;
     // Not a WebGPU feature: never listed to pages, only used for the disk cache.
     features |= adapter.adapter.features() & wgt::Features::PIPELINE_CACHE;
 
@@ -163,6 +165,23 @@ pub extern "C" fn canvas_native_webgpu_adapter_request_device(
     // queries get the adapter's.
     if features.contains(wgt::Features::EXPERIMENTAL_RAY_QUERY) {
         limits = limits.using_acceleration_structure_values(adapter.adapter.limits());
+    }
+    // wgpu's defaults for these are 0 too.
+    let available = adapter.adapter.limits();
+    if features.contains(wgt::Features::IMMEDIATES) && limits.max_immediate_size == 0 {
+        limits.max_immediate_size = available.max_immediate_size;
+    }
+    if features.intersects(
+        wgt::Features::TEXTURE_BINDING_ARRAY | wgt::Features::BUFFER_BINDING_ARRAY,
+    ) {
+        if limits.max_binding_array_elements_per_shader_stage == 0 {
+            limits.max_binding_array_elements_per_shader_stage =
+                available.max_binding_array_elements_per_shader_stage;
+        }
+        if limits.max_binding_array_sampler_elements_per_shader_stage == 0 {
+            limits.max_binding_array_sampler_elements_per_shader_stage =
+                available.max_binding_array_sampler_elements_per_shader_stage;
+        }
     }
 
     let label = ptr_into_label(label);

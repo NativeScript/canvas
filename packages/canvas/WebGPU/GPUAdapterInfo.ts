@@ -19,6 +19,14 @@ export class GPUAdapterInfo {
 		return this[native_].vendor;
 	}
 
+	get subgroupMinSize(): number {
+		return this[native_].subgroupMinSize;
+	}
+
+	get subgroupMaxSize(): number {
+		return this[native_].subgroupMaxSize;
+	}
+
 	static fromNative(info) {
 		if (info) {
 			const ret = new GPUAdapterInfo();

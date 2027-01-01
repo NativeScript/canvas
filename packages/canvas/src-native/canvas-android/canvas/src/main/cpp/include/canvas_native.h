@@ -1748,6 +1748,10 @@ typedef struct CanvasBindGroupLayoutEntry {
   uint32_t binding;
   uint32_t visibility;
   struct CanvasBindingType binding_type;
+  /**
+   * The length of a `binding_array`, 0 for a single resource.
+   */
+  uint32_t count;
 } CanvasBindGroupLayoutEntry;
 
 typedef struct CanvasBufferBinding {
@@ -1756,12 +1760,21 @@ typedef struct CanvasBufferBinding {
   int64_t size;
 } CanvasBufferBinding;
 
+/**
+ * Buffers, samplers or texture views, all of one kind.
+ */
+typedef struct CanvasBindingArray {
+  const struct CanvasBindGroupEntryResource *resources;
+  uintptr_t size;
+} CanvasBindingArray;
+
 typedef enum CanvasBindGroupEntryResource_Tag {
   CanvasBindGroupEntryResourceBuffer,
   CanvasBindGroupEntryResourceSampler,
   CanvasBindGroupEntryResourceTextureView,
   CanvasBindGroupEntryResourceExternalTexture,
   CanvasBindGroupEntryResourceAccelerationStructure,
+  CanvasBindGroupEntryResourceArray,
 } CanvasBindGroupEntryResource_Tag;
 
 typedef struct CanvasBindGroupEntryResource {
@@ -1781,6 +1794,9 @@ typedef struct CanvasBindGroupEntryResource {
     };
     struct {
       const struct CanvasGPUTlas *acceleration_structure;
+    };
+    struct {
+      struct CanvasBindingArray array;
     };
   };
 } CanvasBindGroupEntryResource;
@@ -3552,6 +3568,10 @@ void canvas_native_webgpu_adapter_request_device(const struct CanvasGPUAdapter *
 
 char *canvas_native_webgpu_adapter_info_vendor(const struct CanvasGPUAdapterInfo *info);
 
+uint32_t canvas_native_webgpu_adapter_info_subgroup_min_size(const struct CanvasGPUAdapterInfo *info);
+
+uint32_t canvas_native_webgpu_adapter_info_subgroup_max_size(const struct CanvasGPUAdapterInfo *info);
+
 char *canvas_native_webgpu_adapter_info_architecture(const struct CanvasGPUAdapterInfo *_info);
 
 char *canvas_native_webgpu_adapter_info_device(const struct CanvasGPUAdapterInfo *info);
@@ -3841,6 +3861,14 @@ void canvas_native_webgpu_compute_pass_encoder_set_bind_group(const struct Canva
 void canvas_native_webgpu_compute_pass_encoder_set_pipeline(const struct CanvasGPUComputePassEncoder *compute_pass,
                                                             const struct CanvasGPUComputePipeline *pipeline);
 
+/**
+ * `size` bytes of `data`, a multiple of 4, from `range_offset` of the pipeline's `var<immediate>`.
+ */
+void canvas_native_webgpu_compute_pass_encoder_set_immediates(const struct CanvasGPUComputePassEncoder *compute_pass,
+                                                              uint32_t range_offset,
+                                                              const uint8_t *data,
+                                                              uintptr_t size);
+
 char *canvas_native_webgpu_compute_pipeline_get_label(const struct CanvasGPUComputePipeline *pipeline);
 
 void canvas_native_webgpu_compute_pipeline_reference(const struct CanvasGPUComputePipeline *pipeline);
@@ -3915,7 +3943,8 @@ void canvas_native_webgpu_device_create_compute_pipeline_async(const struct Canv
 const struct CanvasGPUPipelineLayout *canvas_native_webgpu_device_create_pipeline_layout(const struct CanvasGPUDevice *device,
                                                                                          const char *label,
                                                                                          const struct CanvasGPUBindGroupLayout *const *group_layouts,
-                                                                                         uintptr_t size);
+                                                                                         uintptr_t size,
+                                                                                         uint32_t immediate_size);
 
 const struct CanvasGPUQuerySet *canvas_native_webgpu_device_create_query_set(const struct CanvasGPUDevice *device,
                                                                              const char *label,
@@ -4143,6 +4172,14 @@ void canvas_native_webgpu_render_bundle_encoder_set_index_buffer(const struct Ca
 void canvas_native_webgpu_render_bundle_encoder_set_pipeline(const struct CanvasGPURenderBundleEncoder *render_bundle,
                                                              const struct CanvasGPURenderPipeline *pipeline);
 
+/**
+ * `size` bytes of `data`, a multiple of 4, from `range_offset` of the pipeline's `var<immediate>`.
+ */
+void canvas_native_webgpu_render_bundle_encoder_set_immediates(const struct CanvasGPURenderBundleEncoder *render_bundle,
+                                                               uint32_t range_offset,
+                                                               const uint8_t *data,
+                                                               uintptr_t size);
+
 void canvas_native_webgpu_render_bundle_encoder_set_vertex_buffer(const struct CanvasGPURenderBundleEncoder *render_bundle,
                                                                   uint32_t slot,
                                                                   const struct CanvasGPUBuffer *buffer,
@@ -4183,6 +4220,16 @@ void canvas_native_webgpu_render_pass_encoder_multi_draw_indexed_indirect(const 
                                                                           uint64_t indirect_offset,
                                                                           uint32_t count);
 
+/**
+ * Draws as many as the u32 in `count_buffer` says, at most `max_count`.
+ */
+void canvas_native_webgpu_render_pass_encoder_multi_draw_indexed_indirect_count(const struct CanvasGPURenderPassEncoder *render_pass,
+                                                                                const struct CanvasGPUBuffer *indirect_buffer,
+                                                                                uint64_t indirect_offset,
+                                                                                const struct CanvasGPUBuffer *count_buffer,
+                                                                                uint64_t count_offset,
+                                                                                uint32_t max_count);
+
 void canvas_native_webgpu_render_pass_encoder_draw_indirect(const struct CanvasGPURenderPassEncoder *render_pass,
                                                             const struct CanvasGPUBuffer *indirect_buffer,
                                                             uint64_t indirect_offset);
@@ -4191,6 +4238,16 @@ void canvas_native_webgpu_render_pass_encoder_multi_draw_indirect(const struct C
                                                                   const struct CanvasGPUBuffer *indirect_buffer,
                                                                   uint64_t indirect_offset,
                                                                   uint32_t count);
+
+/**
+ * Draws as many as the u32 in `count_buffer` says, at most `max_count`.
+ */
+void canvas_native_webgpu_render_pass_encoder_multi_draw_indirect_count(const struct CanvasGPURenderPassEncoder *render_pass,
+                                                                        const struct CanvasGPUBuffer *indirect_buffer,
+                                                                        uint64_t indirect_offset,
+                                                                        const struct CanvasGPUBuffer *count_buffer,
+                                                                        uint64_t count_offset,
+                                                                        uint32_t max_count);
 
 void canvas_native_webgpu_render_pass_encoder_end(const struct CanvasGPURenderPassEncoder *render_pass);
 
@@ -4250,6 +4307,14 @@ void canvas_native_webgpu_render_pass_encoder_set_viewport(const struct CanvasGP
                                                            float height,
                                                            float depth_min,
                                                            float depth_max);
+
+/**
+ * `size` bytes of `data`, a multiple of 4, from `range_offset` of the pipeline's `var<immediate>`.
+ */
+void canvas_native_webgpu_render_pass_encoder_set_immediates(const struct CanvasGPURenderPassEncoder *render_pass,
+                                                             uint32_t range_offset,
+                                                             const uint8_t *data,
+                                                             uintptr_t size);
 
 void canvas_native_webgpu_render_pass_encoder_reference(const struct CanvasGPURenderPassEncoder *render_pass);
 

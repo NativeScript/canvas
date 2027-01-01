@@ -160,6 +160,30 @@ pub unsafe extern "C" fn canvas_native_webgpu_render_pass_encoder_multi_draw_ind
         pass.multi_draw_indexed_indirect(buffer_id, indirect_offset, count);}
 }
 
+/// Draws as many as the u32 in `count_buffer` says, at most `max_count`.
+#[no_mangle]
+pub unsafe extern "C" fn canvas_native_webgpu_render_pass_encoder_multi_draw_indexed_indirect_count(
+    render_pass: *const CanvasGPURenderPassEncoder,
+    indirect_buffer: *const CanvasGPUBuffer,
+    indirect_offset: u64,
+    count_buffer: *const CanvasGPUBuffer,
+    count_offset: u64,
+    max_count: u32,
+) {
+    if render_pass.is_null() || indirect_buffer.is_null() || count_buffer.is_null() {
+        return;
+    }
+    if let Some(pass) = (*render_pass).pass.lock().as_mut() {
+        pass.multi_draw_indexed_indirect_count(
+            Arc::clone(&(*indirect_buffer).buffer),
+            indirect_offset,
+            Arc::clone(&(*count_buffer).buffer),
+            count_offset,
+            max_count,
+        );
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn canvas_native_webgpu_render_pass_encoder_draw_indirect(
     render_pass: *const CanvasGPURenderPassEncoder,
@@ -201,6 +225,30 @@ pub unsafe extern "C" fn canvas_native_webgpu_render_pass_encoder_multi_draw_ind
 
     if let Some(pass) = pass.as_mut() {
         pass.multi_draw_indirect(buffer_id, indirect_offset, count);}
+}
+
+/// Draws as many as the u32 in `count_buffer` says, at most `max_count`.
+#[no_mangle]
+pub unsafe extern "C" fn canvas_native_webgpu_render_pass_encoder_multi_draw_indirect_count(
+    render_pass: *const CanvasGPURenderPassEncoder,
+    indirect_buffer: *const CanvasGPUBuffer,
+    indirect_offset: u64,
+    count_buffer: *const CanvasGPUBuffer,
+    count_offset: u64,
+    max_count: u32,
+) {
+    if render_pass.is_null() || indirect_buffer.is_null() || count_buffer.is_null() {
+        return;
+    }
+    if let Some(pass) = (*render_pass).pass.lock().as_mut() {
+        pass.multi_draw_indirect_count(
+            Arc::clone(&(*indirect_buffer).buffer),
+            indirect_offset,
+            Arc::clone(&(*count_buffer).buffer),
+            count_offset,
+            max_count,
+        );
+    }
 }
 
 #[no_mangle]
@@ -528,4 +576,21 @@ pub unsafe extern "C" fn canvas_native_webgpu_render_pass_encoder_release(
         return;
     }
     Arc::decrement_strong_count(render_pass);
+}
+
+/// `size` bytes of `data`, a multiple of 4, from `range_offset` of the pipeline's `var<immediate>`.
+#[no_mangle]
+pub unsafe extern "C" fn canvas_native_webgpu_render_pass_encoder_set_immediates(
+    render_pass: *const CanvasGPURenderPassEncoder,
+    range_offset: u32,
+    data: *const u8,
+    size: usize,
+) {
+    if render_pass.is_null() || data.is_null() || size == 0 || size % 4 != 0 {
+        return;
+    }
+    let data = ptr_into_slice(data, size);
+    if let Some(pass) = (*render_pass).pass.lock().as_mut() {
+        pass.set_immediates(range_offset, data);
+    }
 }

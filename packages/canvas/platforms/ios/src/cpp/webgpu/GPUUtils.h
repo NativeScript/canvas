@@ -58,136 +58,141 @@ ParseCanvasLoadOp(v8::Isolate *isolate, const v8::Local<v8::Value> &obj) {
     return ret;
 }
 
-inline static std::vector<CanvasBindGroupEntry>
-ParseBindGroupEntries(v8::Isolate *isolate, const v8::Local<v8::Value> &obj) {
-    std::vector<CanvasBindGroupEntry> entries;
-
-    if (!obj.IsEmpty() && obj->IsArray()) {
-        auto context = isolate->GetCurrentContext();
-        auto entriesArray = obj.As<v8::Array>();
-        auto len = entriesArray->Length();
-        for (int i = 0; i < len; i++) {
-            v8::Local<v8::Value> entryVal;
-            entriesArray->Get(context, i).ToLocal(&entryVal);
-            if (!entryVal.IsEmpty() && entryVal->IsObject()) {
-                auto entryObj = entryVal.As<v8::Object>();
-                auto binding = entryObj->Get(context, ConvertToV8String(isolate,
-                                                                        "binding")).ToLocalChecked()->Uint32Value(
-                        context).FromJust();
-                v8::Local<v8::Value> resourceVal;
-                entryObj->Get(context, ConvertToV8String(isolate, "resource")).ToLocal(
-                        &resourceVal);
-
-                auto resourceType = ObjectWrapperImpl::GetNativeType(resourceVal);
-                switch (resourceType) {
-                    case NativeType::GPUSampler: {
-                        auto sampler = GPUSamplerImpl::GetPointer(resourceVal.As<v8::Object>());
-                        if (sampler != nullptr) {
-                            auto resource = CanvasBindGroupEntryResource{
-                                    CanvasBindGroupEntryResourceSampler,
-                            };
-                            resource.sampler = sampler->GetSampler();
-                            CanvasBindGroupEntry entry{binding, resource};
-                            entries.push_back(entry);
-                        }
-                    }
-                        break;
-                    case NativeType::GPUTextureView: {
-                        auto textureView = GPUTextureViewImpl::GetPointer(
-                                resourceVal.As<v8::Object>());
-                        if (textureView != nullptr) {
-                            auto resource = CanvasBindGroupEntryResource{
-                                    CanvasBindGroupEntryResourceTextureView,
-                            };
-                            resource.texture_view = textureView->GetTextureView();
-                            CanvasBindGroupEntry entry{binding, resource};
-                            entries.push_back(entry);
-                        }
-                    }
-                        break;
-                    case NativeType::GPUTlas: {
-                        auto tlas = GPUTlasImpl::GetPointer(resourceVal.As<v8::Object>());
-                        if (tlas != nullptr) {
-                            auto resource = CanvasBindGroupEntryResource{
-                                    CanvasBindGroupEntryResourceAccelerationStructure,
-                            };
-                            resource.acceleration_structure = tlas->GetTlas();
-                            CanvasBindGroupEntry entry{binding, resource};
-                            entries.push_back(entry);
-                        }
-                    }
-                        break;
-                    case NativeType::GPUExternalTexture: {
-                        auto externalTexture = GPUExternalTextureImpl::GetPointer(
-                                resourceVal.As<v8::Object>());
-                        if (externalTexture != nullptr) {
-                            auto resource = CanvasBindGroupEntryResource{
-                                    CanvasBindGroupEntryResourceExternalTexture,
-                            };
-                            resource.external_texture = externalTexture->GetExternalTexture();
-                            CanvasBindGroupEntry entry{binding, resource};
-                            entries.push_back(entry);
-                        }
-                    }
-                        break;
-                    default: {
-                        if (!resourceVal.IsEmpty() && resourceVal->IsObject()) {
-                            auto resourceObj = resourceVal.As<v8::Object>();
-                            v8::Local<v8::Value> bufferVal;
-                            resourceObj->Get(context,
-                                             ConvertToV8String(isolate, "buffer")).ToLocal(
-                                    &bufferVal);
-                            if (ObjectWrapperImpl::GetNativeType(bufferVal) ==
-                                NativeType::GPUBuffer) {
-                                auto bufferObj = bufferVal.As<v8::Object>();
-                                auto buffer = GPUBufferImpl::GetPointer(bufferObj);
-                                if (buffer != nullptr) {
-                                    auto resource = CanvasBindGroupEntryResource{
-                                            CanvasBindGroupEntryResourceBuffer,
-                                    };
-                                    int64_t offset = -1;
-
-                                    v8::Local<v8::Value> offsetVal;
-
-                                    resourceObj->Get(context,
-                                                     ConvertToV8String(isolate,
-                                                                       "offset")).ToLocal(
-                                            &offsetVal);
-                                    if (!offsetVal.IsEmpty() && offsetVal->IsNumber()) {
-                                        offset = (int64_t) offsetVal->NumberValue(
-                                                context).ToChecked();
-                                    }
-
-                                    int64_t size = -1;
-
-                                    v8::Local<v8::Value> sizeVal;
-                                    resourceObj->Get(context,
-                                                     ConvertToV8String(isolate,
-                                                                       "size")).ToLocal(
-                                            &sizeVal);
-                                    if (!sizeVal.IsEmpty() && sizeVal->IsNumber()) {
-                                        size = (int64_t) sizeVal->NumberValue(
-                                                context).ToChecked();
-                                    }
-
-                                    resource.buffer = CanvasBufferBinding{
-                                            buffer->GetGPUBuffer(), offset, size
-                                    };
-
-                                    CanvasBindGroupEntry entry{binding, resource};
-                                    entries.push_back(entry);
-                                }
-                            }
-                        }
-
-                    }
-                        break;
-                }
-
+/// A sampler, texture view, external texture, TLAS or `{ buffer, offset, size }`.
+inline static bool
+ParseBindingResource(v8::Isolate *isolate, const v8::Local<v8::Value> &value,
+                     CanvasBindGroupEntryResource &resource) {
+    if (value.IsEmpty() || !value->IsObject()) {
+        return false;
+    }
+    auto object = value.As<v8::Object>();
+    switch (ObjectWrapperImpl::GetNativeType(value)) {
+        case NativeType::GPUSampler: {
+            auto sampler = GPUSamplerImpl::GetPointer(object);
+            if (sampler == nullptr) {
+                return false;
             }
+            resource.tag = CanvasBindGroupEntryResourceSampler;
+            resource.sampler = sampler->GetSampler();
+            return true;
+        }
+        case NativeType::GPUTextureView: {
+            auto textureView = GPUTextureViewImpl::GetPointer(object);
+            if (textureView == nullptr) {
+                return false;
+            }
+            resource.tag = CanvasBindGroupEntryResourceTextureView;
+            resource.texture_view = textureView->GetTextureView();
+            return true;
+        }
+        case NativeType::GPUTlas: {
+            auto tlas = GPUTlasImpl::GetPointer(object);
+            if (tlas == nullptr) {
+                return false;
+            }
+            resource.tag = CanvasBindGroupEntryResourceAccelerationStructure;
+            resource.acceleration_structure = tlas->GetTlas();
+            return true;
+        }
+        case NativeType::GPUExternalTexture: {
+            auto externalTexture = GPUExternalTextureImpl::GetPointer(object);
+            if (externalTexture == nullptr) {
+                return false;
+            }
+            resource.tag = CanvasBindGroupEntryResourceExternalTexture;
+            resource.external_texture = externalTexture->GetExternalTexture();
+            return true;
+        }
+        default: {
+            auto context = isolate->GetCurrentContext();
+            v8::Local<v8::Value> bufferVal;
+            if (!object->Get(context, ConvertToV8String(isolate, "buffer")).ToLocal(&bufferVal) ||
+                ObjectWrapperImpl::GetNativeType(bufferVal) != NativeType::GPUBuffer) {
+                return false;
+            }
+            auto number = [&](const char *name) -> int64_t {
+                v8::Local<v8::Value> val;
+                if (object->Get(context, ConvertToV8String(isolate, name)).ToLocal(&val) &&
+                    val->IsNumber()) {
+                    return (int64_t) val.As<v8::Number>()->Value();
+                }
+                return -1;
+            };
+            auto offset = number("offset");
+            auto size = number("size");
+            auto buffer = GPUBufferImpl::GetPointer(bufferVal.As<v8::Object>());
+            if (buffer == nullptr) {
+                return false;
+            }
+            resource.tag = CanvasBindGroupEntryResourceBuffer;
+            resource.buffer = CanvasBufferBinding{buffer->GetGPUBuffer(), offset, size};
+            return true;
         }
     }
+}
+
+/// `arrays` holds the elements of array bindings, for as long as the entries are used.
+inline static std::vector<CanvasBindGroupEntry>
+ParseBindGroupEntries(v8::Isolate *isolate, const v8::Local<v8::Value> &obj,
+                      std::vector<std::vector<CanvasBindGroupEntryResource>> &arrays) {
+    std::vector<CanvasBindGroupEntry> entries;
+
+    if (obj.IsEmpty() || !obj->IsArray()) {
+        return entries;
+    }
+    auto context = isolate->GetCurrentContext();
+    auto entriesArray = obj.As<v8::Array>();
+    auto len = entriesArray->Length();
+    for (uint32_t i = 0; i < len; i++) {
+        v8::Local<v8::Value> entryVal;
+        if (!entriesArray->Get(context, i).ToLocal(&entryVal) || !entryVal->IsObject()) {
+            continue;
+        }
+        auto entryObj = entryVal.As<v8::Object>();
+        auto binding = entryObj->Get(context, ConvertToV8String(isolate, "binding"))
+                .ToLocalChecked()->Uint32Value(context).FromJust();
+        v8::Local<v8::Value> resourceVal;
+        entryObj->Get(context, ConvertToV8String(isolate, "resource")).ToLocal(&resourceVal);
+
+        CanvasBindGroupEntryResource resource{};
+        if (!resourceVal.IsEmpty() && resourceVal->IsArray()) {
+            auto elements = resourceVal.As<v8::Array>();
+            auto count = elements->Length();
+            std::vector<CanvasBindGroupEntryResource> parsed;
+            parsed.reserve(count);
+            for (uint32_t j = 0; j < count; j++) {
+                v8::Local<v8::Value> elementVal;
+                CanvasBindGroupEntryResource element{};
+                if (elements->Get(context, j).ToLocal(&elementVal) &&
+                    ParseBindingResource(isolate, elementVal, element)) {
+                    parsed.push_back(element);
+                }
+            }
+            resource.tag = CanvasBindGroupEntryResourceArray;
+            resource.array = CanvasBindingArray{parsed.data(), parsed.size()};
+            arrays.push_back(std::move(parsed));
+        } else if (!ParseBindingResource(isolate, resourceVal, resource)) {
+            continue;
+        }
+        entries.push_back(CanvasBindGroupEntry{binding, resource});
+    }
     return entries;
+}
+
+/// Calls `fn` with `size` bytes of a typed array, DataView or ArrayBuffer, if it has that many.
+template <typename Fn>
+inline static void
+WithByteRange(const v8::Local<v8::Value> &data, double offset, double size, Fn &&fn) {
+    auto slice = [&](const uint8_t *bytes, size_t len) {
+        if (offset >= 0 && size > 0 && offset + size <= static_cast<double>(len)) {
+            fn(bytes + static_cast<size_t>(offset), static_cast<size_t>(size));
+        }
+    };
+    if (data->IsArrayBufferView()) {
+        WithArrayBufferViewBytes(data.As<v8::ArrayBufferView>(), slice);
+    } else if (data->IsArrayBuffer()) {
+        WithArrayBufferBytes(data.As<v8::ArrayBuffer>(), slice);
+    }
 }
 
 inline static std::vector<CanvasBindGroupLayoutEntry>
@@ -207,6 +212,13 @@ ParseBindGroupLayoutEntries(v8::Isolate *isolate, const v8::Local<v8::Value> &ob
                                                                         "binding")).ToLocalChecked()->Uint32Value(
                         context).FromJust();
 
+
+                uint32_t count = 0;
+                v8::Local<v8::Value> countVal;
+                if (entryObj->Get(context, ConvertToV8String(isolate, "count")).ToLocal(&countVal) &&
+                    countVal->IsNumber()) {
+                    count = countVal->Uint32Value(context).FromMaybe(0);
+                }
 
                 auto visibility = entryObj->Get(context, ConvertToV8String(isolate,
                                                                            "visibility")).ToLocalChecked()->Uint32Value(
@@ -277,6 +289,7 @@ ParseBindGroupLayoutEntries(v8::Isolate *isolate, const v8::Local<v8::Value> &ob
                             buffer
                     };
 
+                    entry.count = count;
                     entries.push_back(entry);
 
                     continue;
@@ -298,6 +311,7 @@ ParseBindGroupLayoutEntries(v8::Isolate *isolate, const v8::Local<v8::Value> &ob
                             externalTexture
                     };
 
+                    entry.count = count;
                     entries.push_back(entry);
 
                     continue;
@@ -326,6 +340,7 @@ ParseBindGroupLayoutEntries(v8::Isolate *isolate, const v8::Local<v8::Value> &ob
                             accelerationStructure
                     };
 
+                    entry.count = count;
                     entries.push_back(entry);
 
                     continue;
@@ -370,6 +385,7 @@ ParseBindGroupLayoutEntries(v8::Isolate *isolate, const v8::Local<v8::Value> &ob
                             sampler
                     };
 
+                    entry.count = count;
                     entries.push_back(entry);
 
                     continue;
@@ -463,6 +479,7 @@ ParseBindGroupLayoutEntries(v8::Isolate *isolate, const v8::Local<v8::Value> &ob
                                     storage
                             };
 
+                            entry.count = count;
                             entries.push_back(entry);
 
                             continue;
@@ -564,6 +581,7 @@ ParseBindGroupLayoutEntries(v8::Isolate *isolate, const v8::Local<v8::Value> &ob
                             texture
                     };
 
+                    entry.count = count;
                     entries.push_back(entry);
 
                     continue;

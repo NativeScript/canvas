@@ -66,6 +66,16 @@ v8::Local<v8::FunctionTemplate> GPUAdapterInfoImpl::GetCtor(v8::Isolate *isolate
             GetVendor
     );
 
+    tmpl->SetLazyDataProperty(
+            ConvertToV8String(isolate, "subgroupMinSize"),
+            GetSubgroupMinSize
+    );
+
+    tmpl->SetLazyDataProperty(
+            ConvertToV8String(isolate, "subgroupMaxSize"),
+            GetSubgroupMaxSize
+    );
+
 
     cache->GPUAdapterInfoTmpl =
             std::make_unique<v8::Persistent<v8::FunctionTemplate>>(isolate, ctorTmpl);
@@ -172,3 +182,20 @@ GPUAdapterInfoImpl::GetVendor(v8::Local<v8::Name> name,
     info.GetReturnValue().Set(ret);
 }
 
+void
+GPUAdapterInfoImpl::GetSubgroupMinSize(v8::Local<v8::Name> name,
+                                      const v8::PropertyCallbackInfo<v8::Value> &info) {
+    auto ptr = GetPointer(info.Holder());
+    info.GetReturnValue().Set(
+            ptr == nullptr ? 0u : canvas_native_webgpu_adapter_info_subgroup_min_size(
+                    ptr->GetInfo()));
+}
+
+void
+GPUAdapterInfoImpl::GetSubgroupMaxSize(v8::Local<v8::Name> name,
+                                      const v8::PropertyCallbackInfo<v8::Value> &info) {
+    auto ptr = GetPointer(info.Holder());
+    info.GetReturnValue().Set(
+            ptr == nullptr ? 0u : canvas_native_webgpu_adapter_info_subgroup_max_size(
+                    ptr->GetInfo()));
+}

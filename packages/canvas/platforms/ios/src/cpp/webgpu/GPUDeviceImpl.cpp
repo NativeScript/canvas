@@ -483,7 +483,8 @@ void GPUDeviceImpl::CreateBindGroup(const v8::FunctionCallbackInfo<v8::Value> &a
         v8::Local<v8::Value> entriesVal;
         options->Get(context, ConvertToV8String(isolate, "entries")).ToLocal(&entriesVal);
 
-        entries = ParseBindGroupEntries(isolate, entriesVal);
+        std::vector<std::vector<CanvasBindGroupEntryResource>> arrays;
+        entries = ParseBindGroupEntries(isolate, entriesVal, arrays);
 
         auto bind_group = canvas_native_webgpu_device_create_bind_group(ptr->GetGPUDevice(),
                                                                         *label,
@@ -966,6 +967,13 @@ void GPUDeviceImpl::CreatePipelineLayout(const v8::FunctionCallbackInfo<v8::Valu
     auto label = GPULabel(isolate, labelVal);
 
 
+    uint32_t immediateSize = 0;
+    v8::Local<v8::Value> immediateSizeVal;
+    if (options->Get(context, ConvertToV8String(isolate, "immediateSize")).ToLocal(&immediateSizeVal) &&
+        immediateSizeVal->IsNumber()) {
+        immediateSize = immediateSizeVal->Uint32Value(context).FromMaybe(0);
+    }
+
     std::vector<const CanvasGPUBindGroupLayout *> group_layouts;
 
     v8::Local<v8::Value> groupLayoutsVal;
@@ -988,7 +996,8 @@ void GPUDeviceImpl::CreatePipelineLayout(const v8::FunctionCallbackInfo<v8::Valu
         auto layout = canvas_native_webgpu_device_create_pipeline_layout(ptr->GetGPUDevice(),
                                                                          *label,
                                                                          group_layouts.data(),
-                                                                         group_layouts.size());
+                                                                         group_layouts.size(),
+                                                                         immediateSize);
 
         if (layout != nullptr) {
             auto ret = GPUPipelineLayoutImpl::NewInstance(isolate,

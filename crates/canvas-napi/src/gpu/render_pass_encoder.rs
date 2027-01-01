@@ -14,6 +14,7 @@ use crate::gpu::parse::{
 };
 use crate::gpu::render_bundle::g_p_u_render_bundle;
 use crate::gpu::render_pipeline::g_p_u_render_pipeline;
+use crate::module::JsBytes;
 
 #[napi(js_name = "GPURenderPassEncoder")]
 pub struct g_p_u_render_pass_encoder {
@@ -116,15 +117,30 @@ impl g_p_u_render_pass_encoder {
     &self,
     indirect_buffer: &g_p_u_buffer,
     indirect_offset: f64,
-    count: Option<u32>,
+    max_draw_count: Option<u32>,
+    draw_count_buffer: Option<&g_p_u_buffer>,
+    draw_count_buffer_offset: Option<f64>,
   ) {
+    let buffer = Arc::as_ptr(&indirect_buffer.buffer);
+    let offset = indirect_offset.max(0.) as u64;
+    let count = max_draw_count.unwrap_or(0);
     unsafe {
-      canvas_c::webgpu::gpu_render_pass_encoder::canvas_native_webgpu_render_pass_encoder_multi_draw_indexed_indirect(
-        self.ptr(),
-        Arc::as_ptr(&indirect_buffer.buffer),
-        indirect_offset.max(0.) as u64,
-        count.unwrap_or(0),
-      )
+      match draw_count_buffer {
+        Some(count_buffer) => canvas_c::webgpu::gpu_render_pass_encoder::canvas_native_webgpu_render_pass_encoder_multi_draw_indexed_indirect_count(
+          self.ptr(),
+          buffer,
+          offset,
+          Arc::as_ptr(&count_buffer.buffer),
+          draw_count_buffer_offset.unwrap_or(0.).max(0.) as u64,
+          count,
+        ),
+        None => canvas_c::webgpu::gpu_render_pass_encoder::canvas_native_webgpu_render_pass_encoder_multi_draw_indexed_indirect(
+          self.ptr(),
+          buffer,
+          offset,
+          count,
+        ),
+      }
     }
   }
 
@@ -133,15 +149,30 @@ impl g_p_u_render_pass_encoder {
     &self,
     indirect_buffer: &g_p_u_buffer,
     indirect_offset: f64,
-    count: Option<u32>,
+    max_draw_count: Option<u32>,
+    draw_count_buffer: Option<&g_p_u_buffer>,
+    draw_count_buffer_offset: Option<f64>,
   ) {
+    let buffer = Arc::as_ptr(&indirect_buffer.buffer);
+    let offset = indirect_offset.max(0.) as u64;
+    let count = max_draw_count.unwrap_or(0);
     unsafe {
-      canvas_c::webgpu::gpu_render_pass_encoder::canvas_native_webgpu_render_pass_encoder_multi_draw_indirect(
-        self.ptr(),
-        Arc::as_ptr(&indirect_buffer.buffer),
-        indirect_offset.max(0.) as u64,
-        count.unwrap_or(0),
-      )
+      match draw_count_buffer {
+        Some(count_buffer) => canvas_c::webgpu::gpu_render_pass_encoder::canvas_native_webgpu_render_pass_encoder_multi_draw_indirect_count(
+          self.ptr(),
+          buffer,
+          offset,
+          Arc::as_ptr(&count_buffer.buffer),
+          draw_count_buffer_offset.unwrap_or(0.).max(0.) as u64,
+          count,
+        ),
+        None => canvas_c::webgpu::gpu_render_pass_encoder::canvas_native_webgpu_render_pass_encoder_multi_draw_indirect(
+          self.ptr(),
+          buffer,
+          offset,
+          count,
+        ),
+      }
     }
   }
 
@@ -364,6 +395,25 @@ impl g_p_u_render_pass_encoder {
         height as f32,
         min_depth as f32,
         max_depth as f32,
+      )
+    }
+  }
+
+  /// `setImmediates(rangeOffset, data, dataOffset, size)`, the last two in bytes.
+  #[napi(
+    ts_args_type = "rangeOffset: number, data: ArrayBuffer | ArrayBufferView, dataOffset: number, size: number"
+  )]
+  pub fn set_immediates(&self, range_offset: u32, data: JsBytes, data_offset: u32, size: u32) {
+    let (start, size) = (data_offset as usize, size as usize);
+    let Some(data) = data.as_slice().get(start..start + size) else {
+      return;
+    };
+    unsafe {
+      canvas_c::webgpu::gpu_render_pass_encoder::canvas_native_webgpu_render_pass_encoder_set_immediates(
+        self.ptr(),
+        range_offset,
+        data.as_ptr(),
+        data.len(),
       )
     }
   }

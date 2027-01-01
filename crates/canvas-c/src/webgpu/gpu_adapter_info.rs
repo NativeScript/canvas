@@ -29,6 +29,14 @@ impl CanvasGPUAdapterInfo {
     pub fn device_id(&self) -> u32 {
         self.0.device
     }
+
+    pub fn subgroup_min_size(&self) -> u32 {
+        self.0.subgroup_min_size
+    }
+
+    pub fn subgroup_max_size(&self) -> u32 {
+        self.0.subgroup_max_size
+    }
 }
 
 #[no_mangle]
@@ -107,6 +115,26 @@ pub extern "C" fn canvas_native_webgpu_adapter_info_description(
     }
     let info = unsafe { &*info };
     CString::new(info.0.driver_info.clone()).unwrap().into_raw()
+}
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgpu_adapter_info_subgroup_min_size(
+    info: *const CanvasGPUAdapterInfo,
+) -> u32 {
+    if info.is_null() {
+        return 0;
+    }
+    unsafe { &*info }.subgroup_min_size()
+}
+
+#[no_mangle]
+pub extern "C" fn canvas_native_webgpu_adapter_info_subgroup_max_size(
+    info: *const CanvasGPUAdapterInfo,
+) -> u32 {
+    if info.is_null() {
+        return 0;
+    }
+    unsafe { &*info }.subgroup_max_size()
 }
 
 #[no_mangle]

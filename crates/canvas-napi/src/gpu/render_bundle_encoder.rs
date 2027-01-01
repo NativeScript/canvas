@@ -13,6 +13,7 @@ use crate::gpu::parse::{
 };
 use crate::gpu::render_bundle::g_p_u_render_bundle;
 use crate::gpu::render_pipeline::g_p_u_render_pipeline;
+use crate::module::JsBytes;
 
 #[napi(js_name = "GPURenderBundleEncoder")]
 pub struct g_p_u_render_bundle_encoder {
@@ -233,6 +234,25 @@ impl g_p_u_render_bundle_encoder {
         Arc::as_ptr(&buffer.buffer),
         range_arg(offset),
         range_arg(size),
+      )
+    }
+  }
+
+  /// `setImmediates(rangeOffset, data, dataOffset, size)`, the last two in bytes.
+  #[napi(
+    ts_args_type = "rangeOffset: number, data: ArrayBuffer | ArrayBufferView, dataOffset: number, size: number"
+  )]
+  pub fn set_immediates(&self, range_offset: u32, data: JsBytes, data_offset: u32, size: u32) {
+    let (start, size) = (data_offset as usize, size as usize);
+    let Some(data) = data.as_slice().get(start..start + size) else {
+      return;
+    };
+    unsafe {
+      canvas_c::webgpu::gpu_render_bundle_encoder::canvas_native_webgpu_render_bundle_encoder_set_immediates(
+        self.ptr(),
+        range_offset,
+        data.as_ptr(),
+        data.len(),
       )
     }
   }

@@ -4,6 +4,7 @@ import { GPUBuffer } from './GPUBuffer';
 import { GPURenderBundle } from './GPURenderBundle';
 import { GPURenderPipeline } from './GPURenderPipeline';
 import { GPUColor } from './Types';
+import { setImmediates } from './Utils';
 
 export class GPURenderPassEncoder {
 	[native_];
@@ -36,12 +37,22 @@ export class GPURenderPassEncoder {
 		this[native_].multiDrawIndexed(indexCount, instanceCount ?? 1, firstVertex ?? 0, firstInstance ?? 0, count ?? 0);
 	}
 
-	multiDrawIndexedIndirect(indirectBuffer: GPUBuffer, indirectOffset: number, count = 0) {
-		this[native_].multiDrawIndexedIndirect(indirectBuffer[native_], indirectOffset, count ?? 0);
+	/** Draws `maxDrawCount` times from consecutive indirect arguments, or, needing 'multi-draw-indirect-count', as many as the u32 in `drawCountBuffer` says. */
+	multiDrawIndexedIndirect(indirectBuffer: GPUBuffer, indirectOffset: number, maxDrawCount = 0, drawCountBuffer?: GPUBuffer, drawCountBufferOffset = 0) {
+		if (drawCountBuffer) {
+			this[native_].multiDrawIndexedIndirect(indirectBuffer[native_], indirectOffset, maxDrawCount ?? 0, drawCountBuffer[native_], drawCountBufferOffset ?? 0);
+		} else {
+			this[native_].multiDrawIndexedIndirect(indirectBuffer[native_], indirectOffset, maxDrawCount ?? 0);
+		}
 	}
 
-	multiDrawIndirect(indirectBuffer: GPUBuffer, indirectOffset: number, count = 0) {
-		this[native_].multiDrawIndirect(indirectBuffer[native_], indirectOffset, count ?? 0);
+	/** As `multiDrawIndexedIndirect`, without an index buffer. */
+	multiDrawIndirect(indirectBuffer: GPUBuffer, indirectOffset: number, maxDrawCount = 0, drawCountBuffer?: GPUBuffer, drawCountBufferOffset = 0) {
+		if (drawCountBuffer) {
+			this[native_].multiDrawIndirect(indirectBuffer[native_], indirectOffset, maxDrawCount ?? 0, drawCountBuffer[native_], drawCountBufferOffset ?? 0);
+		} else {
+			this[native_].multiDrawIndirect(indirectBuffer[native_], indirectOffset, maxDrawCount ?? 0);
+		}
 	}
 
 	end() {
@@ -104,6 +115,11 @@ export class GPURenderPassEncoder {
 		} else {
 			this[native_].setBlendConstant(color);
 		}
+	}
+
+	/** Sets the pipeline's `var<immediate>` from `rangeOffset` bytes on. Cheaper than a uniform buffer for a few bytes per draw. */
+	setImmediates(rangeOffset: number, data: BufferSource, dataOffset?: number, size?: number) {
+		setImmediates(this[native_], rangeOffset, data, dataOffset, size);
 	}
 
 	setIndexBuffer(buffer: GPUBuffer, indexFormat: 'uint16' | 'uint32', offset?: number, size?: number) {

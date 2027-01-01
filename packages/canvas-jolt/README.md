@@ -57,10 +57,27 @@ Every class, method, enum and helper JoltPhysics.js exposes is here under the sa
 
 It matches the API of JoltPhysics.js 1.1.0 (Jolt 5.6).
 
+## Drawing many bodies
+
+Reading positions and rotations body by body takes around ten calls each. `Jolt.writeBodyMatrices` writes the matrices of all of them in one, straight into the array of a three.js `InstancedMesh`:
+
+```ts
+const ids = new Uint32Array(bodies.map((body) => body.GetID().GetIndexAndSequenceNumber()));
+const system = jolt.GetPhysicsSystem();
+
+// after jolt.Step()
+if (Jolt.writeBodyMatrices(system, ids, mesh.instanceMatrix.array) > 0) {
+  mesh.instanceMatrix.needsUpdate = true;
+}
+```
+
+It returns how many matrices changed, which is 0 once everything sleeps. A fourth argument scales them: one number per body, or three.
+
 ## Differences from JoltPhysics.js
 
 - Memory is native, not a WebAssembly heap. `Jolt.HEAPF32` and the other heap views do not exist; `Jolt._malloc` and `Jolt._free` allocate raw memory, and `Jolt.memoryView(ptr, byteLength)` returns an `ArrayBuffer` over it, for buffers such as triangle lists.
 - Calling a method on a destroyed or `null` object throws a JavaScript `Error` instead of crashing.
 - While a `JS*` callback object (for example `ContactListenerJS`) is alive, `JoltInterface.Step` runs on one thread, so callbacks always run on the JavaScript thread.
 - An exception thrown inside a callback is rethrown from the call that triggered it, such as `Step`.
+- `Jolt.writeBodyMatrices` is an addition, see below.
 - On Android, calls that cannot reach JavaScript (most getters, setters and math) use V8's fast API calls.

@@ -388,6 +388,12 @@ export function createJolt(native) {
   Module._webidl_free = Module._free = (ptr) => rt.free(ptr);
   // Native memory is not one heap; this views `byteLength` bytes at a pointer without copying.
   Module.memoryView = (ptr, byteLength) => rt.memoryView(ptr, byteLength);
+  Module.writeBodyMatrices = (system, ids, out, scales) => {
+    if (!(ids instanceof Uint32Array) || !(out instanceof Float32Array) || (scales && !(scales instanceof Float32Array))) {
+      throw new TypeError('writeBodyMatrices takes a Uint32Array of body ids and Float32Arrays');
+    }
+    return rt.writeBodyMatrices(system.ptr, ids, out, scales);
+  };
 
 
   // AABox

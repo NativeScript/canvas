@@ -2393,6 +2393,24 @@ static uint32_t F_canvas_rapier2d_RawRigidBodySet_writePoses(v8::Local<v8::Objec
 }
 static const v8::CFunction kFast_canvas_rapier2d_RawRigidBodySet_writePoses = v8::CFunction::Make(F_canvas_rapier2d_RawRigidBodySet_writePoses);
 
+static void S_canvas_rapier2d_RawRigidBodySet_writeMatrices(const v8::FunctionCallbackInfo<v8::Value> &info) {
+  auto isolate = info.GetIsolate();
+  auto context = isolate->GetCurrentContext();
+  void *this_ = rapier2d::Unwrap(isolate, info.This(), CanvasRapier2DClass_RawRigidBodySet);
+  if (this_ == nullptr) return;
+  std::vector<uint32_t> handles;
+  if (!rapier2d::ReadVec<uint32_t>(isolate, context, info[0], handles)) return;
+  float *out = nullptr;
+  size_t out_len = 0;
+  if (!rapier2d::TypedData<float>(info[1], &out, &out_len)) { rapier2d::Throw(isolate, "expected a Float32Array"); return; }
+  float *scales = nullptr;
+  size_t scales_len = 0;
+  if (!rapier2d::TypedData<float>(info[2], &scales, &scales_len)) { rapier2d::Throw(isolate, "expected a Float32Array"); return; }
+  auto r = canvas_rapier2d_RawRigidBodySet_writeMatrices(this_, handles.data(), handles.size(), out, out_len, scales, scales_len);
+  if (rapier2d::ThrowPanic(isolate)) return;
+  info.GetReturnValue().Set(static_cast<uint32_t>(r));
+}
+
 static void S_canvas_rapier2d_RawRigidBodySet_rbTranslation(const v8::FunctionCallbackInfo<v8::Value> &info) {
   auto isolate = info.GetIsolate();
   auto context = isolate->GetCurrentContext();
@@ -9212,6 +9230,7 @@ void RegisterClasses(v8::Isolate *isolate, v8::Local<v8::Context> context, v8::L
     auto proto = t->PrototypeTemplate();
     proto->Set(Str(isolate, "free"), v8::FunctionTemplate::New(isolate, rapier2d::Free));
     proto->Set(Str(isolate, "writePoses"), v8::FunctionTemplate::New(isolate, S_canvas_rapier2d_RawRigidBodySet_writePoses, v8::Local<v8::Value>(), v8::Local<v8::Signature>(), 1, v8::ConstructorBehavior::kThrow, v8::SideEffectType::kHasSideEffect, &kFast_canvas_rapier2d_RawRigidBodySet_writePoses));
+    proto->Set(Str(isolate, "writeMatrices"), v8::FunctionTemplate::New(isolate, S_canvas_rapier2d_RawRigidBodySet_writeMatrices, v8::Local<v8::Value>(), v8::Local<v8::Signature>(), 3, v8::ConstructorBehavior::kThrow, v8::SideEffectType::kHasSideEffect, nullptr));
     proto->Set(Str(isolate, "rbTranslation"), v8::FunctionTemplate::New(isolate, S_canvas_rapier2d_RawRigidBodySet_rbTranslation, v8::Local<v8::Value>(), v8::Local<v8::Signature>(), 2, v8::ConstructorBehavior::kThrow, v8::SideEffectType::kHasSideEffect, &kFast_canvas_rapier2d_RawRigidBodySet_rbTranslation));
     proto->Set(Str(isolate, "rbRotation"), v8::FunctionTemplate::New(isolate, S_canvas_rapier2d_RawRigidBodySet_rbRotation, v8::Local<v8::Value>(), v8::Local<v8::Signature>(), 1, v8::ConstructorBehavior::kThrow, v8::SideEffectType::kHasSideEffect, &kFast_canvas_rapier2d_RawRigidBodySet_rbRotation));
     proto->Set(Str(isolate, "rbSleep"), v8::FunctionTemplate::New(isolate, S_canvas_rapier2d_RawRigidBodySet_rbSleep, v8::Local<v8::Value>(), v8::Local<v8::Signature>(), 1, v8::ConstructorBehavior::kThrow, v8::SideEffectType::kHasSideEffect, &kFast_canvas_rapier2d_RawRigidBodySet_rbSleep));

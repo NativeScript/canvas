@@ -692,6 +692,7 @@ export const RawRayIntersection: RawRayIntersectionConstructor = raw.RawRayInter
 export interface RawRigidBodySet {
 	free(): void;
 	writePoses(out: Float32Array): number;
+	writeMatrices(handles: Uint32Array | ArrayLike<number>, out: Float32Array, scales: Float32Array): number;
 	rbTranslation(handle: number, scratch_buffer: Float32Array): void;
 	rbRotation(handle: number, scratch_buffer: Float32Array): void;
 	rbSleep(handle: number): void;

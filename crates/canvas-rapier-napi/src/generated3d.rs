@@ -4237,6 +4237,17 @@ impl RawRigidBodySet {
     Ok(r as _)
   }
 
+  #[napi(js_name = "writeMatrices")]
+  pub fn m_writeMatrices(&self, handles: Unknown<'_>, out: Unknown<'_>, scales: Unknown<'_>) -> Result<u32> {
+    let this_ = self.ptr()?;
+    let mut handles = crate::read_vec::<u32>(handles)?;
+    let (out_ptr, out_len) = crate::typed_array::<f32>(out)?;
+    let (scales_ptr, scales_len) = crate::typed_array::<f32>(scales)?;
+    let r = unsafe { canvas_rapier_RawRigidBodySet_writeMatrices(this_, handles.as_mut_ptr(), handles.len(), out_ptr, out_len, scales_ptr, scales_len) };
+    crate::check()?;
+    Ok(r as _)
+  }
+
   #[napi(js_name = "rbTranslation")]
   pub fn m_rbTranslation(&self, handle: crate::Num, scratch_buffer: Unknown<'_>) -> Result<()> {
     let this_ = self.ptr()?;

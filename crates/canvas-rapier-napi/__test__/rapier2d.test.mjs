@@ -131,6 +131,24 @@ test('physics hooks can drop a contact pair', () => {
 	world.free();
 });
 
+test('writeBodyMatrices writes what the getters return and keeps z', () => {
+	const world = new RAPIER.World({ x: 0, y: -9.81 });
+	const bodies = [0, 1].map((i) => world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(i * 3, 4).setRotation(i + 0.5).setAngvel(2).setAdditionalMass(1)));
+	const handles = new Float64Array(bodies.map((body) => body.handle));
+	const out = new Float32Array(32);
+	out[14] = 5;
+	for (let i = 0; i < 20; i++) world.step();
+	assert.equal(RAPIER.writeBodyMatrices(world, handles, out, new Float32Array([2, 3, 1, 4, 5, 1])), 2);
+	assert.equal(RAPIER.writeBodyMatrices(world, handles, out, new Float32Array([2, 3, 1, 4, 5, 1])), 0, 'nothing moved');
+	bodies.forEach((body, i) => {
+		const [c, s] = [Math.cos(body.rotation()), Math.sin(body.rotation())];
+		const [sx, sy] = i ? [4, 5] : [2, 3];
+		const { x, y } = body.translation();
+		[c * sx, s * sx, 0, 0, -s * sy, c * sy, 0, 0, 0, 0, 1, 0, x, y, i ? 0 : 5, 1].forEach((v, k) => assert.ok(Math.abs(v - out[i * 16 + k]) < 1e-5, `body ${i}, element ${k}: ${out[i * 16 + k]}, expected ${v}`));
+	});
+	world.free();
+});
+
 test('setStepThreads: steps settle and hooks run at any thread count', () => {
 	try {
 		for (const threads of [1, 2, 0]) {

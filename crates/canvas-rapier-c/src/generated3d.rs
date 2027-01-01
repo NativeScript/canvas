@@ -1243,6 +1243,11 @@ pub unsafe extern "C" fn canvas_rapier_RawRigidBodySet_writePoses(this_: *mut c_
   guard(0, || unsafe { (*(this_ as *const canvas_rapier::dynamics::rigid_body_set::RawRigidBodySet)).writePoses(&js_sys::Float32Array::view(out, out_len)) })
 }
 
+#[export_name = "canvas_rapier3d_RawRigidBodySet_writeMatrices"]
+pub unsafe extern "C" fn canvas_rapier_RawRigidBodySet_writeMatrices(this_: *mut c_void, handles: *mut u32, handles_len: usize, out: *mut f32, out_len: usize, scales: *mut f32, scales_len: usize) -> u32 {
+  guard(0, || unsafe { (*(this_ as *const canvas_rapier::dynamics::rigid_body_set::RawRigidBodySet)).writeMatrices(slice(handles, handles_len).to_vec(), &js_sys::Float32Array::view(out, out_len), &js_sys::Float32Array::view(scales, scales_len)) })
+}
+
 #[export_name = "canvas_rapier3d_RawRigidBodySet_rbTranslation"]
 pub unsafe extern "C" fn canvas_rapier_RawRigidBodySet_rbTranslation(this_: *mut c_void, handle: f64, scratch_buffer: *mut f32, scratch_buffer_len: usize) {
   guard((), || unsafe { (*(this_ as *const canvas_rapier::dynamics::rigid_body_set::RawRigidBodySet)).rbTranslation(handle, &js_sys::Float32Array::view(scratch_buffer, scratch_buffer_len)) })

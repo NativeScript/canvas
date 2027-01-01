@@ -651,7 +651,15 @@ TS_PRELUDE = """  type Class<T> = { prototype: T };
   function _webidl_malloc(size: number): number;
   function _webidl_free(ptr: number): void;
   /** Views `byteLength` bytes of native memory at `ptr`, without copying; stands in for `HEAPF32.buffer` and friends. */
-  function memoryView(ptr: number, byteLength: number): ArrayBuffer;"""
+  function memoryView(ptr: number, byteLength: number): ArrayBuffer;
+  /**
+   * Writes where the bodies are to `out`, a column-major 4x4 matrix each: the layout of three.js's
+   * `InstancedMesh.instanceMatrix.array`. Returns how many of them changed.
+   *
+   * `ids` holds `body.GetID().GetIndexAndSequenceNumber()` of each body, and `scales` one or three
+   * numbers per body. The matrix of a body that was destroyed stays as it is.
+   */
+  function writeBodyMatrices(system: PhysicsSystem, ids: Uint32Array, out: Float32Array, scales?: Float32Array): number;"""
 
 
 def json_list(items):
@@ -710,6 +718,12 @@ PRELUDE = r'''
   Module._webidl_free = Module._free = (ptr) => rt.free(ptr);
   // Native memory is not one heap; this views `byteLength` bytes at a pointer without copying.
   Module.memoryView = (ptr, byteLength) => rt.memoryView(ptr, byteLength);
+  Module.writeBodyMatrices = (system, ids, out, scales) => {
+    if (!(ids instanceof Uint32Array) || !(out instanceof Float32Array) || (scales && !(scales instanceof Float32Array))) {
+      throw new TypeError('writeBodyMatrices takes a Uint32Array of body ids and Float32Arrays');
+    }
+    return rt.writeBodyMatrices(system.ptr, ids, out, scales);
+  };
 '''
 
 DISPATCH = r'''

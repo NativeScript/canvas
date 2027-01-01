@@ -114,7 +114,7 @@ def derive_2d_package():
     """canvas-rapier2d's glue is canvas-rapier3d's with the names swapped."""
     base = os.path.join(ROOT, 'packages', 'canvas-rapier3d')
     skip = ('src/', 'README.md', 'package.json', 'platforms/ios/src/cpp/Rapier3DGenerated.cpp',
-            'platforms/ios/src/cpp/canvas_rapier3d.h', 'platforms/ios/NativeScriptV8')
+            'platforms/ios/src/cpp/canvas_rapier3d.h', 'platforms/ios/NativeScriptV8', 'platforms/harmonyos/lib/')
     tracked = subprocess.run(['git', 'ls-files', '-z', 'packages/canvas-rapier3d'], cwd=ROOT,
                              capture_output=True, check=True).stdout.decode().split('\0')
     for path in filter(None, tracked):

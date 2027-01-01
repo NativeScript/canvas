@@ -18,6 +18,7 @@ use crate::gpu::render_pipeline::g_p_u_render_pipeline;
 #[napi(js_name = "GPURenderPassEncoder")]
 pub struct g_p_u_render_pass_encoder {
   pub(crate) encoder: Handle<CanvasGPURenderPassEncoder>,
+  pub(crate) checked: crate::fast::Checked,
 }
 
 #[napi]

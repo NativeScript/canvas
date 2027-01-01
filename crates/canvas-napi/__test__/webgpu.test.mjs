@@ -570,6 +570,95 @@ test('createRenderPipelineAsync and render bundles', async (t) => {
 	texture.destroy();
 });
 
+// src/gpu/fast.rs
+test('the fast members: coercion, defaults and errors', async (t) => {
+	if (skip) return t.skip(skip);
+	const module = device.createShaderModule({
+		code: `@group(0) @binding(0) var<uniform> color: vec4f;
+@vertex fn vs(@location(0) p: vec2f) -> @builtin(position) vec4f { return vec4f(p, 0, 1); }
+@fragment fn fs() -> @location(0) vec4f { return color; }`,
+	});
+	const layout = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: 2, buffer: { type: 'uniform', hasDynamicOffset: true } }] });
+	const pipeline = device.createRenderPipeline({ ...trianglePipelineDescriptor(module), layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }) });
+	const colors = createBuffer(device, { size: 512, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
+	writeBuffer(device.queue, colors, 0, new Float32Array([1, 0, 0, 1]));
+	device.queue.writeBuffer(colors, '256', new Float32Array([9, 0, 1, 0, 1]), 4);
+	const group = device.createBindGroup({ layout, entries: [{ binding: 0, resource: { buffer: colors, offset: 0, size: 16 } }] });
+	const texture = renderTarget();
+	const view = texture.createView(undefined);
+	const vertices = createBuffer(device, { size: 24, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST });
+	writeBuffer(device.queue, vertices, 0, new Float32Array([-1, -1, 3, -1, -1, 3]));
+	const indices = createBuffer(device, { size: 8, usage: BufferUsage.INDEX | BufferUsage.COPY_DST });
+	writeBuffer(device.queue, indices, 0, new Uint16Array([3, 1, 2, 3]));
+
+	const draw = async (record) => {
+		const encoder = device.createCommandEncoder(undefined);
+		const pass = encoder.beginRenderPass({ colorAttachments: [{ loadOp: 'clear', storeOp: 'store', view, clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+		pass.setPipeline(pipeline);
+		record(pass);
+		end(pass);
+		const readback = createBuffer(device, { size: 256 * SIZE, usage: BufferUsage.MAP_READ | BufferUsage.COPY_DST });
+		encoder.copyTextureToBuffer({ texture }, { buffer: readback, bytesPerRow: 256 }, { width: SIZE, height: SIZE, depthOrArrayLayers: 1 });
+		submit(device.queue, [finish(encoder)]);
+		await readback.mapAsync(MapMode.READ, undefined, undefined);
+		const pixel = Array.from(new Uint8Array(readback.getMappedRange(undefined, 256 * SIZE)).subarray(0, 4));
+		readback.unmap();
+		readback.destroy();
+		return pixel;
+	};
+	const red = [255, 0, 0, 255];
+	const green = [0, 255, 0, 255];
+
+	// Offsets as an array, a typed array and a window of one; draw's optional arguments left out.
+	for (const [offsets, start, length, expected] of [[[0], undefined, undefined, red], [new Uint32Array([256]), undefined, undefined, green], [new Uint32Array([0, 256]), 1, 1, green]]) {
+		const pixel = await draw((pass) => {
+			pass.setBindGroup('0', group, offsets, start, length);
+			pass.setVertexBuffer('0', vertices);
+			pass.draw(3);
+		});
+		assert.deepEqual(pixel, expected);
+	}
+
+	// A string index format, and a negative baseVertex: indices 1, 2, 3 read vertices 0, 1, 2.
+	const pixel = await draw((pass) => {
+		pass.setBindGroup(0, group, [0]);
+		pass.setVertexBuffer(0, vertices, null, null);
+		pass.setIndexBuffer(indices, 'uint16', 2);
+		pass.drawIndexed(3, null, 0, -1);
+	});
+	assert.deepEqual(pixel, red);
+
+	await draw((pass) => {
+		pass.setBindGroup(0, group, [0]);
+		assert.throws(() => pass.setPipeline(null), TypeError);
+		assert.throws(() => pass.setPipeline(vertices), TypeError);
+		assert.throws(() => pass.setIndexBuffer(texture, 0), TypeError);
+		assert.throws(() => pass.draw.call(device.queue, 3), TypeError);
+		assert.throws(() => pass.draw.call({}, 3), TypeError);
+	});
+	assert.throws(() => device.queue.writeBuffer(texture, 0, new Uint8Array(4)), TypeError);
+	assert.throws(() => device.queue.writeBuffer(colors, 0, 'text'), TypeError);
+
+	// A released pass ignores calls.
+	const encoder = device.createCommandEncoder(undefined);
+	const pass = encoder.beginRenderPass({ colorAttachments: [{ loadOp: 'clear', storeOp: 'store', view, clearValue: { r: 0, g: 0, b: 0, a: 1 } }] });
+	end(pass);
+	pass.draw(3);
+	pass.end();
+	// So does one released while its arguments are read.
+	const other = encoder.beginRenderPass({ colorAttachments: [{ loadOp: 'load', storeOp: 'store', view }] });
+	const releases = { valueOf: () => (end(other), 3) };
+	other.draw(releases);
+	other.setVertexBuffer(0, vertices, releases);
+	finish(encoder).destroy();
+
+	// Data detached while the offsets are read writes nothing.
+	const detached = new Uint8Array(16).fill(255);
+	const offset = { valueOf: () => (structuredClone(detached.buffer, { transfer: [detached.buffer] }), 0) };
+	assert.doesNotThrow(() => device.queue.writeBuffer(colors, offset, detached));
+	for (const object of [texture, colors, vertices, indices]) object.destroy();
+});
+
 test('writeTexture, copyBufferToTexture and copyTextureToTexture', async (t) => {
 	if (skip) return t.skip(skip);
 	const usage = TextureUsage.COPY_DST | TextureUsage.COPY_SRC;

@@ -188,7 +188,7 @@ impl g_p_u_command_encoder {
       beginning,
       end,
     );
-    unsafe { Handle::from_raw(pass) }.map(|encoder| g_p_u_compute_pass_encoder { encoder })
+    unsafe { Handle::from_raw(pass) }.map(|encoder| g_p_u_compute_pass_encoder { encoder, checked: Default::default() })
   }
 
   /// `beginRenderPass(descriptor)`. Attachments without a usable view, and `null` color
@@ -268,7 +268,7 @@ impl g_p_u_command_encoder {
       )
     };
     drop(views);
-    unsafe { Handle::from_raw(pass) }.map(|encoder| g_p_u_render_pass_encoder { encoder })
+    unsafe { Handle::from_raw(pass) }.map(|encoder| g_p_u_render_pass_encoder { encoder, checked: Default::default() })
   }
 
   /// `clearBuffer(buffer, offset?, size?)`; -1 (what packages/canvas passes for "absent") or

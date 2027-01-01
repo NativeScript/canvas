@@ -15,6 +15,7 @@ use crate::gpu::parse::{downcast, dynamic_offsets, take_string};
 #[napi(js_name = "GPUComputePassEncoder")]
 pub struct g_p_u_compute_pass_encoder {
   pub(crate) encoder: Handle<CanvasGPUComputePassEncoder>,
+  pub(crate) checked: crate::fast::Checked,
 }
 
 #[napi]

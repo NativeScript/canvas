@@ -27,6 +27,7 @@ pub struct g_p_u_buffer {
   /// Weak references to the ArrayBuffers `getMappedRange` handed out. They alias the
   /// mapped memory, so `unmap()` / `destroy()` detach them before that memory goes away.
   mapped_ranges: RefCell<Vec<sys::napi_ref>>,
+  pub(crate) checked: crate::fast::Checked,
 }
 
 impl ObjectFinalize for g_p_u_buffer {
@@ -89,6 +90,7 @@ impl g_p_u_buffer {
     mapped_at_creation: bool,
   ) -> Self {
     Self {
+      checked: Default::default(),
       buffer,
       state: Arc::new(Mutex::new(if mapped_at_creation {
         GPUMapState::mapped

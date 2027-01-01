@@ -17,6 +17,7 @@ use crate::gpu::render_pipeline::g_p_u_render_pipeline;
 #[napi(js_name = "GPURenderBundleEncoder")]
 pub struct g_p_u_render_bundle_encoder {
   pub(crate) encoder: Arc<CanvasGPURenderBundleEncoder>,
+  pub(crate) checked: crate::fast::Checked,
 }
 
 #[napi]

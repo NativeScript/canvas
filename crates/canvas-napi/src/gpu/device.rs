@@ -362,6 +362,7 @@ impl g_p_u_device {
   pub fn get_queue(&self) -> Option<g_p_u_queue> {
     let queue = canvas_c::webgpu::gpu_device::canvas_native_webgpu_device_get_queue(self.ptr());
     (!queue.is_null()).then(|| g_p_u_queue {
+      checked: Default::default(),
       queue: unsafe { Arc::from_raw(queue) },
     })
   }
@@ -504,6 +505,7 @@ impl g_p_u_device {
       )
     };
     (!group.is_null()).then(|| g_p_u_bind_group {
+      checked: Default::default(),
       group: unsafe { Arc::from_raw(group) },
     })
   }
@@ -596,6 +598,7 @@ impl g_p_u_device {
       )
     })?;
     Ok((!pipeline.is_null()).then(|| g_p_u_compute_pipeline {
+      checked: Default::default(),
       pipeline: unsafe { Arc::from_raw(pipeline) },
     }))
   }
@@ -611,6 +614,7 @@ impl g_p_u_device {
     callback: PipelineCallback,
   ) -> Result<()> {
     let deliver = pipeline_delivery(callback, |pipeline| g_p_u_compute_pipeline {
+      checked: Default::default(),
       pipeline: unsafe { Arc::from_raw(pipeline as *const CanvasGPUComputePipeline) },
     })?;
     with_compute_pipeline(&descriptor, move |label, layout, stage| unsafe {
@@ -724,6 +728,7 @@ impl g_p_u_device {
       )
     };
     (!encoder.is_null()).then(|| g_p_u_render_bundle_encoder {
+      checked: Default::default(),
       encoder: unsafe { Arc::from_raw(encoder) },
     })
   }
@@ -740,6 +745,7 @@ impl g_p_u_device {
       )
     })?;
     Ok((!pipeline.is_null()).then(|| g_p_u_render_pipeline {
+      checked: Default::default(),
       pipeline: unsafe { Arc::from_raw(pipeline) },
     }))
   }
@@ -755,6 +761,7 @@ impl g_p_u_device {
     callback: PipelineCallback,
   ) -> Result<()> {
     let deliver = pipeline_delivery(callback, |pipeline| g_p_u_render_pipeline {
+      checked: Default::default(),
       pipeline: unsafe { Arc::from_raw(pipeline as *const CanvasGPURenderPipeline) },
     })?;
     with_render_pipeline(&descriptor, move |desc| unsafe {

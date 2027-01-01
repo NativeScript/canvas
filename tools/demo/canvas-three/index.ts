@@ -354,14 +354,14 @@ export class DemoSharedCanvasThree extends DemoSharedBase {
 		}
 	}
 
-	/** The same parts drawn as Meshes, a BatchedMesh and InstancedMeshes, 10 s each, with the draw count logged. */
+	/** The same parts drawn as Meshes, a BatchedMesh, InstancedMeshes and a GPUBatch, 10 s each, with the draw count logged. */
 	async webgpu_batched_mesh(canvas: Canvas) {
 		const demo = await webgpu_batched_mesh(canvas, {
 			count: 2048,
 			mode: 'meshes',
 			onStats: (stats) => console.log(`${stats.mode}: ${stats.count} parts, ${stats.draws} draws, ${stats.fps.toFixed(1)} fps, render ${stats.renderMs.toFixed(1)} ms`),
 		});
-		const modes: DrawMode[] = ['meshes', 'batched', 'instanced'];
+		const modes: DrawMode[] = ['meshes', 'batched', 'instanced', 'gpu'];
 		let next = 1;
 		setInterval(() => demo.setMode(modes[next++ % modes.length]), 10000);
 	}

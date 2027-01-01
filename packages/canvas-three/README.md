@@ -94,3 +94,42 @@ function animate() {
 ## License
 
 Apache License Version 2.0, January 2004
+
+## Many objects: GPU batches
+
+`GPUScene` draws thousands of separate meshes with a few draw calls. A compute shader culls them for each camera and shadow, picks the level of `LOD` objects and writes the draws, so the CPU does almost nothing per object. It needs `WebGPURenderer`, and is standard WebGPU, so it also works in a browser.
+
+```ts
+import { GPUScene } from '@nativescript/canvas-three/gpu-batch';
+
+const batched = new GPUScene(level); // any Object3D with meshes in it
+scene.add(level, batched);
+
+renderer.setAnimationLoop(() => {
+	moveThings(level); // the originals are moved, hidden and coloured as usual
+	batched.update(renderer, camera, [sun]);
+	renderer.render(scene, camera);
+});
+```
+
+If everything in `level` is batched, leave it out of the scene: `update` still follows it, and three.js no longer walks it.
+
+Meshes share a batch when their materials only differ in colour. Skinned, morphed, instanced, transparent and multi-material meshes are still drawn by three.js. The originals move to layer `BATCHED_LAYER`: enable it on a `Raycaster` to hit them.
+
+With `GPUBatch` there are no objects at all, only ids, which is faster still:
+
+```ts
+import { GPUBatch } from '@nativescript/canvas-three/gpu-batch';
+
+const batch = new GPUBatch(material, { maxInstances: 50000 });
+const rock = batch.addGeometry([{ geometry: rockNear }, { geometry: rockFar, distance: 40 }], 300 /* not drawn past this distance */);
+const id = batch.addInstance(rock, matrix, color);
+scene.add(batch);
+
+batch.setMatrixAt(id, matrix);
+batch.update(renderer, camera, [sun]); // once per frame, before rendering
+```
+
+- Add every geometry before the first `update`. They need the same attributes.
+- `batch.material` is a copy from the first `update` on: change that one.
+- List the lights that cast shadows in `update`. Point lights aren't culled for.

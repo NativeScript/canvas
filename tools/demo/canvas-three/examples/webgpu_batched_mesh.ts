@@ -1,14 +1,16 @@
 import * as THREE from 'three/webgpu';
 import type { Canvas } from '@nativescript/canvas';
+import { GPUBatch } from '@nativescript/canvas-three/gpu-batch';
 
 /**
- * The same yard of parts drawn three ways on WebGPURenderer, to compare draw-call cost:
+ * The same yard of parts drawn four ways on WebGPURenderer, to compare draw-call cost:
  * - `meshes`: one Mesh per part (one draw, bind group and uniform upload each);
  * - `batched`: one BatchedMesh with per-instance colours (one draw per visible part, no state
  *   changes between them);
- * - `instanced`: one InstancedMesh per geometry (one draw per geometry).
+ * - `instanced`: one InstancedMesh per geometry (one draw per geometry);
+ * - `gpu`: one GPUBatch, culled by a compute shader (one indirect draw per geometry).
  */
-export type DrawMode = 'meshes' | 'batched' | 'instanced';
+export type DrawMode = 'meshes' | 'batched' | 'instanced' | 'gpu';
 
 export interface BatchedMeshStats {
 	mode: DrawMode;
@@ -94,6 +96,7 @@ export async function webgpu_batched_mesh(canvas: Canvas, options: BatchedMeshOp
 	let group: THREE.Group | null = null;
 	let batched: THREE.BatchedMesh | null = null;
 	let instanced: THREE.InstancedMesh[] = [];
+	let gpu: GPUBatch | null = null;
 	/** `instanced` only: the index of part `i` inside its geometry's mesh. */
 	let slot: Uint32Array = new Uint32Array(0);
 
@@ -106,6 +109,11 @@ export async function webgpu_batched_mesh(canvas: Canvas, options: BatchedMeshOp
 			scene.remove(batched);
 			batched.dispose();
 			batched = null;
+		}
+		if (gpu) {
+			scene.remove(gpu);
+			gpu.dispose();
+			gpu = null;
 		}
 		for (const mesh of instanced) {
 			scene.remove(mesh);
@@ -143,6 +151,15 @@ export async function webgpu_batched_mesh(canvas: Canvas, options: BatchedMeshOp
 				batched.setColorAt(id, colors[i % colors.length]);
 			}
 			scene.add(batched);
+		} else if (mode === 'gpu') {
+			gpu = new GPUBatch(shared, { maxInstances: count });
+			const ids = geometries.map((geometry) => gpu!.addGeometry(geometry));
+			for (let i = 0; i < count; i++) {
+				placement(i, dummy);
+				dummy.updateMatrix();
+				gpu.addInstance(ids[i % ids.length], dummy.matrix, colors[i % colors.length]);
+			}
+			scene.add(gpu);
 		} else {
 			const per = geometries.map(() => 0);
 			slot = new Uint32Array(count);
@@ -177,12 +194,13 @@ export async function webgpu_batched_mesh(canvas: Canvas, options: BatchedMeshOp
 			for (let i = 0; i < children.length; i++) {
 				children[i].rotation.set(t * 0.5, t + i, 0);
 			}
-		} else if (batched) {
+		} else if (batched || gpu) {
+			const target = batched ?? gpu!;
 			for (let i = 0; i < count; i++) {
 				placement(i, dummy);
 				dummy.rotation.set(t * 0.5, t + i, 0);
 				dummy.updateMatrix();
-				batched.setMatrixAt(i, dummy.matrix);
+				target.setMatrixAt(i, dummy.matrix);
 			}
 		} else {
 			for (let i = 0; i < count; i++) {
@@ -207,6 +225,7 @@ export async function webgpu_batched_mesh(canvas: Canvas, options: BatchedMeshOp
 		if (disposed) return;
 		animate(time);
 		const r0 = performance.now();
+		gpu?.update(renderer, camera);
 		renderer.render(scene, camera);
 		renders.push(performance.now() - r0);
 		frames++;

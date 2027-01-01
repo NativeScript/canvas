@@ -507,6 +507,7 @@ void GPUQueueImpl::SubmitWorkDone(const v8::FunctionCallbackInfo<v8::Value> &arg
                                                       [](char *error, void *data) {
                                                           if (data != nullptr) {
                                                               auto async_data = static_cast<AsyncCallback *>(data);
+                                                              async_data->inner_->data = error;
                                                               async_data->execute(true);
                                                           }
                                                       },

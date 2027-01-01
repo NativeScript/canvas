@@ -111,13 +111,13 @@ struct AsyncCallback {
 struct AsyncCallback {
 
     struct Inner {
-        int fd_[2];
-        ALooper *looper_;
+        int fd_[2] = {-1, -1};
+        ALooper *looper_ = nullptr;
         v8::Isolate *isolate_;
         v8::Persistent<v8::Function> callback_;
         CompleteCallback completeCallback_;
         bool isPrepared_ = false;
-        void* data;
+        void* data = nullptr;
 
         Inner(v8::Isolate *isolate, v8::Local<v8::Function> callback,
               CompleteCallback completeCallback) : isolate_(isolate),
@@ -156,6 +156,7 @@ struct AsyncCallback {
         }
 
         ~Inner() {
+            callback_.Reset();
             if(!isPrepared_){
                 return;
             }
@@ -163,20 +164,19 @@ struct AsyncCallback {
             close(fd_[0]);
             close(fd_[1]);
             ALooper_release(looper_);
-            callback_.Reset();
         }
     };
 
     std::shared_ptr<Inner> inner_;
 
-    void prepare() const {
+    /** From here on the completion owns this object and has to delete it, as on Apple. */
+    void prepare() {
         auto inner = this->inner_.get();
         if (inner == nullptr) { return; }
         inner->prepare();
         auto looper = inner->looper_;
         auto fd = inner->fd_[0];
 
-        auto data = new AsyncCallback(this->inner_);
         ALooper_addFd(looper,
                       fd,
                       0,
@@ -189,7 +189,7 @@ struct AsyncCallback {
                                sizeof(bool));
                           cb->inner_->completeCallback_(done, data);
                           return 0;
-                      }, (void *) data);
+                      }, (void *) this);
     }
 
     void execute(bool complete) const {

@@ -1,13 +1,19 @@
-import { native_ } from './Constants';
+import { GPUDeviceLostReason, native_ } from './Constants';
 
-class GPUDeviceLostInfo {
-	[native_];
+export class GPUDeviceLostInfo {
+	[native_]: { reason: GPUDeviceLostReason; message: string | null };
 
-	get message() {
-		return this[native_].message;
+	static fromNative(info: { reason: GPUDeviceLostReason; message: string | null }): GPUDeviceLostInfo {
+		const ret = new GPUDeviceLostInfo();
+		ret[native_] = info;
+		return ret;
 	}
 
-	get reason() {
-		return this[native_].reason;
+	get message(): string {
+		return this[native_].message ?? '';
+	}
+
+	get reason(): 'unknown' | 'destroyed' {
+		return this[native_].reason === GPUDeviceLostReason.destroyed ? 'destroyed' : 'unknown';
 	}
 }

@@ -1298,13 +1298,13 @@ export abstract class WebGLRenderingCommon implements CanvasRenderingContext {
 
 	abstract bindAttribLocation(program: WebGLProgram, index: number, name: string): void;
 
-	abstract bindBuffer(target: number, buffer: WebGLBuffer): void;
+	abstract bindBuffer(target: number, buffer: WebGLBuffer | null): void;
 
-	abstract bindFramebuffer(target: number, framebuffer: WebGLFramebuffer): void;
+	abstract bindFramebuffer(target: number, framebuffer: WebGLFramebuffer | null): void;
 
-	abstract bindRenderbuffer(target: number, renderbuffer: WebGLRenderbuffer): void;
+	abstract bindRenderbuffer(target: number, renderbuffer: WebGLRenderbuffer | null): void;
 
-	abstract bindTexture(target: number, texture: WebGLTexture): void;
+	abstract bindTexture(target: number, texture: WebGLTexture | null): void;
 
 	abstract blendColor(red: number, green: number, blue: number, alpha: number): void;
 
@@ -1358,31 +1358,31 @@ export abstract class WebGLRenderingCommon implements CanvasRenderingContext {
 
 	abstract copyTexSubImage2D(target: number, level: number, xoffset: number, yoffset: number, x: number, y: number, width: number, height: number): void;
 
-	abstract createBuffer(): WebGLBuffer;
+	abstract createBuffer(): WebGLBuffer | null;
 
-	abstract createFramebuffer(): WebGLFramebuffer;
+	abstract createFramebuffer(): WebGLFramebuffer | null;
 
-	abstract createProgram(): WebGLProgram;
+	abstract createProgram(): WebGLProgram | null;
 
-	abstract createRenderbuffer(): WebGLRenderbuffer;
+	abstract createRenderbuffer(): WebGLRenderbuffer | null;
 
-	abstract createShader(type: number): WebGLShader;
+	abstract createShader(type: number): WebGLShader | null;
 
-	abstract createTexture(): WebGLTexture;
+	abstract createTexture(): WebGLTexture | null;
 
 	abstract cullFace(mode: number): void;
 
-	abstract deleteBuffer(buffer: WebGLBuffer): void;
+	abstract deleteBuffer(buffer: WebGLBuffer | null): void;
 
-	abstract deleteFramebuffer(frameBuffer: WebGLFramebuffer): void;
+	abstract deleteFramebuffer(frameBuffer: WebGLFramebuffer | null): void;
 
-	abstract deleteProgram(program: WebGLProgram): void;
+	abstract deleteProgram(program: WebGLProgram | null): void;
 
-	abstract deleteRenderbuffer(renderBuffer: WebGLRenderbuffer): void;
+	abstract deleteRenderbuffer(renderBuffer: WebGLRenderbuffer | null): void;
 
 	abstract deleteShader(shader: WebGLShader | null): void;
 
-	abstract deleteTexture(texture: WebGLTexture): void;
+	abstract deleteTexture(texture: WebGLTexture | null): void;
 
 	abstract depthFunc(func: number): void;
 
@@ -1408,9 +1408,9 @@ export abstract class WebGLRenderingCommon implements CanvasRenderingContext {
 
 	abstract flush(): void;
 
-	abstract framebufferRenderbuffer(target: number, attachment: number, renderbuffertarget: number, renderbuffer: WebGLRenderbuffer): void;
+	abstract framebufferRenderbuffer(target: number, attachment: number, renderbuffertarget: number, renderbuffer: WebGLRenderbuffer | null): void;
 
-	abstract framebufferTexture2D(target: number, attachment: number, textarget: number, texture: WebGLTexture, level: number): void;
+	abstract framebufferTexture2D(target: number, attachment: number, textarget: number, texture: WebGLTexture | null, level: number): void;
 
 	abstract frontFace(mode: number): void;
 
@@ -1454,7 +1454,7 @@ export abstract class WebGLRenderingCommon implements CanvasRenderingContext {
 
 	abstract getTexParameter(target: number, pname: number): number;
 
-	abstract getUniformLocation(program: WebGLProgram, name: string): WebGLUniformLocation;
+	abstract getUniformLocation(program: WebGLProgram, name: string): WebGLUniformLocation | null;
 
 	abstract getUniform(program: WebGLProgram, location: WebGLUniformLocation): number;
 
@@ -1464,7 +1464,7 @@ export abstract class WebGLRenderingCommon implements CanvasRenderingContext {
 
 	abstract hint(target: number, mode: number): void;
 
-	abstract isBuffer(buffer: WebGLBuffer): boolean;
+	abstract isBuffer(buffer: WebGLBuffer | null): boolean;
 
 	abstract isContextLost(): boolean;
 
@@ -1474,15 +1474,15 @@ export abstract class WebGLRenderingCommon implements CanvasRenderingContext {
 
 	abstract isEnabled(cap: number): boolean;
 
-	abstract isFramebuffer(framebuffer: WebGLFramebuffer): boolean;
+	abstract isFramebuffer(framebuffer: WebGLFramebuffer | null): boolean;
 
-	abstract isProgram(program: WebGLProgram): boolean;
+	abstract isProgram(program: WebGLProgram | null): boolean;
 
-	abstract isRenderbuffer(renderbuffer: WebGLRenderbuffer): boolean;
+	abstract isRenderbuffer(renderbuffer: WebGLRenderbuffer | null): boolean;
 
-	abstract isShader(shader: WebGLShader): boolean;
+	abstract isShader(shader: WebGLShader | null): boolean;
 
-	abstract isTexture(texture: WebGLTexture): boolean;
+	abstract isTexture(texture: WebGLTexture | null): boolean;
 
 	abstract lineWidth(width: number): void;
 
@@ -1534,45 +1534,45 @@ export abstract class WebGLRenderingCommon implements CanvasRenderingContext {
 
 	abstract texSubImage2D(target: number, level: number, xoffset: number, yoffset: number, format: number, type: number, pixels: any): void;
 
-	abstract uniform1f(location: WebGLUniformLocation, v0: number): void;
+	abstract uniform1f(location: WebGLUniformLocation | null, v0: number): void;
 
-	abstract uniform1iv(location: WebGLUniformLocation, value: number[]): void;
+	abstract uniform1iv(location: WebGLUniformLocation | null, value: number[]): void;
 
-	abstract uniform1fv(location: WebGLUniformLocation, value: number[]): void;
+	abstract uniform1fv(location: WebGLUniformLocation | null, value: number[]): void;
 
-	abstract uniform1i(location: WebGLUniformLocation, v0: number): void;
+	abstract uniform1i(location: WebGLUniformLocation | null, v0: number): void;
 
-	abstract uniform2f(location: WebGLUniformLocation, v0: number, v1: number): void;
+	abstract uniform2f(location: WebGLUniformLocation | null, v0: number, v1: number): void;
 
-	abstract uniform2iv(location: WebGLUniformLocation, value: number[]): void;
+	abstract uniform2iv(location: WebGLUniformLocation | null, value: number[]): void;
 
-	abstract uniform2fv(location: WebGLUniformLocation, value: number[]): void;
+	abstract uniform2fv(location: WebGLUniformLocation | null, value: number[]): void;
 
-	abstract uniform2i(location: WebGLUniformLocation, v0: number, v1: number): void;
+	abstract uniform2i(location: WebGLUniformLocation | null, v0: number, v1: number): void;
 
-	abstract uniform3f(location: WebGLUniformLocation, v0: number, v1: number, v2: number): void;
+	abstract uniform3f(location: WebGLUniformLocation | null, v0: number, v1: number, v2: number): void;
 
-	abstract uniform3iv(location: WebGLUniformLocation, value: number[]): void;
+	abstract uniform3iv(location: WebGLUniformLocation | null, value: number[]): void;
 
-	abstract uniform3fv(location: WebGLUniformLocation, value: number[]): void;
+	abstract uniform3fv(location: WebGLUniformLocation | null, value: number[]): void;
 
-	abstract uniform3i(location: WebGLUniformLocation, v0: number, v1: number, v2: number): void;
+	abstract uniform3i(location: WebGLUniformLocation | null, v0: number, v1: number, v2: number): void;
 
-	abstract uniform4f(location: WebGLUniformLocation, v0: number, v1: number, v2: number, v3: number): void;
+	abstract uniform4f(location: WebGLUniformLocation | null, v0: number, v1: number, v2: number, v3: number): void;
 
-	abstract uniform4iv(location: WebGLUniformLocation, value: number[]): void;
+	abstract uniform4iv(location: WebGLUniformLocation | null, value: number[]): void;
 
-	abstract uniform4fv(location: WebGLUniformLocation, value: number[]): void;
+	abstract uniform4fv(location: WebGLUniformLocation | null, value: number[]): void;
 
-	abstract uniform4i(location: WebGLUniformLocation, v0: number, v1: number, v2: number, v3: number): void;
+	abstract uniform4i(location: WebGLUniformLocation | null, v0: number, v1: number, v2: number, v3: number): void;
 
-	abstract uniformMatrix2fv(location: WebGLUniformLocation, transpose: boolean, value: number[]): void;
+	abstract uniformMatrix2fv(location: WebGLUniformLocation | null, transpose: boolean, value: number[]): void;
 
-	abstract uniformMatrix3fv(location: WebGLUniformLocation, transpose: boolean, value: number[]): void;
+	abstract uniformMatrix3fv(location: WebGLUniformLocation | null, transpose: boolean, value: number[]): void;
 
-	abstract uniformMatrix4fv(location: WebGLUniformLocation, transpose: boolean, value: number[]): void;
+	abstract uniformMatrix4fv(location: WebGLUniformLocation | null, transpose: boolean, value: number[]): void;
 
-	abstract useProgram(program: WebGLProgram): void;
+	abstract useProgram(program: WebGLProgram | null): void;
 
 	abstract validateProgram(program: WebGLProgram): void;
 

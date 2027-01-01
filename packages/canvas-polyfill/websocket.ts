@@ -1,3 +1,5 @@
+import { pluginWebSocket } from './pluginWebSocket';
+
 const CONNECTING = 0;
 const OPEN = 1;
 const CLOSING = 2;
@@ -24,13 +26,8 @@ interface Connection {
 }
 
 const scope = globalThis as any;
-// The Windows and Linux runtimes have one. Elsewhere it comes from the plugin, when the app has it.
-let NativeWebSocket = scope.WebSocket;
-if (!NativeWebSocket) {
-	try {
-		NativeWebSocket = require('@valor/nativescript-websockets/websocket').WebSocket;
-	} catch (e) {}
-}
+// The Windows, Linux and HarmonyOS runtimes have one. Elsewhere it comes from the plugin, when the app has it.
+const NativeWebSocket = scope.WebSocket ?? pluginWebSocket();
 
 function connect(url: string, protocols: string[], options: any, onEvent: OnEvent): Connection {
 	const socket = new NativeWebSocket(url, protocols, options);

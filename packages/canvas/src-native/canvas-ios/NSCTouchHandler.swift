@@ -51,6 +51,8 @@ class NSCTouchHandler: NSObject {
         super.init()
         self.gestureRecognizer = TouchGestureRecognizer(target: self, action: nil)
         self.gestureRecognizer?.handler = self
+        // It never recognizes, and on Mac Catalyst UIKit throws when it holds back a click's end.
+        self.gestureRecognizer?.delaysTouchesEnded = false
         #if !os(tvOS)
         if #available(iOS 13.0, *) {
             self.hoverRecognizer = UIHoverGestureRecognizer(target: self, action: #selector(handleHover))

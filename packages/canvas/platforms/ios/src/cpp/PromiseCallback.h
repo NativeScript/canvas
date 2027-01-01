@@ -115,7 +115,7 @@ struct PromiseCallback {
 
 struct PromiseCallback {
     struct Inner {
-        int fd_[2];
+        int fd_[2] = {-1, -1};
         ALooper *looper_ = nullptr;
         v8::Isolate *isolate_;
         v8::Persistent<v8::Promise::Resolver> callback_;
@@ -174,6 +174,7 @@ struct PromiseCallback {
 
 
         ~Inner() {
+            callback_.Reset();
             if (!isPrepared_) {
                 return;
             }
@@ -181,16 +182,15 @@ struct PromiseCallback {
             close(fd_[0]);
             close(fd_[1]);
             ALooper_release(looper_);
-            callback_.Reset();
         }
     };
 
-    void prepare() const {
+    /** From here on the completion owns this object and has to delete it, as on Apple. */
+    void prepare() {
         if (inner_ == nullptr) { return; }
         inner_->prepare();
         auto looper = inner_->looper_;
         auto fd = inner_->fd_[0];
-        auto data = new PromiseCallback(this->inner_);
         ALooper_addFd(looper,
                       fd,
                       0,
@@ -203,7 +203,7 @@ struct PromiseCallback {
                                sizeof(bool));
                           cb->inner_->completeCallback_(done, data);
                           return 0;
-                      }, (void *) data);
+                      }, (void *) this);
 
         inner_->isPrepared_ = true;
     }

@@ -49,24 +49,29 @@ class FakePlugin {
 	}
 }
 
-async function loadPolyfill() {
-	const { outputFiles } = await build({
+function bundle(platform, plugins) {
+	return build({
 		entryPoints: [fileURLToPath(new URL('../websocket.ts', import.meta.url))],
 		bundle: true,
 		format: 'esm',
 		write: false,
 		platform: 'neutral',
-		define: { __ANDROID__: 'false' },
-		plugins: [
-			{
-				name: 'fake-plugin',
-				setup(b) {
-					b.onResolve({ filter: /^@valor\// }, () => ({ path: 'fake', namespace: 'fake' }));
-					b.onLoad({ filter: /.*/, namespace: 'fake' }, () => ({ contents: 'exports.WebSocket = globalThis.FakePlugin' }));
-				},
-			},
-		],
+		resolveExtensions: [`.${platform}.ts`, '.ts', '.js'],
+		define: { __ANDROID__: String(platform === 'android') },
+		plugins,
 	});
+}
+
+async function loadPolyfill() {
+	const { outputFiles } = await bundle('ios', [
+		{
+			name: 'fake-plugin',
+			setup(b) {
+				b.onResolve({ filter: /^@valor\// }, () => ({ path: 'fake', namespace: 'fake' }));
+				b.onLoad({ filter: /.*/, namespace: 'fake' }, () => ({ contents: 'exports.WebSocket = globalThis.FakePlugin' }));
+			},
+		},
+	]);
 	globalThis.FakePlugin = FakePlugin;
 	delete globalThis.WebSocket;
 	return import(`data:text/javascript;base64,${Buffer.from(outputFiles[0].text).toString('base64')}`);
@@ -195,4 +200,22 @@ test('handlers and listeners run in the order they were added', async () => {
 	socket.onclose = null;
 	assert.equal(socket.onclose, null);
 	assert.deepEqual([WebSocket.CONNECTING, WebSocket.OPEN, socket.CLOSING, socket.CLOSED, String(socket)], [0, 1, 2, 3, '[object WebSocket]']);
+});
+
+test('only the iOS and Android bundles refer to the plugin', async () => {
+	for (const platform of ['android', 'ios', 'windows', 'linux', 'harmonyos']) {
+		const requested = [];
+		await bundle(platform, [
+			{
+				name: 'record-plugin',
+				setup(b) {
+					b.onResolve({ filter: /^@valor\// }, ({ path }) => {
+						requested.push(path);
+						return { path, external: true };
+					});
+				},
+			},
+		]);
+		assert.equal(requested.length, platform === 'android' || platform === 'ios' ? 1 : 0, platform);
+	}
 });

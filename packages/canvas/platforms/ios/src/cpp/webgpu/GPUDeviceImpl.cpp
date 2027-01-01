@@ -417,6 +417,7 @@ GPUDeviceImpl::GetLost(v8::Local<v8::Name> name,
                                                  isolate));
                             }
 
+                            delete lostData;
                             callback->Resolve(context, ret);
                             delete static_cast<PromiseCallback *>(data);
                         }

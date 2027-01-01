@@ -164,6 +164,8 @@ export interface GPUAdapterInfoImpl {
 	readonly architecture: string;
 	readonly device: string;
 	readonly description: string;
+	readonly subgroupMinSize: number;
+	readonly subgroupMaxSize: number;
 }
 
 export interface GPUAdapterImpl {
@@ -501,6 +503,7 @@ export interface GPUBindGroupDescriptorImpl {
 export interface GPUPipelineLayoutDescriptorImpl {
 	label?: string;
 	bindGroupLayouts: GPUBindGroupLayoutImpl[];
+	immediateSize?: number;
 }
 
 export interface GPUShaderModuleDescriptorImpl {

@@ -3,12 +3,42 @@
 //
 
 #include "GPURenderBundleEncoderImpl.h"
+#include "GPUUtils.h"
 #include "Caches.h"
 #include "GPURenderPipelineImpl.h"
 #include "GPUBufferImpl.h"
 #include "GPURenderBundleImpl.h"
 #include "GPUBindGroupImpl.h"
 #include "GPULabel.h"
+
+static void SetImmediateBytes(GPURenderBundleEncoderImpl *encoder, uint32_t rangeOffset,
+                              const v8::Local<v8::Value> &data, double offset, double size) {
+    WithByteRange(data, offset, size, [&](const uint8_t *bytes, size_t len) {
+        canvas_native_webgpu_render_bundle_encoder_set_immediates(encoder->GetEncoder(), rangeOffset,
+                                                           bytes, len);
+    });
+}
+
+static void FastSetImmediates(v8::Local<v8::Object> receiver_obj, uint32_t rangeOffset,
+                              v8::Local<v8::Value> data, double offset, double size) {
+    auto *ptr = GPURenderBundleEncoderImpl::GetPointer(receiver_obj);
+    if (ptr != nullptr) {
+        SetImmediateBytes(ptr, rangeOffset, data, offset, size);
+    }
+}
+
+static v8::CFunction fast_set_immediates_ = v8::CFunction::Make(FastSetImmediates);
+
+/// `setImmediates(rangeOffset, data, dataOffset, size)`, the last two in bytes.
+static void SetImmediates(const v8::FunctionCallbackInfo<v8::Value> &args) {
+    auto *ptr = GPURenderBundleEncoderImpl::GetPointer(args.This());
+    if (ptr == nullptr || !args[3]->IsNumber()) {
+        return;
+    }
+    auto context = args.GetIsolate()->GetCurrentContext();
+    SetImmediateBytes(ptr, args[0]->Uint32Value(context).FromMaybe(0), args[1],
+                      args[2]->NumberValue(context).FromMaybe(0), args[3].As<v8::Number>()->Value());
+}
 
 GPURenderBundleEncoderImpl::GPURenderBundleEncoderImpl(const CanvasGPURenderBundleEncoder *encoder)
         : encoder_(
@@ -237,6 +267,8 @@ v8::Local<v8::FunctionTemplate> GPURenderBundleEncoderImpl::GetCtor(v8::Isolate 
     SetFastMethodWithOverLoads(isolate, tmpl, "setBindGroup", SetBindGroup,
                                fast_set_bind_group_, v8::Local<v8::Value>());
     SetFastMethod(isolate, tmpl, "setIndexBuffer", SetIndexBuffer, &fast_set_index_buffer_,
+                  v8::Local<v8::Value>());
+    SetFastMethod(isolate, tmpl, "setImmediates", SetImmediates, &fast_set_immediates_,
                   v8::Local<v8::Value>());
     SetFastMethod(isolate, tmpl, "setPipeline", SetPipeline, &fast_set_pipeline_,
                   v8::Local<v8::Value>());

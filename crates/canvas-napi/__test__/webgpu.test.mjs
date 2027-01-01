@@ -228,6 +228,7 @@ test('the adapter: features, limits, info', (t) => {
 	// requestAdapterInfo is synchronous (GPUAdapter.ts wraps it in a promise)
 	const info = adapter.requestAdapterInfo();
 	for (const key of ['vendor', 'architecture', 'device', 'description']) assert.equal(typeof info[key], 'string');
+	assert.ok(info.subgroupMinSize >= 4 && info.subgroupMinSize <= info.subgroupMaxSize && info.subgroupMaxSize <= 128);
 });
 
 test('requestAdapter options: power preference (string or int) and feature level', async (t) => {
@@ -621,6 +622,297 @@ test('samplers, bind group layouts with textures, query sets', (t) => {
 	assert.equal(device.createQuerySet({ type: 'nope', count: 1 }) ?? undefined, undefined);
 	view.destroy();
 	texture.destroy();
+});
+
+test('every listed feature can be asked for by name', async (t) => {
+	if (skip) return t.skip(skip);
+	const names = [...adapter.features].filter((name) => name !== 'core-features-and-limits');
+	const all = await requestDevice(adapter, { requiredFeatures: [...names] });
+	for (const name of names) assert.ok(all.features.has(name), name);
+	assert.ok(names.includes('multi-draw-indirect'));
+	all.destroy();
+});
+
+/** Draws points 1 pixel each on an 8x1 target and returns its 8 pixels. */
+async function pixels(device, draw) {
+	const target = createTexture(device, { size: [8, 1], format: 'rgba8unorm', usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.COPY_SRC });
+	const encoder = device.createCommandEncoder(undefined);
+	const pass = encoder.beginRenderPass({ colorAttachments: [{ loadOp: 'clear', storeOp: 'store', view: target.createView(undefined), clearValue: { r: 0, g: 0, b: 0, a: 0 } }] });
+	draw(pass);
+	end(pass);
+	const copy = createBuffer(device, { size: 256, usage: BufferUsage.COPY_SRC | BufferUsage.COPY_DST });
+	encoder.copyTextureToBuffer({ texture: target }, { buffer: copy, bytesPerRow: 256 }, { width: 8, height: 1, depthOrArrayLayers: 1 });
+	submit(device.queue, [finish(encoder)]);
+	const bytes = await readBuffer(device, copy, 32);
+	return Array.from({ length: 8 }, (_, i) => Array.from(bytes.subarray(i * 4, i * 4 + 4)));
+}
+
+function pointPipeline(device, code, layout = 'auto') {
+	const module = device.createShaderModule({ code });
+	return device.createRenderPipeline({
+		vertex: { module, entryPoint: 'vs', buffers: [] },
+		fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+		primitive: { topology: 'point-list' },
+		multisample: { count: 1 },
+		layout,
+	});
+}
+
+const pointVS = /* wgsl */ `
+struct V { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) i: u32 }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> V {
+  return V(vec4<f32>((f32(i) + 0.5) / 4.0 - 1.0, 0.0, 0.0, 1.0), i);
+}`;
+
+const BINDLESS = ['texture-binding-array', 'sampled-texture-and-storage-buffer-array-non-uniform-indexing'];
+
+test('binding arrays: the shader picks the texture and the sampler', async (t) => {
+	if (skip || BINDLESS.some((name) => !adapter.features.has(name))) return t.skip(skip || 'no texture binding arrays');
+	const bindless = await requestDevice(adapter, { requiredFeatures: [...BINDLESS] });
+	const watched = watch(bindless);
+	const colors = Array.from({ length: 8 }, (_, i) => [i * 30, 255 - i * 30, i, 255]);
+	const views = colors.map((color) => {
+		const texture = createTexture(bindless, { size: [1, 1], format: 'rgba8unorm', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+		bindless.queue.writeTexture({ texture }, new Uint8Array(color), { bytesPerRow: 4 }, { width: 1, height: 1, depthOrArrayLayers: 1 });
+		return texture.createView(undefined);
+	});
+	const entries = [
+		{ binding: 0, visibility: ShaderStage.FRAGMENT, texture: {}, count: 8 },
+		{ binding: 1, visibility: ShaderStage.FRAGMENT, sampler: {}, count: 2 },
+	];
+	const groupLayout = bindless.createBindGroupLayout({ entries });
+	const layout = bindless.createPipelineLayout({ bindGroupLayouts: [groupLayout] });
+	const pipeline = pointPipeline(
+		bindless,
+		`enable wgpu_binding_array;
+@group(0) @binding(0) var textures: binding_array<texture_2d<f32>, 8>;
+@group(0) @binding(1) var samplers: binding_array<sampler, 2>;
+${pointVS}
+@fragment fn fs(v: V) -> @location(0) vec4<f32> {
+  return textureSampleLevel(textures[7u - v.i], samplers[v.i % 2u], vec2<f32>(0.5), 0.0);
+}`,
+		layout,
+	);
+	const samplers = [bindless.createSampler(undefined), bindless.createSampler({ magFilter: 'linear' })];
+	const group = bindless.createBindGroup({ layout: groupLayout, entries: [{ binding: 0, resource: views }, { binding: 1, resource: samplers }] });
+	const out = await pixels(bindless, (pass) => {
+		pass.setPipeline(pipeline);
+		pass.setBindGroup(0, group);
+		pass.draw(8, 1, 0, 0);
+	});
+	assert.deepEqual(out, colors.toReversed());
+	assert.deepEqual(watched.errors, []);
+
+	for (const resource of [[...views.slice(0, 7), samplers[0]], views.slice(0, 3)]) {
+		bindless.pushErrorScope('validation');
+		bindless.createBindGroup({ layout: groupLayout, entries: [{ binding: 0, resource }, { binding: 1, resource: samplers }] });
+		assert.equal((await popErrorScope(bindless)).type, 3);
+	}
+	bindless.destroy();
+});
+
+test('binding arrays of storage buffers', async (t) => {
+	const features = ['buffer-binding-array', 'storage-resource-binding-array', BINDLESS[1]];
+	if (skip || features.some((name) => !adapter.features.has(name))) return t.skip(skip || 'no buffer binding arrays');
+	const bindless = await requestDevice(adapter, { requiredFeatures: [...features] });
+	const sources = [10, 20, 30, 40].map((value) => {
+		const buffer = createBuffer(bindless, { size: 512, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
+		writeBuffer(bindless.queue, buffer, 0, new Uint32Array([value]));
+		writeBuffer(bindless.queue, buffer, 256, new Uint32Array([value + 1]));
+		return buffer;
+	});
+	const result = createBuffer(bindless, { size: 16, usage: BufferUsage.STORAGE | BufferUsage.COPY_SRC });
+	const groupLayout = bindless.createBindGroupLayout({
+		entries: [
+			{ binding: 0, visibility: ShaderStage.COMPUTE, buffer: { type: 'read-only-storage' }, count: 4 },
+			{ binding: 1, visibility: ShaderStage.COMPUTE, buffer: { type: 'storage' } },
+		],
+	});
+	const pipeline = bindless.createComputePipeline({
+		layout: bindless.createPipelineLayout({ bindGroupLayouts: [groupLayout] }),
+		compute: {
+			module: bindless.createShaderModule({
+				code: `enable wgpu_binding_array;
+struct Source { value: u32 }
+@group(0) @binding(0) var<storage, read> sources: binding_array<Source, 4>;
+@group(0) @binding(1) var<storage, read_write> result: array<u32, 4>;
+@compute @workgroup_size(4) fn main(@builtin(local_invocation_index) i: u32) { result[i] = sources[3u - i].value; }`,
+			}),
+			entryPoint: 'main',
+		},
+	});
+	const group = bindless.createBindGroup({
+		layout: groupLayout,
+		entries: [
+			{ binding: 0, resource: sources.map((buffer, i) => ({ buffer, offset: i % 2 ? 256 : 0, size: 4 })) },
+			{ binding: 1, resource: { buffer: result, offset: 0, size: 16 } },
+		],
+	});
+	const encoder = bindless.createCommandEncoder(undefined);
+	const pass = encoder.beginComputePass(undefined);
+	pass.setPipeline(pipeline);
+	pass.setBindGroup(0, group);
+	pass.dispatchWorkgroups(1, 1, 1);
+	end(pass);
+	submit(bindless.queue, [finish(encoder)]);
+	assert.deepEqual(Array.from(new Uint32Array((await readBuffer(bindless, result, 16)).buffer)), [41, 30, 21, 10]);
+	bindless.destroy();
+});
+
+test('setImmediates in render passes, bundles and compute passes', async (t) => {
+	if (skip || !device.features.has('immediates')) return t.skip(skip || 'no immediates');
+	assert.ok(device.limits.maxImmediateSize >= 64);
+	const layout = device.createPipelineLayout({ bindGroupLayouts: [], immediateSize: 32 });
+	assert.ok(layout);
+	const pipeline = pointPipeline(
+		device,
+		`struct Draw { color: vec4<f32>, x: f32 }
+var<immediate> d: Draw;
+@vertex fn vs() -> @builtin(position) vec4<f32> { return vec4<f32>((d.x + 0.5) / 4.0 - 1.0, 0.0, 0.0, 1.0); }
+@fragment fn fs() -> @location(0) vec4<f32> { return d.color; }`,
+		layout,
+	);
+	const draws = (pass, first) => {
+		pass.setPipeline(pipeline);
+		const data = new Float32Array([99, 1, 0, 0, 1, 0, 0, 0, 0]);
+		for (let i = first; i < first + 4; i++) {
+			data[2] = i / 255;
+			data[5] = i;
+			pass.setImmediates(0, data, 4, 32);
+			pass.draw(1, 1, 0, 0);
+		}
+		// Only a part: the color stays.
+		pass.setImmediates(16, new Uint8Array(new Float32Array([first + 3]).buffer), 0, 4);
+		pass.draw(1, 1, 0, 0);
+	};
+	const bundle = device.createRenderBundleEncoder({ colorFormats: ['rgba8unorm'] });
+	draws(bundle, 4);
+	const finished = bundle.finish();
+	const out = await pixels(device, (pass) => {
+		draws(pass, 0);
+		pass.executeBundles([finished]);
+	});
+	assert.deepEqual(out, Array.from({ length: 8 }, (_, i) => [255, i, 0, 255]));
+
+	const result = createBuffer(device, { size: 8, usage: BufferUsage.STORAGE | BufferUsage.COPY_SRC });
+	const groupLayout = device.createBindGroupLayout({ entries: [{ binding: 0, visibility: ShaderStage.COMPUTE, buffer: { type: 'storage' } }] });
+	const compute = device.createComputePipeline({
+		layout: device.createPipelineLayout({ bindGroupLayouts: [groupLayout], immediateSize: 8 }),
+		compute: {
+			module: device.createShaderModule({
+				code: `var<immediate> step: vec2<u32>;
+@group(0) @binding(0) var<storage, read_write> result: array<u32, 2>;
+@compute @workgroup_size(1) fn main() { result[step.x] = step.y; }`,
+			}),
+			entryPoint: 'main',
+		},
+	});
+	const encoder = device.createCommandEncoder(undefined);
+	const pass = encoder.beginComputePass(undefined);
+	pass.setPipeline(compute);
+	pass.setBindGroup(0, device.createBindGroup({ layout: groupLayout, entries: [{ binding: 0, resource: { buffer: result, offset: 0, size: 8 } }] }));
+	for (const [i, value] of [7, 8].entries()) {
+		pass.setImmediates(0, new Uint32Array([i, value]), 0, 8);
+		pass.dispatchWorkgroups(1, 1, 1);
+	}
+	end(pass);
+	submit(device.queue, [finish(encoder)]);
+	assert.deepEqual(Array.from(new Uint32Array((await readBuffer(device, result, 8)).buffer)), [7, 8]);
+	assert.deepEqual(watched.errors, []);
+});
+
+test('multiDrawIndirect, with the count from the CPU and from a buffer', async (t) => {
+	if (skip || !adapter.features.has('multi-draw-indirect')) return t.skip(skip || 'no indirect draws');
+	const counted = adapter.features.has('multi-draw-indirect-count');
+	const indirect = await requestDevice(adapter, { requiredFeatures: counted ? ['multi-draw-indirect-count'] : [] });
+	const watched = watch(indirect);
+	const INDIRECT = 0x100;
+	const pipeline = pointPipeline(indirect, `${pointVS}\n@fragment fn fs(v: V) -> @location(0) vec4<f32> { return vec4<f32>(1.0); }`);
+	const args = createBuffer(indirect, { size: 16 * 4, usage: INDIRECT | BufferUsage.COPY_DST });
+	writeBuffer(indirect.queue, args, 0, new Uint32Array([0, 2, 4, 6].flatMap((first) => [1, 1, first, 0])));
+	const indexed = createBuffer(indirect, { size: 20 * 4, usage: INDIRECT | BufferUsage.COPY_DST });
+	writeBuffer(indirect.queue, indexed, 0, new Uint32Array([1, 3, 5, 7].flatMap((first) => [1, 1, first, 0, 0])));
+	const indices = createBuffer(indirect, { size: 32, usage: BufferUsage.INDEX | BufferUsage.COPY_DST });
+	writeBuffer(indirect.queue, indices, 0, new Uint32Array([0, 1, 2, 3, 4, 5, 6, 7]));
+	const count = createBuffer(indirect, { size: 8, usage: INDIRECT | BufferUsage.COPY_DST });
+	writeBuffer(indirect.queue, count, 0, new Uint32Array([0, 2]));
+	const drawn = async (...rest) => {
+		const out = await pixels(indirect, (pass) => {
+			pass.setPipeline(pipeline);
+			pass.setIndexBuffer(indices, 1, 0, 32);
+			// On D3D12 vertex_index leaves out firstVertex when the count comes from a buffer.
+			if (rest.length === 1) pass.multiDrawIndirect(args, 0, ...rest);
+			pass.multiDrawIndexedIndirect(indexed, 0, ...rest);
+		});
+		return out.flatMap(([r], i) => (r ? [i] : []));
+	};
+	assert.deepEqual(await drawn(4), [0, 1, 2, 3, 4, 5, 6, 7]);
+	assert.deepEqual(await drawn(1), [0, 1]);
+	if (counted) assert.deepEqual(await drawn(4, count, 4), [1, 3]);
+	assert.deepEqual(watched.errors, []);
+	indirect.destroy();
+});
+
+test('subgroups: sums, scans and the elected invocation', async (t) => {
+	if (skip || !adapter.features.has('subgroups')) return t.skip(skip || 'no subgroups');
+	const withSubgroups = await requestDevice(adapter, { requiredFeatures: ['subgroups'] });
+	const watched = watch(withSubgroups);
+	assert.ok(withSubgroups.features.has('subgroups'));
+	const module = withSubgroups.createShaderModule({
+		code: `enable subgroups;
+@group(0) @binding(0) var<storage, read_write> data: array<vec4<u32>, 64>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(subgroup_size) size: u32, @builtin(subgroup_invocation_id) lane: u32) {
+  data[id.x] = vec4<u32>(subgroupAdd(1u), subgroupExclusiveAdd(1u), select(0u, 1u, subgroupElect()), lane);
+}`,
+	});
+	const pipeline = withSubgroups.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' } });
+	const storage = createBuffer(withSubgroups, { size: 1024, usage: BufferUsage.STORAGE | BufferUsage.COPY_SRC });
+	const encoder = withSubgroups.createCommandEncoder(undefined);
+	const pass = encoder.beginComputePass(undefined);
+	pass.setPipeline(pipeline);
+	pass.setBindGroup(0, withSubgroups.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: storage, offset: 0, size: 1024 } }] }));
+	pass.dispatchWorkgroups(1, 1, 1);
+	end(pass);
+	submit(withSubgroups.queue, [finish(encoder)]);
+	const out = new Uint32Array((await readBuffer(withSubgroups, storage, 1024)).buffer);
+	assert.deepEqual(watched.errors, []);
+	const { subgroupMinSize, subgroupMaxSize } = adapter.requestAdapterInfo();
+	let expectedElected = 0;
+	let elected = 0;
+	for (let i = 0; i < 64; i++) {
+		const [count, before, elect] = out.subarray(i * 4);
+		assert.ok(count >= 1 && count <= subgroupMaxSize && subgroupMinSize <= subgroupMaxSize);
+		assert.ok(before < count);
+		assert.equal(elect, before === 0 ? 1 : 0);
+		elected += elect;
+		expectedElected += 1 / count;
+	}
+	assert.equal(elected, Math.round(expectedElected));
+	withSubgroups.destroy();
+});
+
+test('a device made without the native features has none of them, and standard calls still work', async (t) => {
+	if (skip) return t.skip(skip);
+	const standard = await requestDevice(adapter, { requiredFeatures: ['push-constants', 'no-such-feature'] });
+	for (const name of ['subgroups', ...BINDLESS, 'buffer-binding-array', 'multi-draw-indirect-count']) assert.ok(!standard.features.has(name), name);
+
+	standard.pushErrorScope('validation');
+	standard.createShaderModule({ code: 'enable subgroups;\n@compute @workgroup_size(1) fn main() {}' });
+	assert.equal((await popErrorScope(standard)).type, 3);
+
+	standard.pushErrorScope('validation');
+	standard.createBindGroupLayout({ entries: [{ binding: 0, visibility: ShaderStage.FRAGMENT, texture: {}, count: 4 }] });
+	assert.equal((await popErrorScope(standard)).type, 3);
+
+	const layout = standard.createPipelineLayout({ bindGroupLayouts: [] });
+	const pipeline = pointPipeline(standard, `${pointVS}\n@fragment fn fs(v: V) -> @location(0) vec4<f32> { return vec4<f32>(1.0, 0.0, 0.0, 1.0); }`, layout);
+	const out = await pixels(standard, (pass) => {
+		pass.setPipeline(pipeline);
+		pass.draw(8, 1, 0, 0);
+	});
+	assert.deepEqual(out, Array.from({ length: 8 }, () => [255, 0, 0, 255]));
+	standard.destroy();
 });
 
 test('released handles: destroy() on encoders, passes, buffers, views, textures', (t) => {

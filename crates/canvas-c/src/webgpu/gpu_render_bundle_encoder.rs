@@ -479,3 +479,24 @@ pub unsafe extern "C" fn canvas_native_webgpu_render_bundle_encoder_release(
     }
     Arc::decrement_strong_count(render_bundle);
 }
+
+/// `size` bytes of `data`, a multiple of 4, from `range_offset` of the pipeline's `var<immediate>`.
+#[no_mangle]
+pub unsafe extern "C" fn canvas_native_webgpu_render_bundle_encoder_set_immediates(
+    render_bundle: *const CanvasGPURenderBundleEncoder,
+    range_offset: u32,
+    data: *const u8,
+    size: usize,
+) {
+    if render_bundle.is_null() || data.is_null() || size == 0 || size % 4 != 0 {
+        return;
+    }
+    let data = ptr_into_slice(data, size);
+    let encoder = (*render_bundle).encoder;
+    if encoder.is_null() {
+        return;
+    }
+    if let Some(encoder) = (*encoder).and_then(|encoder| encoder.as_mut()) {
+        encoder.set_immediates(range_offset, data);
+    }
+}

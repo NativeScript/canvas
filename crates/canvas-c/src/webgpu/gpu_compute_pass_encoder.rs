@@ -239,3 +239,20 @@ pub unsafe extern "C" fn canvas_native_webgpu_compute_pass_encoder_set_pipeline(
 
         compute_pass.set_pipeline(pipeline_id);}
 }
+
+/// `size` bytes of `data`, a multiple of 4, from `range_offset` of the pipeline's `var<immediate>`.
+#[no_mangle]
+pub unsafe extern "C" fn canvas_native_webgpu_compute_pass_encoder_set_immediates(
+    compute_pass: *const CanvasGPUComputePassEncoder,
+    range_offset: u32,
+    data: *const u8,
+    size: usize,
+) {
+    if compute_pass.is_null() || data.is_null() || size == 0 || size % 4 != 0 {
+        return;
+    }
+    let data = ptr_into_slice(data, size);
+    if let Some(pass) = (*compute_pass).pass.lock().as_mut() {
+        pass.set_immediates(range_offset, data);
+    }
+}

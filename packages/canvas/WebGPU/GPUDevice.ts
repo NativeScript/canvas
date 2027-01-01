@@ -271,8 +271,9 @@ export class GPUDevice extends EventTarget {
 		});
 	}
 
-	createPipelineLayout(descriptor: { bindGroupLayouts: GPUBindGroupLayout[]; label?: string }) {
-		const desc: { bindGroupLayouts: GPUBindGroupLayout[]; label?: string } = {
+	createPipelineLayout(descriptor: { bindGroupLayouts: GPUBindGroupLayout[]; label?: string; immediateSize?: number }) {
+		const desc: { bindGroupLayouts: GPUBindGroupLayout[]; label?: string; immediateSize?: number } = {
+			immediateSize: descriptor.immediateSize ?? 0,
 			bindGroupLayouts: descriptor.bindGroupLayouts.map((layout) => {
 				return layout[native_];
 			}),

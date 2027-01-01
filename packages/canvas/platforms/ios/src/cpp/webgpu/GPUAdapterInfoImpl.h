@@ -48,6 +48,12 @@ public:
     static void GetVendor(v8::Local<v8::Name> name,
                           const v8::PropertyCallbackInfo<v8::Value> &info);
 
+    static void GetSubgroupMinSize(v8::Local<v8::Name> name,
+                                   const v8::PropertyCallbackInfo<v8::Value> &info);
+
+    static void GetSubgroupMaxSize(v8::Local<v8::Name> name,
+                                   const v8::PropertyCallbackInfo<v8::Value> &info);
+
 
 private:
     ArcHandle<CanvasGPUAdapterInfo, canvas_native_webgpu_adapter_info_release> info_;

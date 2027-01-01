@@ -4,7 +4,6 @@ use std::{
     os::raw::c_char,
 };
 
-use wgpu_core::binding_model::{BindGroupEntry, BufferBinding};
 use wgt::{
     AddressMode, BindGroupLayoutEntry, BufferBindingType, CompareFunction, FilterMode,
     QueryType, SamplerBindingType, StorageTextureAccess, TextureFormat, TextureSampleType,
@@ -1948,24 +1947,6 @@ pub struct CanvasBufferBinding {
     pub size: i64,
 }
 
-impl Into<BufferBinding> for CanvasBufferBinding {
-    fn into(self) -> BufferBinding {
-        let buffer = unsafe { &*self.buffer };
-        let buffer_id = Arc::clone(&buffer.buffer);
-        BufferBinding {
-            buffer: buffer_id,
-            offset: self.offset.try_into().unwrap_or_default(),
-            // size <= 0 means "bind to end of buffer" (WebGPU spec: undefined size).
-            // Some(0) is explicitly invalid in wgpu and triggers BindingZeroSize.
-            size: if self.size > 0 {
-                Some(self.size as u64)
-            } else {
-                None
-            },
-        }
-    }
-}
-
 #[repr(C)]
 #[derive(Debug)]
 pub enum CanvasBindGroupEntryResource {
@@ -1974,6 +1955,15 @@ pub enum CanvasBindGroupEntryResource {
     TextureView(*const CanvasGPUTextureView),
     ExternalTexture(*const CanvasGPUExternalTexture),
     AccelerationStructure(*const super::gpu_acceleration_structure::CanvasGPUTlas),
+    Array(CanvasBindingArray),
+}
+
+/// Buffers, samplers or texture views, all of one kind.
+#[repr(C)]
+#[derive(Debug)]
+pub struct CanvasBindingArray {
+    pub resources: *const CanvasBindGroupEntryResource,
+    pub size: usize,
 }
 
 #[repr(C)]
@@ -1981,49 +1971,6 @@ pub enum CanvasBindGroupEntryResource {
 pub struct CanvasBindGroupEntry {
     pub binding: u32,
     pub resource: CanvasBindGroupEntryResource,
-}
-
-impl Into<BindGroupEntry<'static>> for CanvasBindGroupEntry {
-    fn into(self) -> BindGroupEntry<'static> {
-        match self.resource {
-            CanvasBindGroupEntryResource::Buffer(buffer) => BindGroupEntry {
-                binding: self.binding,
-                resource: wgpu_core::binding_model::BindingResource::Buffer(buffer.into()),
-            },
-            CanvasBindGroupEntryResource::Sampler(sampler) => {
-                let sampler = unsafe { &*sampler };
-                let sampler_id = Arc::clone(&sampler.sampler);
-                BindGroupEntry {
-                    binding: self.binding,
-                    resource: wgpu_core::binding_model::BindingResource::Sampler(sampler_id),
-                }
-            }
-            CanvasBindGroupEntryResource::TextureView(view) => {
-                let view = unsafe { &*view };
-                let view_id = Arc::clone(&view.texture_view);
-                BindGroupEntry {
-                    binding: self.binding,
-                    resource: wgpu_core::binding_model::BindingResource::TextureView(view_id),
-                }
-            }
-            CanvasBindGroupEntryResource::ExternalTexture(texture) => {
-                let texture = unsafe { &*texture };
-                BindGroupEntry {
-                    binding: self.binding,
-                    resource: texture.binding_resource(),
-                }
-            }
-            CanvasBindGroupEntryResource::AccelerationStructure(tlas) => {
-                let tlas = unsafe { &*tlas };
-                BindGroupEntry {
-                    binding: self.binding,
-                    resource: wgpu_core::binding_model::BindingResource::AccelerationStructure(
-                        tlas.raw(),
-                    ),
-                }
-            }
-        }
-    }
 }
 
 #[repr(C)]
@@ -2276,6 +2223,8 @@ pub struct CanvasBindGroupLayoutEntry {
     pub binding: u32,
     pub visibility: u32,
     pub binding_type: CanvasBindingType,
+    /// The length of a `binding_array`, 0 for a single resource.
+    pub count: u32,
 }
 
 impl Into<BindGroupLayoutEntry> for CanvasBindGroupLayoutEntry {
@@ -2319,7 +2268,7 @@ impl Into<BindGroupLayoutEntry> for CanvasBindGroupLayoutEntry {
                     }
                 }
             },
-            count: None, // native-only
+            count: std::num::NonZeroU32::new(self.count),
         }
     }
 }

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use canvas_c::webgpu::enums::{
   CanvasAccelerationStructureBindingLayout, CanvasAddressMode, CanvasBindGroupEntry,
-  CanvasBindGroupEntryResource,
+  CanvasBindGroupEntryResource, CanvasBindingArray,
   CanvasBindGroupLayoutEntry, CanvasBindingType, CanvasBufferBinding, CanvasBufferBindingLayout,
   CanvasBufferBindingType, CanvasFilterMode, CanvasOptionalCompareFunction,
   CanvasOptionalGPUTextureFormat, CanvasQueryType, CanvasSamplerBindingLayout,
@@ -38,7 +38,7 @@ use crate::gpu::compute_pipeline::g_p_u_compute_pipeline;
 use crate::gpu::external_texture::g_p_u_external_texture;
 use crate::gpu::limits::g_p_u_supported_limits;
 use crate::gpu::parse::{
-  array_field, as_bool, as_number, as_string, boolean, c_str, class, compare_function, downcast,
+  array, array_field, as_bool, as_number, as_string, boolean, c_str, class, compare_function, downcast,
   extent3d, field, is_object, label, number, string, take_string, texture_format,
   texture_format_field, texture_formats, type_error, type_of, uint32, view_dimension,
 };
@@ -275,41 +275,58 @@ fn bind_group_layout_entry(entry: &Unknown) -> Option<CanvasBindGroupLayoutEntry
     binding,
     visibility,
     binding_type,
+    count: number(entry, c"count").map_or(0, |n| n.max(0.) as u32),
   })
 }
 
 /// `ParseBindGroupEntries`: a sampler, texture view, external texture or TLAS, or
-/// `{ buffer, offset?, size? }` (a bare `GPUBuffer` is taken as the whole buffer).
-fn bind_group_entry(entry: &Unknown) -> Option<CanvasBindGroupEntry> {
+/// `{ buffer, offset?, size? }` (a bare `GPUBuffer` is taken as the whole buffer), or an array of
+/// those, which `arrays` keeps until the group is made.
+fn bind_group_entry(
+  entry: &Unknown,
+  arrays: &mut Vec<Vec<CanvasBindGroupEntryResource>>,
+) -> Option<CanvasBindGroupEntry> {
   let binding = number(entry, c"binding").map_or(0, |n| n.max(0.) as u32);
   let resource = field(entry, c"resource")?;
-  let resource = if let Some(sampler) = downcast::<g_p_u_sampler>(&resource) {
+  let resource = match array(&resource) {
+    Some(elements) => {
+      let elements: Vec<_> = elements.iter().filter_map(binding_resource).collect();
+      let (resources, size) = (elements.as_ptr(), elements.len());
+      arrays.push(elements);
+      CanvasBindGroupEntryResource::Array(CanvasBindingArray { resources, size })
+    }
+    None => binding_resource(&resource)?,
+  };
+  Some(CanvasBindGroupEntry { binding, resource })
+}
+
+fn binding_resource(resource: &Unknown) -> Option<CanvasBindGroupEntryResource> {
+  Some(if let Some(sampler) = downcast::<g_p_u_sampler>(resource) {
     CanvasBindGroupEntryResource::Sampler(Arc::as_ptr(&sampler.sampler))
-  } else if let Some(view) = downcast::<g_p_u_texture_view>(&resource) {
+  } else if let Some(view) = downcast::<g_p_u_texture_view>(resource) {
     let view = view.texture_view.ptr();
     if view.is_null() {
       return None;
     }
     CanvasBindGroupEntryResource::TextureView(view)
-  } else if let Some(texture) = downcast::<g_p_u_external_texture>(&resource) {
+  } else if let Some(texture) = downcast::<g_p_u_external_texture>(resource) {
     CanvasBindGroupEntryResource::ExternalTexture(Arc::as_ptr(&texture.texture))
-  } else if let Some(tlas) = downcast::<crate::gpu::acceleration_structure::g_p_u_tlas>(&resource) {
+  } else if let Some(tlas) = downcast::<crate::gpu::acceleration_structure::g_p_u_tlas>(resource) {
     CanvasBindGroupEntryResource::AccelerationStructure(Arc::as_ptr(&tlas.tlas))
-  } else if let Some(buffer) = downcast::<g_p_u_buffer>(&resource) {
+  } else if let Some(buffer) = downcast::<g_p_u_buffer>(resource) {
     CanvasBindGroupEntryResource::Buffer(CanvasBufferBinding {
       buffer: Arc::as_ptr(&buffer.buffer),
       offset: 0,
       size: -1,
     })
   } else {
-    let buffer = class::<g_p_u_buffer>(&resource, c"buffer")?;
+    let buffer = class::<g_p_u_buffer>(resource, c"buffer")?;
     CanvasBindGroupEntryResource::Buffer(CanvasBufferBinding {
       buffer: Arc::as_ptr(&buffer.buffer),
-      offset: number(&resource, c"offset").map_or(-1, |n| n as i64),
-      size: number(&resource, c"size").map_or(-1, |n| n as i64),
+      offset: number(resource, c"offset").map_or(-1, |n| n as i64),
+      size: number(resource, c"size").map_or(-1, |n| n as i64),
     })
-  };
-  Some(CanvasBindGroupEntry { binding, resource })
+  })
 }
 
 #[napi]
@@ -486,11 +503,12 @@ impl g_p_u_device {
     }
     let label = label(&descriptor);
     let layout = class::<g_p_u_bind_group_layout>(&descriptor, c"layout");
+    let mut arrays = Vec::new();
     let entries: Vec<CanvasBindGroupEntry> = array_field(&descriptor, c"entries")
       .unwrap_or_default()
       .iter()
       .filter(|entry| is_object(entry))
-      .filter_map(bind_group_entry)
+      .filter_map(|entry| bind_group_entry(entry, &mut arrays))
       .collect();
     let group = unsafe {
       canvas_c::webgpu::gpu_device::canvas_native_webgpu_device_create_bind_group(
@@ -625,7 +643,7 @@ impl g_p_u_device {
     })
   }
 
-  #[napi(ts_args_type = "descriptor: { label?: string, bindGroupLayouts: GPUBindGroupLayout[] }")]
+  #[napi(ts_args_type = "descriptor: { label?: string, bindGroupLayouts: GPUBindGroupLayout[], immediateSize?: number }")]
   pub fn create_pipeline_layout(&self, descriptor: Unknown) -> Option<g_p_u_pipeline_layout> {
     if !is_object(&descriptor) {
       return None;
@@ -647,6 +665,7 @@ impl g_p_u_device {
           layouts.as_ptr()
         },
         layouts.len(),
+        number(&descriptor, c"immediateSize").map_or(0, |n| n.max(0.) as u32),
       )
     };
     (!layout.is_null()).then(|| g_p_u_pipeline_layout {

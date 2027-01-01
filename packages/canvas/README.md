@@ -331,6 +331,41 @@ fn hit(origin: vec3f, dir: vec3f) -> RayIntersection {
 
 `tools/demo/canvas/webgpu/rayQuery.ts` traces shadows and reflections with it.
 
+### Bindless textures, immediates and multi-draw (native)
+
+These let one pipeline and one bind group draw many different objects. Check `adapter.features` first and name what you use in `requiredFeatures`.
+
+| | Feature |
+| --- | --- |
+| Arrays of textures and samplers in one binding | `texture-binding-array`, and `sampled-texture-and-storage-buffer-array-non-uniform-indexing` to index them per pixel |
+| Arrays of storage buffers | `buffer-binding-array` and `storage-resource-binding-array` |
+| `setImmediates(rangeOffset, data, dataOffset?, size?)` on every pass and bundle encoder | always on where `device.features` has `immediates` |
+| `multiDrawIndirect` and `multiDrawIndexedIndirect` | `multi-draw-indirect`, always on where listed |
+| The same with the count in a buffer: `(args, offset, maxDrawCount, countBuffer, countOffset)` | `multi-draw-indirect-count`, not on Metal |
+
+On Direct3D 12, draws that take their count from a buffer leave `firstVertex` and `firstInstance` out of `vertex_index` and `instance_index`. Use indexed draws and `firstIndex` there.
+
+```ts
+const layout = device.createBindGroupLayout({
+	entries: [{ binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: {}, count: 256 }],
+});
+const group = device.createBindGroup({ layout, entries: [{ binding: 0, resource: textureViews }] });
+const pipelineLayout = device.createPipelineLayout({ bindGroupLayouts: [layout], immediateSize: 4 });
+
+pass.setImmediates(0, new Uint32Array([material]));
+```
+
+```wgsl
+enable wgpu_binding_array;
+
+@group(0) @binding(0) var textures: binding_array<texture_2d<f32>, 256>;
+var<immediate> material: u32;
+```
+
+### Subgroups
+
+`subgroups` works as in the [spec](https://www.w3.org/TR/webgpu/#subgroups): request the feature, start the shader with `enable subgroups;`, and read the possible sizes from `adapter.info.subgroupMinSize` and `subgroupMaxSize`.
+
 ## API
 
 - 2D Similar to -> the [Web Spec](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D)

@@ -10,6 +10,35 @@
 #include "GPUQuerySetImpl.h"
 #include "GPUBindGroupImpl.h"
 
+static void SetImmediateBytes(GPURenderPassEncoderImpl *encoder, uint32_t rangeOffset,
+                              const v8::Local<v8::Value> &data, double offset, double size) {
+    WithByteRange(data, offset, size, [&](const uint8_t *bytes, size_t len) {
+        canvas_native_webgpu_render_pass_encoder_set_immediates(encoder->GetPass(), rangeOffset,
+                                                           bytes, len);
+    });
+}
+
+static void FastSetImmediates(v8::Local<v8::Object> receiver_obj, uint32_t rangeOffset,
+                              v8::Local<v8::Value> data, double offset, double size) {
+    auto *ptr = GPURenderPassEncoderImpl::GetPointer(receiver_obj);
+    if (ptr != nullptr) {
+        SetImmediateBytes(ptr, rangeOffset, data, offset, size);
+    }
+}
+
+static v8::CFunction fast_set_immediates_ = v8::CFunction::Make(FastSetImmediates);
+
+/// `setImmediates(rangeOffset, data, dataOffset, size)`, the last two in bytes.
+static void SetImmediates(const v8::FunctionCallbackInfo<v8::Value> &args) {
+    auto *ptr = GPURenderPassEncoderImpl::GetPointer(args.This());
+    if (ptr == nullptr || !args[3]->IsNumber()) {
+        return;
+    }
+    auto context = args.GetIsolate()->GetCurrentContext();
+    SetImmediateBytes(ptr, args[0]->Uint32Value(context).FromMaybe(0), args[1],
+                      args[2]->NumberValue(context).FromMaybe(0), args[3].As<v8::Number>()->Value());
+}
+
 GPURenderPassEncoderImpl::GPURenderPassEncoderImpl(const CanvasGPURenderPassEncoder *pass) : pass_(
         pass) {}
 
@@ -371,6 +400,8 @@ v8::Local<v8::FunctionTemplate> GPURenderPassEncoderImpl::GetCtor(v8::Isolate *i
     SetFastMethod(isolate, tmpl, "setIndexBuffer", SetIndexBuffer, &fast_set_index_buffer_,
                   v8::Local<v8::Value>());
 
+    SetFastMethod(isolate, tmpl, "setImmediates", SetImmediates, &fast_set_immediates_,
+                  v8::Local<v8::Value>());
     SetFastMethod(isolate, tmpl, "setPipeline", SetPipeline, &fast_set_pipeline_,
                   v8::Local<v8::Value>());
     SetFastMethod(isolate, tmpl, "setScissorRect", SetScissorRect, &fast_set_scissor_rect_,
@@ -572,9 +603,16 @@ GPURenderPassEncoderImpl::MultiDrawIndexedIndirect(
         auto indirectBuffer = GPUBufferImpl::GetPointer(indirectBufferVal.As<v8::Object>());
         uint64_t offset = (uint64_t) indirectOffsetVal->NumberValue(context).FromJust();
         uint32_t count = countVal->Uint32Value(context).FromJust();
-        canvas_native_webgpu_render_pass_encoder_multi_draw_indexed_indirect(ptr->GetPass(),
-                                                                             indirectBuffer->GetGPUBuffer(),
-                                                                             offset, count);
+        if (GetNativeType(args[3]) == NativeType::GPUBuffer) {
+            auto countBuffer = GPUBufferImpl::GetPointer(args[3].As<v8::Object>());
+            canvas_native_webgpu_render_pass_encoder_multi_draw_indexed_indirect_count(
+                    ptr->GetPass(), indirectBuffer->GetGPUBuffer(), offset,
+                    countBuffer->GetGPUBuffer(),
+                    (uint64_t) args[4]->NumberValue(context).FromMaybe(0), count);
+        } else {
+            canvas_native_webgpu_render_pass_encoder_multi_draw_indexed_indirect(
+                    ptr->GetPass(), indirectBuffer->GetGPUBuffer(), offset, count);
+        }
     }
 
 
@@ -628,9 +666,16 @@ GPURenderPassEncoderImpl::MultiDrawIndirect(const v8::FunctionCallbackInfo<v8::V
         auto indirectBuffer = GPUBufferImpl::GetPointer(indirectBufferVal.As<v8::Object>());
         uint64_t offset = (uint64_t) indirectOffsetVal->NumberValue(context).FromJust();
         uint32_t count = countVal->Uint32Value(context).FromJust();
-        canvas_native_webgpu_render_pass_encoder_multi_draw_indirect(ptr->GetPass(),
-                                                                     indirectBuffer->GetGPUBuffer(),
-                                                                     offset, count);
+        if (GetNativeType(args[3]) == NativeType::GPUBuffer) {
+            auto countBuffer = GPUBufferImpl::GetPointer(args[3].As<v8::Object>());
+            canvas_native_webgpu_render_pass_encoder_multi_draw_indirect_count(
+                    ptr->GetPass(), indirectBuffer->GetGPUBuffer(), offset,
+                    countBuffer->GetGPUBuffer(),
+                    (uint64_t) args[4]->NumberValue(context).FromMaybe(0), count);
+        } else {
+            canvas_native_webgpu_render_pass_encoder_multi_draw_indirect(
+                    ptr->GetPass(), indirectBuffer->GetGPUBuffer(), offset, count);
+        }
     }
 
 

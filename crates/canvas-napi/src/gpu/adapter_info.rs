@@ -27,4 +27,14 @@ impl g_p_u_adapter_info {
   pub fn get_vendor(&self) -> &str {
     self.info.vendor()
   }
+
+  #[napi(getter, js_name = "subgroupMinSize")]
+  pub fn get_subgroup_min_size(&self) -> u32 {
+    self.info.subgroup_min_size()
+  }
+
+  #[napi(getter, js_name = "subgroupMaxSize")]
+  pub fn get_subgroup_max_size(&self) -> u32 {
+    self.info.subgroup_max_size()
+  }
 }

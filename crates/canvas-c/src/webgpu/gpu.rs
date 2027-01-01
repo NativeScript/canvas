@@ -305,7 +305,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_request_adapter(
         let found = headset.unwrap_or_else(|| Some((any_adapter().ok()?, Vec::new())));
 
         let adapter = found.map(|(adapter, xr_extensions)| {
-            let mut features = build_features(adapter.features());
+            let mut features = build_features(adapter.features(), &adapter);
             // Only the GL backend is limited to compatibility.
             let feature_level = if adapter.get_info().backend == wgt::Backend::Gl {
                 options.feature_level

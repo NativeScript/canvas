@@ -13,7 +13,8 @@ use wgt::{Features, PrimitiveTopology};
 use crate::buffers::StringBuffer;
 use crate::webgpu::enums::{
     CanvasAddressMode, CanvasBindGroupEntry, CanvasBindGroupEntryResource,
-    CanvasBindGroupLayoutEntry, CanvasFilterMode, CanvasOptionalBool,
+    CanvasBindingArray, CanvasBindGroupLayoutEntry, CanvasBufferBinding,
+    CanvasFilterMode, CanvasOptionalBool,
     CanvasOptionalCompareFunction, CanvasOptionalGPUTextureFormat, CanvasOptionalPrimitiveTopology,
     CanvasQueryType, SurfaceGetCurrentTextureStatus,
 };
@@ -328,6 +329,88 @@ impl Drop for CanvasGPUDevice {
     }
 }
 
+fn buffer_binding(buffer: &CanvasBufferBinding) -> BufferBinding {
+    BufferBinding {
+        buffer: Arc::clone(&unsafe { &*buffer.buffer }.buffer),
+        offset: buffer.offset.try_into().unwrap_or_default(),
+        // None is the rest of the buffer; wgpu rejects Some(0).
+        size: (buffer.size > 0).then_some(buffer.size as u64),
+    }
+}
+
+#[derive(Debug)]
+struct MixedBindingArrayError(u32);
+
+impl std::fmt::Display for MixedBindingArrayError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "The array at binding {} mixes kinds of resources, or has one that can't be in an array",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for MixedBindingArrayError {}
+
+impl wgt::error::WebGpuError for MixedBindingArrayError {
+    fn webgpu_error_type(&self) -> wgt::error::ErrorType {
+        wgt::error::ErrorType::Validation
+    }
+}
+
+/// An array binding of the first element's kind, and whether elements of another were left out.
+fn binding_array(
+    array: &CanvasBindingArray,
+) -> (wgpu_core::binding_model::BindingResource<'static>, bool) {
+    use wgpu_core::binding_model::BindingResource;
+    let elements: &[CanvasBindGroupEntryResource] = if array.size == 0 {
+        &[]
+    } else {
+        ptr_into_slice(array.resources, array.size)
+    };
+    let (resource, len) = match elements.first() {
+        Some(CanvasBindGroupEntryResource::Buffer(_)) => {
+            let buffers: Vec<_> = elements
+                .iter()
+                .filter_map(|element| match element {
+                    CanvasBindGroupEntryResource::Buffer(buffer) => Some(buffer_binding(buffer)),
+                    _ => None,
+                })
+                .collect();
+            let len = buffers.len();
+            (BindingResource::BufferArray(Cow::Owned(buffers)), len)
+        }
+        Some(CanvasBindGroupEntryResource::Sampler(_)) => {
+            let samplers: Vec<_> = elements
+                .iter()
+                .filter_map(|element| match element {
+                    CanvasBindGroupEntryResource::Sampler(sampler) => {
+                        Some(Arc::clone(&unsafe { &**sampler }.sampler))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let len = samplers.len();
+            (BindingResource::SamplerArray(Cow::Owned(samplers)), len)
+        }
+        _ => {
+            let views: Vec<_> = elements
+                .iter()
+                .filter_map(|element| match element {
+                    CanvasBindGroupEntryResource::TextureView(view) => {
+                        Some(Arc::clone(&unsafe { &**view }.texture_view))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let len = views.len();
+            (BindingResource::TextureViewArray(Cow::Owned(views)), len)
+        }
+    };
+    (resource, len != elements.len())
+}
+
 impl CanvasGPUDevice {
     pub fn label(&self) -> Option<Cow<'static, str>> {
         self.label.clone()
@@ -354,16 +437,7 @@ impl CanvasGPUDevice {
                 binding: entry.binding,
                 resource: match &entry.resource {
                     CanvasBindGroupEntryResource::Buffer(buffer) => {
-                        let buf = unsafe { &*buffer.buffer };
-                        wgpu_core::binding_model::BindingResource::Buffer(BufferBinding {
-                            buffer: Arc::clone(&buf.buffer),
-                            offset: buffer.offset.try_into().ok().unwrap_or_default(),
-                            size: if buffer.size > 0 {
-                                Some(buffer.size as u64)
-                            } else {
-                                None
-                            },
-                        })
+                        wgpu_core::binding_model::BindingResource::Buffer(buffer_binding(buffer))
                     }
                     CanvasBindGroupEntryResource::Sampler(sampler) => {
                         let sampler = unsafe { &**sampler };
@@ -388,6 +462,17 @@ impl CanvasGPUDevice {
                             );
                         }
                         wgpu_core::binding_model::BindingResource::AccelerationStructure(tlas.raw())
+                    }
+                    CanvasBindGroupEntryResource::Array(array) => {
+                        let (resource, mixed) = binding_array(array);
+                        if mixed {
+                            self.device.handle_error(
+                                MixedBindingArrayError(entry.binding),
+                                label.as_deref(),
+                                "GPUDevice.createBindGroup",
+                            );
+                        }
+                        resource
                     }
                 },
             })
@@ -516,7 +601,7 @@ pub extern "C" fn canvas_native_webgpu_device_get_features(
         return std::ptr::null_mut();
     }
     let device = unsafe { &*device };
-    let mut features = build_features(device.features());
+    let mut features = build_features(device.features(), &device.adapter);
     if device.feature_level != wgt::FeatureLevel::Compatibility {
         features.push("core-features-and-limits");
     }
@@ -996,15 +1081,21 @@ pub unsafe extern "C" fn canvas_native_webgpu_device_create_pipeline_layout(
     label: *const c_char,
     group_layouts: *const *const CanvasGPUBindGroupLayout,
     size: usize,
+    immediate_size: u32,
 ) -> *const CanvasGPUPipelineLayout {
-    if device.is_null() || group_layouts.is_null() || size == 0 {
+    if device.is_null() || (group_layouts.is_null() && size != 0) {
         return std::ptr::null_mut();
     }
     let label = ptr_into_label(label);
 
     let device = &*device;
 
-    let group_layouts = ptr_into_slice(group_layouts, size);
+    // A shader with no bindings has no group layouts.
+    let group_layouts = if size == 0 {
+        &[]
+    } else {
+        ptr_into_slice(group_layouts, size)
+    };
 
     let group_layouts = group_layouts
         .iter()
@@ -1021,7 +1112,7 @@ pub unsafe extern "C" fn canvas_native_webgpu_device_create_pipeline_layout(
     let desc = wgpu_core::binding_model::PipelineLayoutDescriptor {
         label,
         bind_group_layouts: Cow::Owned(group_layouts),
-        immediate_size: Default::default(),
+        immediate_size,
     };
 
     let pipeline_layout = device.device.create_pipeline_layout(&desc);

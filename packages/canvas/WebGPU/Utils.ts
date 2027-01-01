@@ -249,6 +249,20 @@ export function parseRenderPassDescriptor(value: GPURenderPassDescriptor) {
 	return desc;
 }
 
+function parseBindingResource(resource: any) {
+	if (resource instanceof GPUTextureView || resource instanceof GPUSampler || resource instanceof GPUExternalTexture || resource instanceof GPUTlas) {
+		return resource[native_];
+	}
+	if (resource instanceof GPUBuffer) {
+		return { buffer: resource[native_], offset: 0, size: resource.size };
+	}
+	if (resource?.buffer instanceof GPUBuffer) {
+		const offset = resource.offset ?? 0;
+		return { buffer: resource.buffer[native_], offset, size: resource.size ?? resource.buffer.size - offset };
+	}
+	return undefined;
+}
+
 export function parseBindGroupDescriptor(value: GPUBindGroupDescriptor) {
 	const desc: GPUBindGroupDescriptor = { layout: value.layout[native_], entries: [] };
 
@@ -258,24 +272,29 @@ export function parseBindGroupDescriptor(value: GPUBindGroupDescriptor) {
 
 	if (Array.isArray(value.entries)) {
 		for (const entry of value.entries) {
-			if (entry.resource instanceof GPUTextureView) {
-				desc.entries.push({ binding: entry.binding, resource: entry.resource[native_] });
-			} else if (entry.resource instanceof GPUSampler) {
-				desc.entries.push({ binding: entry.binding, resource: entry.resource[native_] });
-			} else if (entry.resource instanceof GPUExternalTexture) {
-				desc.entries.push({ binding: entry.binding, resource: entry.resource[native_] });
-			} else if (entry.resource instanceof GPUTlas) {
-				desc.entries.push({ binding: entry.binding, resource: entry.resource[native_] });
-			} else if (entry?.resource instanceof GPUBuffer) {
-				desc.entries.push({ binding: entry.binding, resource: { buffer: entry.resource[native_], offset: 0, size: entry.resource.size } });
-			} else if (entry?.resource?.buffer && entry?.resource?.buffer instanceof GPUBuffer) {
-				const offset = entry.resource.offset ?? 0;
-				desc.entries.push({ binding: entry.binding, resource: { buffer: entry.resource.buffer[native_], offset, size: entry.resource.size ?? entry.resource.buffer.size - offset } });
+			const resource = Array.isArray(entry.resource) ? entry.resource.map(parseBindingResource) : parseBindingResource(entry.resource);
+			if (resource) {
+				desc.entries.push({ binding: entry.binding, resource });
 			}
 		}
 	}
 
 	return desc;
+}
+
+/** `dataOffset` and `size` are in elements for a TypedArray and in bytes otherwise, as for `writeBuffer`. */
+export function setImmediates(encoder: any, rangeOffset: number, data: BufferSource, dataOffset = 0, size?: number) {
+	const elementSize = (data as any).BYTES_PER_ELEMENT ?? 1;
+	const offset = dataOffset * elementSize;
+	const bytes = size === undefined ? data.byteLength - offset : size * elementSize;
+	if (rangeOffset % 4 !== 0 || bytes % 4 !== 0 || offset < 0 || bytes < 0 || offset + bytes > data.byteLength) {
+		const error = new Error(`Failed to execute 'setImmediates': the offset and size must be multiples of 4 bytes, within the data`);
+		error.name = 'OperationError';
+		throw error;
+	}
+	if (bytes > 0) {
+		encoder.setImmediates(rangeOffset, data, offset, bytes);
+	}
 }
 
 export function parseComputePipelineDescriptor(value: GPUComputePipelineDescriptor) {

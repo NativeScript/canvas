@@ -3,6 +3,7 @@ import { GPUBindGroup } from './GPUBindGroup';
 import { GPUBuffer } from './GPUBuffer';
 import { GPURenderBundle } from './GPURenderBundle';
 import { GPURenderPipeline } from './GPURenderPipeline';
+import { setImmediates } from './Utils';
 
 export class GPURenderBundleEncoder {
 	[native_];
@@ -57,6 +58,11 @@ export class GPURenderBundleEncoder {
 		} else {
 			this[native_].setBindGroup(Number(index), group);
 		}
+	}
+
+	/** Sets the pipeline's `var<immediate>` from `rangeOffset` bytes on. Cheaper than a uniform buffer for a few bytes per draw. */
+	setImmediates(rangeOffset: number, data: BufferSource, dataOffset?: number, size?: number) {
+		setImmediates(this[native_], rangeOffset, data, dataOffset, size);
 	}
 
 	setIndexBuffer(buffer: GPUBuffer, indexFormat: 'uint16' | 'uint32', offset?: number, size?: number) {

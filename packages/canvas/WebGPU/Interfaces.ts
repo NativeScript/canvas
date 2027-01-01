@@ -217,7 +217,8 @@ export interface GPUBufferBinding {
 
 export interface GPUBindGroupEntry {
 	binding: number;
-	resource: GPUBindingResource;
+	/** An array fills a binding whose layout has a `count`. */
+	resource: GPUBindingResource | GPUBindingResource[];
 }
 
 export interface GPUBindGroupDescriptor {
@@ -260,6 +261,8 @@ export interface GPUBindGroupLayoutEntry {
 	buffer?: GPUBufferBindingLayout;
 	externalTexture?: GPUExternalTextureBindingLayout;
 	accelerationStructure?: GPUAccelerationStructureBindingLayout;
+	/** Length of a `binding_array<T, N>`. Non-standard: needs 'texture-binding-array' or 'buffer-binding-array'. */
+	count?: number;
 	sampler?: GPUSamplerBindingLayout;
 	storageTexture?: GPUStorageTextureBindingLayout;
 	texture?: GPUTextureBindingLayout;

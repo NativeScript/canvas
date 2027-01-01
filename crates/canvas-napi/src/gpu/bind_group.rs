@@ -5,6 +5,7 @@ use std::sync::Arc;
 #[napi]
 pub struct g_p_u_bind_group {
   pub(crate) group: Arc<canvas_c::webgpu::gpu_bind_group::CanvasGPUBindGroup>,
+  pub(crate) checked: crate::fast::Checked,
 }
 
 #[napi]

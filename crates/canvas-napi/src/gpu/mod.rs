@@ -40,6 +40,7 @@ pub mod context;
 pub(crate) mod device;
 pub(crate) mod enums;
 mod external_texture;
+pub(crate) mod fast;
 mod handle;
 mod limits;
 mod parse;

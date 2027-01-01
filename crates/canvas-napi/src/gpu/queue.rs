@@ -32,6 +32,7 @@ use crate::module::JsBytes;
 #[napi(js_name = "GPUQueue")]
 pub struct g_p_u_queue {
   pub(crate) queue: Arc<canvas_c::webgpu::gpu_queue::CanvasGPUQueue>,
+  pub(crate) checked: crate::fast::Checked,
 }
 
 type DoneCallback<'a> = Function<'a, (), UnknownReturnValue>;

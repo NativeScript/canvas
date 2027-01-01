@@ -6,6 +6,7 @@ use std::sync::Arc;
 #[napi]
 pub struct g_p_u_compute_pipeline {
   pub(crate) pipeline: Arc<canvas_c::webgpu::gpu_compute_pipeline::CanvasGPUComputePipeline>,
+  pub(crate) checked: crate::fast::Checked,
 }
 
 #[napi]

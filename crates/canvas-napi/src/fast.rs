@@ -1,5 +1,5 @@
-//! Raw Node-API callbacks for the hottest 2D and WebGL calls, installed over the napi-rs members on
-//! the class prototypes.
+//! Raw Node-API callbacks for the hottest 2D, WebGL and WebGPU (`gpu::fast`) calls, installed over
+//! the napi-rs members on the class prototypes.
 //!
 //! A napi-rs method or accessor creates a reference to `this` and registers a native borrow on
 //! every call: about 300 ns, four to five times the rest of a call like `fillRect`. These unwrap
@@ -41,7 +41,7 @@ thread_local! {
 /// its box to finalize it, so the address is kept here rather than taken in `drop`. Removal
 /// happens in the finalizer, before the box can be reused: an address in `CHECKED` is always a
 /// live wrapper of that type.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Checked(Cell<usize>);
 
 impl Drop for Checked {
@@ -60,13 +60,15 @@ pub(crate) trait Tracked: TypeTag + 'static {
 
 macro_rules! tracked {
   ($($type:ty => $field:tt),* $(,)?) => {
-    $(impl Tracked for $type {
-      fn checked(&self) -> &Checked {
+    $(impl $crate::fast::Tracked for $type {
+      fn checked(&self) -> &$crate::fast::Checked {
         &self.$field
       }
     })*
   };
 }
+pub(crate) use tracked;
+
 tracked!(
   CanvasRenderingContext2D => checked,
   web_g_l_rendering_context => checked,
@@ -94,13 +96,13 @@ unsafe fn check<T: Tracked>(env: sys::napi_env, value: sys::napi_value, data: *m
 }
 
 /// The native object behind `value` if it is a `T` wrapper.
-unsafe fn unwrap<T: Tracked>(env: sys::napi_env, value: sys::napi_value) -> Option<*mut T> {
+pub(crate) unsafe fn unwrap<T: Tracked>(env: sys::napi_env, value: sys::napi_value) -> Option<*mut T> {
   let data = unsafe { native(env, value) }?;
   (checked_type(data) == Some(TypeId::of::<T>()) || unsafe { check::<T>(env, value, data) }).then_some(data.cast())
 }
 
 /// `this` and up to `N` arguments (missing ones are `undefined`).
-unsafe fn call_info<const N: usize>(env: sys::napi_env, info: sys::napi_callback_info) -> (sys::napi_value, [sys::napi_value; N]) {
+pub(crate) unsafe fn call_info<const N: usize>(env: sys::napi_env, info: sys::napi_callback_info) -> (sys::napi_value, [sys::napi_value; N]) {
   let mut argc = N;
   let mut argv = [ptr::null_mut(); N];
   let mut this = ptr::null_mut();
@@ -113,7 +115,7 @@ unsafe fn call_info<const N: usize>(env: sys::napi_env, info: sys::napi_callback
   (this, argv)
 }
 
-unsafe fn illegal_invocation(env: sys::napi_env) -> sys::napi_value {
+pub(crate) unsafe fn illegal_invocation(env: sys::napi_env) -> sys::napi_value {
   unsafe { sys::napi_throw_type_error(env, ptr::null(), c"Illegal invocation".as_ptr()) };
   ptr::null_mut()
 }
@@ -689,7 +691,7 @@ webgl!(run_commands, 2, |env, gl, a| {
 
 type Callback = unsafe extern "C" fn(sys::napi_env, sys::napi_callback_info) -> sys::napi_value;
 
-enum Member {
+pub(crate) enum Member {
   Method(&'static CStr, Callback),
   Accessor(&'static CStr, Callback, Callback),
 }
@@ -814,6 +816,9 @@ pub fn install(env: sys::napi_env, exports: sys::napi_value) -> napi::Result<()>
     install_on(env, exports, c"WebGLRenderingContext", WEBGL)?;
     install_on(env, exports, c"WebGL2RenderingContext", WEBGL)?;
     install_on(env, exports, c"WebGL2RenderingContext", WEBGL2_ONLY)?;
+    for (class, members) in crate::gpu::fast::MEMBERS {
+      install_on(env, exports, class, members)?;
+    }
   }
   Ok(())
 }

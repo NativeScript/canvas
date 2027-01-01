@@ -53,6 +53,7 @@ const SAVE_DELAY: Duration = Duration::from_secs(1);
 /// pipeline the app ever made.
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 
+#[derive(Clone)]
 pub(crate) struct PipelineCache {
     cache: Arc<wgpu_core::pipeline::PipelineCache>,
     path: Option<PathBuf>,

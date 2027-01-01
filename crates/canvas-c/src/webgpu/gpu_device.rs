@@ -145,6 +145,9 @@ pub const DEFAULT_DEVICE_LOST_HANDLER: DeviceLostCallback = DeviceLostCallback {
 
 #[derive(Debug)]
 pub struct ErrorSinkRaw {
+    view: Arc<DeviceView>,
+    /// Every thread's view of the same device.
+    views: DeviceViews,
     scopes: Vec<ErrorScope>,
     uncaptured_handler: UncapturedErrorCallback,
     device_lost_handler: DeviceLostCallback,
@@ -152,6 +155,21 @@ pub struct ErrorSinkRaw {
     /// Mirrors the JS thread's error scopes for work that runs on the queue thread.
     open_scopes: Vec<Arc<super::queue_thread::ScopeSlot>>,
 }
+
+/// How one JS thread sees a device: where its uncaptured errors go.
+pub(crate) struct DeviceView {
+    timeline: Arc<super::queue_thread::Timeline>,
+    handler: parking_lot::Mutex<(GPUErrorCallback, usize)>,
+    sink: std::sync::OnceLock<std::sync::Weak<parking_lot::Mutex<ErrorSinkRaw>>>,
+}
+
+impl std::fmt::Debug for DeviceView {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DeviceView")
+    }
+}
+
+type DeviceViews = Arc<parking_lot::Mutex<Vec<std::sync::Weak<DeviceView>>>>;
 
 /// The device timeline every object of a device queues work on.
 pub(crate) fn timeline_of(sink: &ErrorSink) -> Arc<super::queue_thread::Timeline> {
@@ -174,16 +192,14 @@ pub(crate) fn scopes_of(sink: &ErrorSink) -> super::queue_thread::ScopeSnapshot 
     super::queue_thread::ScopeSnapshot(sink.lock().open_scopes.clone())
 }
 
-/// Routes wgpu errors raised on the queue thread to the scope that was open when
-/// the work was queued, or to `handler` on the JS thread.
-pub(crate) fn install_uncaptured_handler(
+/// Routes wgpu errors raised on a queue thread to the scope that was open when the work was
+/// queued, and uncaptured ones to the handler of the JS thread the work came from. Called once
+/// per wgpu device, which has a single handler for all threads.
+pub(crate) fn install_uncaptured_router(
     device: &Arc<wgpu_core::device::Device>,
     sink: &ErrorSink,
-    handler: GPUErrorCallback,
-    userdata: *mut c_void,
 ) {
-    let timeline = timeline_of(sink);
-    let userdata = userdata as usize;
+    let views = Arc::clone(&sink.lock().views);
     device.on_uncaptured_error(Arc::new(move |error: wgt::error::Error| {
         let Err(error) = super::queue_thread::capture(error) else {
             return;
@@ -194,7 +210,22 @@ pub(crate) fn install_uncaptured_handler(
             _ => CanvasGPUErrorType::Internal,
         };
         let msg = error.to_string().replace('\0', "<NUL>");
-        timeline.get().post_to_js(Box::new(move || {
+        let view = {
+            let views = views.lock();
+            let mut live = views.iter().filter_map(std::sync::Weak::upgrade);
+            let first = live.next();
+            match first {
+                Some(view) if view.timeline.serves_current_thread() => Some(view),
+                _ => live
+                    .find(|view| view.timeline.serves_current_thread())
+                    .or(first),
+            }
+        };
+        let Some(view) = view else {
+            return;
+        };
+        let (handler, userdata) = *view.handler.lock();
+        view.timeline.get().post_to_js(Box::new(move || {
             let msg = CString::new(msg).unwrap_or_else(|_| CString::new("webgpu error").unwrap());
             match handler {
                 Some(callback) => unsafe { callback(typ, msg.into_raw(), userdata as *mut c_void) },
@@ -220,13 +251,42 @@ impl PartialEq for CanvasGPUError {
 
 impl ErrorSinkRaw {
     pub(crate) fn new(device_lost_handler: DeviceLostCallback) -> ErrorSinkRaw {
+        Self::with_views(device_lost_handler, DeviceViews::default())
+    }
+
+    fn with_views(device_lost_handler: DeviceLostCallback, views: DeviceViews) -> ErrorSinkRaw {
+        let timeline = Arc::<super::queue_thread::Timeline>::default();
+        let view = Arc::new(DeviceView {
+            timeline: Arc::clone(&timeline),
+            handler: parking_lot::Mutex::new((None, 0)),
+            sink: std::sync::OnceLock::new(),
+        });
+        {
+            let mut views = views.lock();
+            views.retain(|view| view.strong_count() > 0);
+            views.push(Arc::downgrade(&view));
+        }
         ErrorSinkRaw {
+            view,
+            views,
             scopes: Vec::new(),
             uncaptured_handler: DEFAULT_UNCAPTURED_ERROR_HANDLER,
             device_lost_handler,
-            timeline: Arc::default(),
+            timeline,
             open_scopes: Vec::new(),
         }
+    }
+
+    pub(crate) fn into_sink(self) -> ErrorSink {
+        let sink = Arc::new(parking_lot::Mutex::new(self));
+        let _ = sink.lock().view.sink.set(Arc::downgrade(&sink));
+        sink
+    }
+
+    /// Another thread's sink for the same device.
+    pub(crate) fn view_of(sink: &ErrorSink) -> ErrorSink {
+        let views = Arc::clone(&sink.lock().views);
+        Self::with_views(DEFAULT_DEVICE_LOST_HANDLER, views).into_sink()
     }
 
     /// Only the first report counts: every later call on the device fails as lost too, and the
@@ -242,6 +302,13 @@ impl ErrorSinkRaw {
         if let Some(callback) = handler.callback {
             let message = CString::new(message.replace('\0', "<NUL>")).unwrap_or_default();
             unsafe { callback(reason as i32, message.into_raw(), handler.userdata) };
+        }
+    }
+
+    /// The default handler only logs, and a deliberate destroy is no error.
+    fn report_destroyed(&mut self) {
+        if !self.device_lost_handler.userdata.is_null() {
+            self.report_lost(wgt::DeviceLostReason::Destroyed, "Device was destroyed.");
         }
     }
 
@@ -426,10 +493,30 @@ impl CanvasGPUDevice {
     pub fn destroy(&self) {
         timeline_of(&self.error_sink).drain();
         self.device.destroy();
-        let mut sink = self.error_sink.lock();
-        // The default handler only logs, and a deliberate destroy is no error.
-        if !sink.device_lost_handler.userdata.is_null() {
-            sink.report_lost(wgt::DeviceLostReason::Destroyed, "Device was destroyed.");
+        let others: Vec<_> = {
+            let mut sink = self.error_sink.lock();
+            sink.report_destroyed();
+            let views = sink.views.lock();
+            let own = Arc::as_ptr(&sink.view);
+            views
+                .iter()
+                .filter_map(std::sync::Weak::upgrade)
+                .filter(|view| Arc::as_ptr(view) != own)
+                .collect()
+        };
+        // Destroyed for every thread that shares it, each told on its own loop.
+        for view in others {
+            let Some(sink) = view.sink.get().and_then(std::sync::Weak::upgrade) else {
+                continue;
+            };
+            let timeline = view.timeline.get();
+            if timeline.has_js_loop() {
+                timeline.post_to_js(Box::new(move || sink.lock().report_destroyed()));
+            } else {
+                // Its callbacks can be called from any thread there, and an idle one never
+                // comes back for what was posted.
+                sink.lock().report_destroyed();
+            }
         }
     }
 
@@ -794,7 +881,8 @@ pub unsafe extern "C" fn canvas_native_webgpu_device_set_uncaptured_error_callba
         error_sink.uncaptured_handler = UncapturedErrorCallback { callback, userdata };
     }
 
-    install_uncaptured_handler(&device.device, &device.error_sink, callback, userdata);
+    let view = Arc::clone(&device.error_sink.lock().view);
+    *view.handler.lock() = (callback, userdata as usize);
 }
 
 #[no_mangle]

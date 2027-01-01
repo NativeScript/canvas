@@ -11,6 +11,7 @@
 #include "V8BufferHelper.h"
 #include "CanvasSnapshot.h"
 #include "webxr/WebXRImpl.h"
+#include "webgpu/GPUShare.h"
 
 struct GLOptions {
 	int32_t version;
@@ -156,6 +157,7 @@ void CanvasJSIModule::install(v8::Isolate *isolate) {
 																																												 GPUSupportedLimitsImpl::Init(canvasMod, isolate);
 																																												 GPUDeviceImpl::Init(canvasMod, isolate);
 																																												 GPUQueueImpl::Init(canvasMod, isolate);
+																																												 InitGPUShare(canvasMod, isolate);
 
 																																												 // The count of canvases behind (canvas_native_canvases_behind), as memory JS reads every
 																																												 // frame without a call. The counter is static, so nothing frees it.

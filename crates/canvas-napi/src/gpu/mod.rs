@@ -54,6 +54,7 @@ mod render_pass_encoder;
 mod render_pipeline;
 mod sampler;
 mod shader_module;
+mod share;
 pub(crate) mod texture;
 mod texture_view;
 

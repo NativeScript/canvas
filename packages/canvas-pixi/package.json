@@ -36,5 +36,13 @@
 		"@nativescript/canvas-polyfill": "*",
 		"pixi.js": "~8.24.0",
 		"pixi-filters": "~6.1.5"
+	},
+	"peerDependencies": {
+		"@pixi/3d": "^0.2.1"
+	},
+	"peerDependenciesMeta": {
+		"@pixi/3d": {
+			"optional": true
+		}
 	}
 }

@@ -49,6 +49,7 @@ import { registerJoltSpec } from './jolt';
 import { registerRapier2DSpec } from './rapier2d';
 import { registerRapier3DSpec } from './rapier3d';
 import { registerThreeGPUBatchSpec } from './three-gpubatch';
+import { registerPixiGPUBatchSpec } from './pixi-gpubatch';
 
 declare const __WINDOWS__: boolean, __LINUX__: boolean, __HARMONYOS__: boolean;
 
@@ -78,6 +79,7 @@ export async function runSpecTests(group: SpecGroup = 'all') {
 	registerSvgSpec();
 	registerRapier3DSpec();
 	registerThreeGPUBatchSpec();
+	registerPixiGPUBatchSpec();
 	registerRapier2DSpec();
 	registerJoltSpec();
 	registerDracoSpec();

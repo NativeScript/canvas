@@ -629,6 +629,10 @@ export class Canvas extends CanvasBase {
 
 					this.__setThreadedWebGL(options);
 					this._canvas.initContext(type, opts.alpha, false, opts.depth, opts.failIfMajorPerformanceCaveat, opts.powerPreference, opts.premultipliedAlpha, opts.preserveDrawingBuffer, opts.stencil, opts.desynchronized, opts.xrCompatible, false, opts.colorSpace ?? 0);
+					// Mac Catalyst and visionOS have no OpenGL ES.
+					if (Number(this._canvas.nativeContext) === 0) {
+						return null;
+					}
 
 					this._webglContext = new (WebGLRenderingContext as any)(this._canvas, opts);
 					(this._webglContext as any)._canvas = this;
@@ -646,6 +650,9 @@ export class Canvas extends CanvasBase {
 
 					this.__setThreadedWebGL(options);
 					this._canvas.initContext(type, opts.alpha, false, opts.depth, opts.failIfMajorPerformanceCaveat, opts.powerPreference, opts.premultipliedAlpha, opts.preserveDrawingBuffer, opts.stencil, opts.desynchronized, opts.xrCompatible, false, opts.colorSpace ?? 0);
+					if (Number(this._canvas.nativeContext) === 0) {
+						return null;
+					}
 
 					this._webgl2Context = new (WebGL2RenderingContext as any)(this._canvas, opts);
 					(this._webgl2Context as any)._canvas = this;

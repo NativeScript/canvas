@@ -394,7 +394,7 @@ public class NSCCanvas: UIView {
 		case "experimental-webgl", "webgl":
 			version = 1
 			break
-		case "webgl2":
+		case "experimental-webgl2", "webgl2":
 			version = 2
 			break
 		default:

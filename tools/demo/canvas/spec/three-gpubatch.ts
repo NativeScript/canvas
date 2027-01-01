@@ -115,6 +115,36 @@ export function registerThreeGPUBatchSpec() {
 			renderer.dispose();
 		});
 
+		test('GPUBatch draws what is outside the area of the shadow map', async () => {
+			const renderer = await makeRenderer();
+			const target = new THREE.RenderTarget(SIZE, SIZE);
+			const scene = new THREE.Scene();
+			const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+			camera.position.set(0, 0, 40);
+			const sun = new THREE.DirectionalLight(0xffffff, 3);
+			sun.position.set(0, 0, 30);
+			sun.castShadow = true;
+			Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 60 });
+			sun.shadow.camera.updateProjectionMatrix();
+			// Nothing else is in the scene, so the shadow map is rendered while the batch is being drawn.
+			const batch = new GPUBatch(new THREE.MeshStandardMaterial(), { maxInstances: 2, maxViews: 2 });
+			batch.castShadow = batch.receiveShadow = true;
+			const box = batch.addGeometry(new THREE.BoxGeometry(6, 6, 6));
+			for (const x of [0, 12]) batch.addInstance(box, new THREE.Matrix4().makeTranslation(x, 0, 0));
+			scene.add(sun, batch);
+			for (let frame = 0; frame < 2; frame++) {
+				batch.update(renderer, camera, [sun]);
+				renderer.setRenderTarget(target);
+				renderer.render(scene, camera);
+				const pixels = (await renderer.readRenderTargetPixelsAsync(target, 0, 0, SIZE, SIZE)) as Uint8Array;
+				const red = (x: number) => pixels[((SIZE / 2) * SIZE + x) * 4];
+				ok(red(SIZE / 2) > 40, `frame ${frame}: the box inside is drawn`);
+				ok(red(SIZE / 2 + 41) > 40, `frame ${frame}: the box outside is drawn`);
+			}
+			batch.dispose();
+			renderer.dispose();
+		});
+
 		test('materials with their own maps and values share a batch', async () => {
 			const renderer = await makeRenderer();
 			const target = new THREE.RenderTarget(SIZE, SIZE);

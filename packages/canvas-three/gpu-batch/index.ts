@@ -64,6 +64,7 @@ export class GPUBatch extends Mesh {
 
 	private _geometries: BatchGeometry[] = [];
 	private _levels: Level[] = [];
+	private _outerOffsets: (number | number[])[] = [];
 	private _sources: BufferGeometry[] = [];
 	private _count = 0;
 	private _built = false;
@@ -322,8 +323,14 @@ export class GPUBatch extends Mesh {
 
 	onBeforeRender = (_renderer: any, _scene: any, camera: Camera) => {
 		const view = this._views.indexOf(camera);
+		this._outerOffsets.push(this.geometry.indirectOffset);
 		// The last set of draws is every object, for cameras nothing was culled for.
 		this.geometry.indirectOffset = this._offsets[view === -1 ? this.maxViews : view];
+	};
+
+	// three.js renders shadow maps between this and the draw for the camera, which still needs its own offsets.
+	onAfterRender = () => {
+		this.geometry.indirectOffset = this._outerOffsets.pop()!;
 	};
 
 	private _build(renderer: any) {

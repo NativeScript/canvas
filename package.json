@@ -48,6 +48,7 @@
 		"@nativescript/webpack": "~5.0.24",
 		"@ngtools/webpack": "^19.0.0",
 		"@pixi-essentials/svg": "3.0.0",
+		"@pixi/3d": "0.2.1",
 		"@pixi/devtools": "~2.0.1",
 		"@types/three": "0.188.0",
 		"@xmldom/xmldom": ">=0.8.15",

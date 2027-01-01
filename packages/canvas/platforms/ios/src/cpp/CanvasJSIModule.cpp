@@ -1246,7 +1246,10 @@ void CanvasJSIModule::CreateWebGLContext(const v8::FunctionCallbackInfo<v8::Valu
 																										options.xrCompatible,
 																										false
 																										);
-		
+		if (ctx == nullptr) {
+			args.GetReturnValue().SetNull();
+			return;
+		}
 		auto renderingContext = WebGLRenderingContext::NewInstance(isolate,
 																															 new WebGLRenderingContext(
 																																												 ctx));
@@ -1274,7 +1277,10 @@ void CanvasJSIModule::CreateWebGLContext(const v8::FunctionCallbackInfo<v8::Valu
 																										options.xrCompatible,
 																										false
 																										);
-		
+		if (ctx == nullptr) {
+			args.GetReturnValue().SetNull();
+			return;
+		}
 		auto renderingContext = WebGLRenderingContext::NewInstance(isolate,
 																															 new WebGLRenderingContext(
 																																												 ctx));
@@ -1333,6 +1339,10 @@ void CanvasJSIModule::CreateWebGL2Context(const v8::FunctionCallbackInfo<v8::Val
 																										options.xrCompatible,
 																										false
 																										);
+		if (ctx == nullptr) {
+			args.GetReturnValue().SetNull();
+			return;
+		}
 		auto renderingContext = WebGL2RenderingContext::NewInstance(isolate,
 																																new WebGL2RenderingContext(
 																																													 ctx,
@@ -1360,7 +1370,10 @@ void CanvasJSIModule::CreateWebGL2Context(const v8::FunctionCallbackInfo<v8::Val
 																										options.xrCompatible,
 																										false
 																										);
-		
+		if (ctx == nullptr) {
+			args.GetReturnValue().SetNull();
+			return;
+		}
 		auto renderingContext = WebGL2RenderingContext::NewInstance(isolate,
 																																new WebGL2RenderingContext(
 																																													 ctx,

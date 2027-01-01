@@ -1,6 +1,10 @@
-import { BufferAttribute, BufferGeometry, Color, Frustum, Group, IndirectStorageBufferAttribute, Matrix4, Mesh, NodeMaterial, Object3D, Sphere, StorageBufferAttribute, Vector3, Vector4 } from 'three/webgpu';
+import { Box3, BufferAttribute, BufferGeometry, Color, Frustum, Group, IndirectStorageBufferAttribute, Matrix4, Mesh, NodeMaterial, Object3D, Sphere, StorageBufferAttribute, Vector3, Vector4 } from 'three/webgpu';
 import type { Camera, Light, LOD, Material } from 'three/webgpu';
 import * as TSL from 'three/tsl';
+import { GPUOcclusion } from './occlusion';
+
+export { GPUOcclusion } from './occlusion';
+export type { GPUOcclusionOptions } from './occlusion';
 
 // The typings of TSL can't follow nodes through storage structs and dynamic indices.
 const { Fn, If, Loop, atomicAdd, atomicLoad, atomicStore, distance, dot, float, instanceIndex, materialColor, mat3, max, normalLocal, positionLocal, step, storage, tangentLocal, uint, uniform, uniformArray, varying, vec3, vec4 } = TSL as any;
@@ -8,12 +12,16 @@ const { Fn, If, Loop, atomicAdd, atomicLoad, atomicStore, distance, dot, float, 
 const INDIRECT_STRIDE = 5;
 const MAX_LEVELS = 5;
 const NEVER = 1e30;
+/** vec4s per geometry: sphere, distances, range and first level, center and half size of the box. */
+const GEOMETRY_STRIDE = 5;
 
 export interface GPUBatchOptions {
 	/** The most objects the batch can hold. */
 	maxInstances: number;
 	/** The most cameras, shadow cameras included, objects are culled for. Others draw every object. */
 	maxViews?: number;
+	/** Leaves out what is behind other objects. Share it between the batches of a scene. */
+	occlusion?: GPUOcclusion;
 }
 
 export interface GPUBatchLevel {
@@ -27,6 +35,7 @@ interface BatchGeometry {
 	distances: number[];
 	maxDistance: number;
 	sphere: Sphere;
+	box: Box3;
 	instances: number;
 }
 
@@ -51,6 +60,7 @@ export class GPUBatch extends Mesh {
 	readonly isGPUBatch = true;
 	readonly maxInstances: number;
 	readonly maxViews: number;
+	readonly occlusion: GPUOcclusion | null;
 
 	private _geometries: BatchGeometry[] = [];
 	private _levels: Level[] = [];
@@ -68,6 +78,7 @@ export class GPUBatch extends Mesh {
 	private _visible: StorageBufferAttribute | null = null;
 	private _planes: Vector4[];
 	private _origins: Vector4[];
+	private _toClip = uniform(new Matrix4());
 	private _objectCount = uniform(0, 'uint');
 	private _viewCount = uniform(0, 'uint');
 	private _reset: any = null;
@@ -78,6 +89,7 @@ export class GPUBatch extends Mesh {
 		super(new BufferGeometry(), material);
 		this.maxInstances = options.maxInstances;
 		this.maxViews = options.maxViews ?? 4;
+		this.occlusion = options.occlusion ?? null;
 		this.frustumCulled = false;
 		this.matrixAutoUpdate = false;
 		this._matrices = new StorageBufferAttribute(new Float32Array(this.maxInstances * 16), 16);
@@ -106,14 +118,19 @@ export class GPUBatch extends Mesh {
 		}
 		const sphere = new Sphere();
 		sphere.makeEmpty();
+		const box = new Box3();
 		for (const level of levels) {
 			if (!level.geometry.boundingSphere) {
 				level.geometry.computeBoundingSphere();
 			}
+			if (!level.geometry.boundingBox) {
+				level.geometry.computeBoundingBox();
+			}
 			sphere.union(level.geometry.boundingSphere!);
+			box.union(level.geometry.boundingBox!);
 		}
 		const id = this._geometries.length;
-		this._geometries.push({ firstLevel: this._levels.length, distances: levels.slice(1).map((level) => level.distance ?? 0), maxDistance, sphere, instances: 0 });
+		this._geometries.push({ firstLevel: this._levels.length, distances: levels.slice(1).map((level) => level.distance ?? 0), maxDistance, sphere, box, instances: 0 });
 		for (const level of levels) {
 			this._levels.push({ geometry: id, indexStart: 0, indexCount: 0 });
 			this._sources.push(level.geometry);
@@ -202,12 +219,7 @@ export class GPUBatch extends Mesh {
 		if (this._drawsDirty) {
 			this._writeDraws();
 		}
-		if (this._dirty.to >= 0) {
-			this._matrices.clearUpdateRanges();
-			this._matrices.addUpdateRange(this._dirty.from * 16, (this._dirty.to - this._dirty.from + 1) * 16);
-			this._matrices.needsUpdate = true;
-			this._dirty = { from: Infinity, to: -1 };
-		}
+		this._upload();
 
 		camera.updateWorldMatrix(true, false);
 		camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
@@ -237,13 +249,33 @@ export class GPUBatch extends Mesh {
 		this._viewCount.value = this._views.length;
 		this._objectCount.value = this._count;
 
+		// Draws what was visible before the draws are reset.
+		this.occlusion?._update(renderer, camera, this);
 		renderer.compute(this._reset);
 		renderer.compute(this._cull, [Math.max(1, Math.ceil(this._count / 64)), 1, 1]);
+	}
+
+	/** @internal */
+	_upload() {
+		if (this._dirty.to >= 0) {
+			this._matrices.clearUpdateRanges();
+			this._matrices.addUpdateRange(this._dirty.from * 16, (this._dirty.to - this._dirty.from + 1) * 16);
+			this._matrices.needsUpdate = true;
+			this._dirty = { from: Infinity, to: -1 };
+		}
+	}
+
+	/** @internal */
+	_seenDraws(): number[] {
+		return this._offsets[0];
 	}
 
 	private _addView(camera: Camera) {
 		const view = this._views.length;
 		_matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+		if (view === 0) {
+			(this._toClip.value as Matrix4).copy(_matrix);
+		}
 		_frustum.setFromProjectionMatrix(_matrix, camera.coordinateSystem, (camera as any).reversedDepth);
 		for (let i = 0; i < 6; i++) {
 			const { normal, constant } = _frustum.planes[i];
@@ -282,6 +314,7 @@ export class GPUBatch extends Mesh {
 
 		this._createCompute();
 		this.material = this._createMaterial(renderer, this.material as Material);
+		this.occlusion?._addBatch(this);
 	}
 
 	private _mergeGeometries() {
@@ -370,17 +403,20 @@ export class GPUBatch extends Mesh {
 		const planes = uniformArray(this._planes, 'vec4');
 		const origins = uniformArray(this._origins, 'vec4');
 
-		const spheres = new Float32Array(this._geometries.length * 12);
+		const bounds = new Float32Array(this._geometries.length * GEOMETRY_STRIDE * 4);
 		this._geometries.forEach((geometry, i) => {
 			const { center, radius } = geometry.sphere;
-			spheres.set([center.x, center.y, center.z, radius], i * 12);
+			const at = i * GEOMETRY_STRIDE * 4;
+			bounds.set([center.x, center.y, center.z, radius], at);
 			for (let d = 0; d < MAX_LEVELS - 1; d++) {
-				spheres[i * 12 + 4 + d] = geometry.distances[d] ?? NEVER;
+				bounds[at + 4 + d] = geometry.distances[d] ?? NEVER;
 			}
-			spheres[i * 12 + 8] = Math.min(geometry.maxDistance, NEVER);
-			spheres[i * 12 + 9] = geometry.firstLevel;
+			bounds[at + 8] = Math.min(geometry.maxDistance, NEVER);
+			bounds[at + 9] = geometry.firstLevel;
+			geometry.box.getCenter(_position).toArray(bounds, at + 12);
+			geometry.box.getSize(_position).multiplyScalar(0.5).toArray(bounds, at + 16);
 		});
-		const geometries = storage(new StorageBufferAttribute(spheres, 4), 'vec4', this._geometries.length * 3).toReadOnly();
+		const geometries = storage(new StorageBufferAttribute(bounds, 4), 'vec4', this._geometries.length * GEOMETRY_STRIDE).toReadOnly();
 
 		this._reset = Fn(() => {
 			atomicStore(args.element(instanceIndex.mul(INDIRECT_STRIDE).add(1)), uint(0));
@@ -389,7 +425,7 @@ export class GPUBatch extends Mesh {
 		this._cull = Fn(() => {
 			const object = objects.element(instanceIndex).toVar();
 			If(instanceIndex.lessThan(this._objectCount).and(object.lessThan(uint(0x80000000))), () => {
-				const geometry = object.sub(1).mul(3).toVar();
+				const geometry = object.sub(1).mul(GEOMETRY_STRIDE).toVar();
 				const sphere = geometries.element(geometry).toVar();
 				const range = geometries.element(geometry.add(2)).toVar();
 				const matrix = matrices.element(instanceIndex).toVar();
@@ -404,7 +440,14 @@ export class GPUBatch extends Mesh {
 						inside.mulAssign(step(radius.negate(), dot(plane.xyz, center).add(plane.w)));
 					}
 					const away = distance(center, origins.element(view).xyz).toVar();
-					If(inside.greaterThan(0).and(away.lessThanEqual(range.x)), () => {
+					const shown = inside.greaterThan(0).and(away.lessThanEqual(range.x)).toVar();
+					if (this.occlusion) {
+						If(shown.and(view.equal(uint(0))), () => {
+							const box = geometry.add(3);
+							shown.assign(this.occlusion!._isHidden(this._toClip.mul(matrix), geometries.element(box).xyz, geometries.element(box.add(1)).xyz).not());
+						});
+					}
+					If(shown, () => {
 						const level = uint(dot(step(geometries.element(geometry.add(1)), vec4(away)), vec4(1)));
 						const draw = view.mul(levelCount).add(uint(range.y)).add(level).mul(INDIRECT_STRIDE).toVar();
 						const slot = atomicAdd(args.element(draw.add(1)), uint(1)).toVar();
@@ -443,6 +486,7 @@ export class GPUBatch extends Mesh {
 	}
 
 	dispose() {
+		this.occlusion?._removeBatch(this);
 		this.geometry.dispose();
 		if (this._built) {
 			(this.material as Material).dispose();
@@ -457,6 +501,8 @@ export interface GPUSceneOptions {
 	maxViews?: number;
 	/** Leave groups of fewer objects as they are. */
 	minInstances?: number;
+	/** Leaves out what is behind other objects. */
+	occlusion?: GPUOcclusion;
 }
 
 /** The layer that batched objects are moved to. Enable it on a Raycaster to still hit them. */
@@ -512,7 +558,7 @@ export class GPUScene extends Group {
 			}
 			const material = (mesh.material as Material).clone();
 			(material as any).color?.set(0xffffff);
-			const batch = new GPUBatch(material, { maxInstances: objects.length, maxViews: options.maxViews });
+			const batch = new GPUBatch(material, { maxInstances: objects.length, maxViews: options.maxViews, occlusion: options.occlusion });
 			batch.castShadow = mesh.castShadow;
 			batch.receiveShadow = mesh.receiveShadow;
 			batch.renderOrder = mesh.renderOrder;

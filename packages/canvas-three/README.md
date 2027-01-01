@@ -133,3 +133,18 @@ batch.update(renderer, camera, [sun]); // once per frame, before rendering
 - Add every geometry before the first `update`. They need the same attributes.
 - `batch.material` is a copy from the first `update` on: change that one.
 - List the lights that cast shadows in `update`. Point lights aren't culled for.
+
+`GPUOcclusion` also leaves out what is behind other objects. Give the same one to every batch, or to `GPUScene`:
+
+```ts
+import { GPUBatch, GPUOcclusion } from '@nativescript/canvas-three/gpu-batch';
+
+const occlusion = new GPUOcclusion();
+const batch = new GPUBatch(material, { maxInstances: 50000, occlusion });
+occlusion.addOccluder(wall); // a mesh outside the batches that hides things
+```
+
+- It pays off where a lot is hidden, such as streets and rooms. In an open field it only costs the extra depth pass.
+- Objects that come into view are drawn in that same frame.
+- Objects seen through a gap thinner than a pixel of its depth image (512 by 256, or `new GPUOcclusion({ width, height })`) can be missed.
+- It applies to the camera, not to shadows.

@@ -82,5 +82,6 @@ pub mod prelude;
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 pub(crate) mod present_blit;
 pub(crate) mod queue_thread;
+pub mod share;
 pub mod structs;
 pub(crate) mod xr;

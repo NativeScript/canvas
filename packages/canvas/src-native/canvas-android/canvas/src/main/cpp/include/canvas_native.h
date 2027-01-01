@@ -320,6 +320,22 @@ typedef enum CanvasGPUErrorType {
   CanvasGPUErrorTypeInternal,
 } CanvasGPUErrorType;
 
+typedef enum CanvasGPUSharedKind {
+  CanvasGPUSharedKindNone,
+  CanvasGPUSharedKindDevice,
+  CanvasGPUSharedKindBuffer,
+  CanvasGPUSharedKindTexture,
+  CanvasGPUSharedKindSampler,
+  CanvasGPUSharedKindBindGroupLayout,
+  CanvasGPUSharedKindBindGroup,
+  CanvasGPUSharedKindPipelineLayout,
+  CanvasGPUSharedKindShaderModule,
+  CanvasGPUSharedKindRenderPipeline,
+  CanvasGPUSharedKindComputePipeline,
+  CanvasGPUSharedKindRenderBundle,
+  CanvasGPUSharedKindCommandBuffer,
+} CanvasGPUSharedKind;
+
 typedef enum CanvasGPUFeatureLevel {
   CanvasGPUFeatureLevelCore,
   CanvasGPUFeatureLevelCompatibility,
@@ -3910,6 +3926,31 @@ void canvas_native_webgpu_device_destroy(const struct CanvasGPUDevice *device);
 void canvas_native_webgpu_device_reference(const struct CanvasGPUDevice *device);
 
 void canvas_native_webgpu_device_release(const struct CanvasGPUDevice *device);
+
+/**
+ * A handle another thread can receive once, or 0 for an object that can't be shared.
+ * `device` is the sender's, and for a device the object itself.
+ */
+uint32_t canvas_native_webgpu_share(const struct CanvasGPUDevice *device,
+                                    enum CanvasGPUSharedKind kind,
+                                    const void *object);
+
+/**
+ * What `handle` refers to, `None` once it was received or released.
+ */
+enum CanvasGPUSharedKind canvas_native_webgpu_shared_kind(uint32_t handle);
+
+/**
+ * The object as the kind says, for use with `device` on this thread. `device` is ignored for a
+ * device. Null if the handle is used up, or `device` is not the one the object was made with,
+ * which leaves the handle as it was.
+ */
+const void *canvas_native_webgpu_receive(const struct CanvasGPUDevice *device, uint32_t handle);
+
+/**
+ * Drops a handle that won't be received. False if it was already used up.
+ */
+bool canvas_native_webgpu_release_shared(uint32_t handle);
 
 const struct CanvasGPUBindGroupLayout *canvas_native_webgpu_device_create_bind_group_layout(const struct CanvasGPUDevice *device,
                                                                                             const char *label,

@@ -28,5 +28,6 @@ export * from './Errors';
 export * from './GPUTexture';
 export * from './GPUCompilationMessage';
 export * from './GPUCompilationInfo';
+export * from './share';
 
 export { GPUBufferUsage, GPUColorWrite, GPUMapMode, GPUTextureUsage, GPUShaderStage, GPUDeviceLostReason, GPUAccelerationStructureFlags, GPUAccelerationStructureGeometryFlags, GPUAccelerationStructureInstanceFlags } from './Constants';

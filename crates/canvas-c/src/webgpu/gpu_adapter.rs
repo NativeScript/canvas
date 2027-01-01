@@ -238,16 +238,9 @@ pub extern "C" fn canvas_native_webgpu_adapter_request_device(
         let device = adapter_inner.request_device(&descriptor);
         match device {
             Ok((device, queue)) => {
-                let error_sink = Arc::new(parking_lot::Mutex::new(ErrorSinkRaw::new(
-                    DEFAULT_DEVICE_LOST_HANDLER,
-                )));
+                let error_sink = ErrorSinkRaw::new(DEFAULT_DEVICE_LOST_HANDLER).into_sink();
                 // wgpu's own default panics; errors from the queue thread must be routed.
-                super::gpu_device::install_uncaptured_handler(
-                    &device,
-                    &error_sink,
-                    None,
-                    std::ptr::null_mut(),
-                );
+                super::gpu_device::install_uncaptured_router(&device, &error_sink);
 
                 let queue = Arc::new(CanvasGPUQueue {
                     label: descriptor.label,

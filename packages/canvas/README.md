@@ -366,6 +366,41 @@ var<immediate> material: u32;
 
 `subgroups` works as in the [spec](https://www.w3.org/TR/webgpu/#subgroups): request the feature, start the shader with `enable subgroups;`, and read the possible sizes from `adapter.info.subgroupMinSize` and `subgroupMaxSize`.
 
+### One device on several threads (native)
+
+A Worker can use the same `GPUDevice` as the UI thread, to upload, compile pipelines or record draws without holding up the UI. `shareGPUObject` gives a number to post, and `receiveGPUObject` turns it back into the object, once:
+
+```ts
+import { shareGPUObject } from '@nativescript/canvas';
+
+worker.postMessage({
+	device: shareGPUObject(device),
+	vertices: shareGPUObject(device, vertexBuffer),
+});
+```
+
+```ts
+// The Worker
+import '@nativescript/canvas/worker';
+import { receiveGPUObject, shareGPUObject } from '@nativescript/canvas/worker';
+
+self.onmessage = ({ data }) => {
+	const device = receiveGPUObject(data.device);
+	const vertices = receiveGPUObject<GPUBuffer>(data.vertices, device);
+	device.queue.writeBuffer(vertices, 0, positions);
+
+	const encoder = device.createCommandEncoder();
+	// ...
+	self.postMessage({ commands: shareGPUObject(device, encoder.finish()) });
+};
+```
+
+- Devices, buffers, textures, samplers, bind groups, pipelines, their layouts, shader modules, render bundles and command buffers can be shared. Mapped buffers and a canvas's current texture can't.
+- What the sending thread has queued comes before anything the receiving thread does with the object.
+- Each thread has its own error scopes, `uncapturederror` and `lost`. `destroy()` on a device, buffer or texture destroys it for every thread.
+- A command buffer moves: only the thread that receives it can submit it.
+- `releaseGPUObject` drops a number nobody will receive.
+
 ## API
 
 - 2D Similar to -> the [Web Spec](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D)

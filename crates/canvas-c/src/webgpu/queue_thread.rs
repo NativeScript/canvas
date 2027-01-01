@@ -286,6 +286,13 @@ impl Timeline {
         self.0.get_or_init(QueueThread::new)
     }
 
+    /// Whether the current thread is the JS thread it serves, or its queue thread.
+    pub(crate) fn serves_current_thread(&self) -> bool {
+        self.0.get().is_some_and(|thread| {
+            thread.on_worker() || thread.js_thread == std::thread::current().id()
+        })
+    }
+
     /// Waits for queued work, if the thread was ever started.
     pub(crate) fn drain(&self) {
         if let Some(thread) = self.0.get() {

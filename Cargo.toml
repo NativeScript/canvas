@@ -120,7 +120,7 @@ cpal = { path = "crates/vendor/cpal" }
 [workspace.dependencies.wgt]
 package = "wgpu-types"
 git = "https://github.com/triniwiz/wgpu"
-rev = "19fffd1e7"
+rev = "9c17fadda"
 
 
 
@@ -149,8 +149,8 @@ quick-xml = "0.34"
 skia-safe = { git = "https://github.com/triniwiz/rust-skia", rev = "08c56692d3369cc9994362f5849bc9b3fc95eaa8", default-features = false, features = ["binary-cache", "embed-icudtl", "jpeg", "textlayout"] }
 itertools = "0.14.0"
 ustr = "1.1.0"
-wgpu-core = { git = "https://github.com/triniwiz/wgpu", rev = "19fffd1e7", features = ["wgsl"] }
-wgpu-hal = { git = "https://github.com/triniwiz/wgpu", rev = "19fffd1e7" }
+wgpu-core = { git = "https://github.com/triniwiz/wgpu", rev = "9c17fadda", features = ["wgsl"] }
+wgpu-hal = { git = "https://github.com/triniwiz/wgpu", rev = "9c17fadda" }
 ureq = "2.10.1"
 jni = "0.21.1"
 regex-lite = "0.1.9"

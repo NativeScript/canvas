@@ -92,6 +92,28 @@ export function registerJoltSpec() {
 			Jolt.destroy(w.jolt);
 		});
 
+		test('writeBodyMatrices writes what the getters return', () => {
+			const w = world();
+			const spheres = [2, 5, 8].map((y) => dropSphere(w, y));
+			const ids = new Uint32Array(spheres.map((body) => body.GetID().GetIndexAndSequenceNumber()));
+			const out = new Float32Array(48);
+			equal(Jolt.writeBodyMatrices(w.system, ids, out, new Float32Array([2, 3, 4])), 3, 'all are new');
+			for (let i = 0; i < 20; i++) w.jolt.Step(1 / 60, 1);
+			equal(Jolt.writeBodyMatrices(w.system, ids, out, new Float32Array([2, 3, 4])), 3, 'all moved');
+			spheres.forEach((body, i) => {
+				equal(out[i * 16 + 13], body.GetPosition().GetY(), `y of ${i}`);
+				ok(Math.abs(Math.hypot(out[i * 16], out[i * 16 + 1], out[i * 16 + 2]) - (i + 2)) < 1e-5, `scale of ${i}`);
+			});
+			equal(Jolt.writeBodyMatrices(w.system, ids, out, new Float32Array([2, 3, 4])), 0, 'none moved');
+			w.bodies.RemoveBody(spheres[1].GetID());
+			w.bodies.DestroyBody(spheres[1].GetID());
+			out.fill(7);
+			equal(Jolt.writeBodyMatrices(w.system, ids, out), 2, 'a destroyed body is skipped');
+			equal(out[16], 7, 'and keeps its matrix');
+			ok(throws(() => Jolt.writeBodyMatrices(w.system, ids, new Float32Array(47))) instanceof RangeError, 'too small');
+			Jolt.destroy(w.jolt);
+		});
+
 		test('JS contact listeners run, and their exceptions surface from Step', () => {
 			const w = world();
 			let added = 0;

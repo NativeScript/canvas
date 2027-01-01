@@ -34,6 +34,21 @@ The TypeScript wrapper is rapier.js's own, unchanged, so the [rapier.js guide](h
 
 It matches the API of rapier.js 0.19.3.
 
+## Drawing many bodies
+
+`RAPIER.writeBodyMatrices` writes the matrices of all bodies in one call, straight into the array of a three.js `InstancedMesh`:
+
+```ts
+const handles = new Float64Array(bodies.map((body) => body.handle));
+
+// after world.step()
+if (RAPIER.writeBodyMatrices(world, handles, mesh.instanceMatrix.array) > 0) {
+  mesh.instanceMatrix.needsUpdate = true;
+}
+```
+
+It returns how many matrices changed, which is 0 once everything sleeps. A fourth argument scales them: one number per body, or three. rapier.js has no such call.
+
 ## Differences from rapier.js
 
 - Errors inside the engine throw a JavaScript `Error` instead of aborting the WebAssembly instance, and calls on a freed object throw rather than reading freed memory.

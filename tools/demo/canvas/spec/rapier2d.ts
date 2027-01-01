@@ -56,6 +56,25 @@ export function registerRapier2DSpec() {
 			world.free();
 		});
 
+		test('writeBodyMatrices writes what the getters return', () => {
+			const world = groundWorld();
+			const bodies = [2, 5, 8].map((y) => dropBall(world, y).body);
+			const handles = new Float64Array(bodies.map((body) => body.handle));
+			const out = new Float32Array(48);
+			for (let i = 0; i < 20; i++) world.step();
+			equal(RAPIER.writeBodyMatrices(world, handles, out, new Float32Array([2, 3, 4])), 3, 'all moved');
+			bodies.forEach((body, i) => {
+				equal(out[i * 16 + 13], body.translation().y, `y of ${i}`);
+				near(Math.hypot(out[i * 16], out[i * 16 + 1], out[i * 16 + 2]), i + 2, 1e-5, `scale of ${i}`);
+			});
+			equal(RAPIER.writeBodyMatrices(world, handles, out, new Float32Array([2, 3, 4])), 0, 'none moved');
+			world.removeRigidBody(bodies[1]);
+			out.fill(7);
+			equal(RAPIER.writeBodyMatrices(world, handles, out), 2, 'a removed body is skipped');
+			equal(out[16], 7, 'and keeps its matrix');
+			world.free();
+		});
+
 		test('collision events and physics hooks', () => {
 			const world = groundWorld();
 			const { collider } = dropBall(world, 1);

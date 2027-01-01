@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 
 #include "canvas_jolt.h"
@@ -147,6 +148,43 @@ CJ_EXPORT double canvas_jolt_encode_ptr(const void *ptr) { return cj_from_ptr(pt
 CJ_EXPORT double canvas_jolt_malloc(double size) { return cj_from_ptr(std::malloc(static_cast<size_t>(size))); }
 
 CJ_EXPORT void canvas_jolt_free(double ptr) { std::free(cj_ptr(ptr)); }
+
+CJ_EXPORT uint32_t canvas_jolt_write_body_matrices(double system, const uint32_t *ids, uint32_t count, float *out,
+                                                   const float *scales, uint32_t scale_size) {
+    auto *physics = static_cast<const PhysicsSystem *>(cj_ptr(system));
+    if (physics == nullptr) {
+        cj_fail("writeBodyMatrices: the PhysicsSystem is null");
+        return 0;
+    }
+    const auto &bodies = physics->GetBodyLockInterfaceNoLock();
+    uint32_t changed = 0;
+    for (uint32_t i = 0; i < count; i++, out += 16) {
+        const Body *body = bodies.TryGetBody(BodyID(ids[i]));
+        if (body == nullptr) {
+            continue;
+        }
+        Vec3 scale = Vec3::sReplicate(1.0f);
+        if (scales != nullptr) {
+            const float *s = scales + i * scale_size;
+            scale = scale_size == 3 ? Vec3(s[0], s[1], s[2]) : Vec3::sReplicate(s[0]);
+        }
+        const Mat44 rotation = Mat44::sRotation(body->GetRotation());
+        const RVec3 position = body->GetPosition();
+        float matrix[16];
+        for (uint32_t c = 0; c < 3; c++) {
+            (Vec4(rotation.GetColumn3(c) * scale[c], 0.0f)).StoreFloat4(reinterpret_cast<Float4 *>(matrix + c * 4));
+        }
+        matrix[12] = static_cast<float>(position.GetX());
+        matrix[13] = static_cast<float>(position.GetY());
+        matrix[14] = static_cast<float>(position.GetZ());
+        matrix[15] = 1.0f;
+        if (std::memcmp(out, matrix, sizeof(matrix)) != 0) {
+            std::memcpy(out, matrix, sizeof(matrix));
+            changed++;
+        }
+    }
+    return changed;
+}
 
 }  // extern "C"
 

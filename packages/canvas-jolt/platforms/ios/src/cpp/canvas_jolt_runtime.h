@@ -33,6 +33,12 @@ double canvas_jolt_encode_ptr(const void *ptr);
 double canvas_jolt_malloc(double size);
 void canvas_jolt_free(double ptr);
 
+/// Writes the world matrix (16 floats, column-major) of each of `count` bodies to `out`, and returns
+/// how many differ from what was there. `scales` is null or has `scale_size` (1 or 3) floats per
+/// body. What belongs to a body that no longer exists is left as it is.
+uint32_t canvas_jolt_write_body_matrices(double system, const uint32_t *ids, uint32_t count, float *out,
+                                         const float *scales, uint32_t scale_size);
+
 #ifdef __cplusplus
 }
 #endif

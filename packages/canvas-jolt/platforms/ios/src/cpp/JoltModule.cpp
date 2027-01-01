@@ -122,6 +122,38 @@ void MemoryView(const v8::FunctionCallbackInfo<v8::Value> &info) {
     info.GetReturnValue().Set(v8::ArrayBuffer::New(isolate, std::move(store)));
 }
 
+template <typename Array, typename T>
+T *Elements(v8::Local<v8::Value> value, bool matches, size_t &length) {
+    if (!matches) {
+        length = 0;
+        return nullptr;
+    }
+    auto array = value.As<Array>();
+    length = array->Length();
+    return reinterpret_cast<T *>(static_cast<char *>(array->Buffer()->Data()) + array->ByteOffset());
+}
+
+void WriteBodyMatrices(const v8::FunctionCallbackInfo<v8::Value> &info) {
+    auto *isolate = info.GetIsolate();
+    size_t count = 0;
+    size_t size = 0;
+    size_t scaleCount = 0;
+    double system = ToNumber(isolate->GetCurrentContext(), info[0]);
+    auto *ids = Elements<v8::Uint32Array, uint32_t>(info[1], info[1]->IsUint32Array(), count);
+    auto *out = Elements<v8::Float32Array, float>(info[2], info[2]->IsFloat32Array(), size);
+    auto *scales = Elements<v8::Float32Array, float>(info[3], info[3]->IsFloat32Array(), scaleCount);
+    if (size / 16 < count || (scales != nullptr && scaleCount != count && scaleCount / 3 < count)) {
+        isolate->ThrowException(v8::Exception::RangeError(Str(isolate, "writeBodyMatrices: an array is too small for the bodies")));
+        return;
+    }
+    uint32_t changed = canvas_jolt_write_body_matrices(system, ids, static_cast<uint32_t>(count), out, scales, scaleCount == count ? 1 : 3);
+    if (Pending()) {
+        ThrowPending(isolate);
+        return;
+    }
+    info.GetReturnValue().Set(changed);
+}
+
 void SetFunction(v8::Isolate *isolate, v8::Local<v8::Context> context, v8::Local<v8::Object> target, const char *name,
                  v8::FunctionCallback slow, const v8::CFunction *fast, int length) {
     auto key = v8::String::NewFromUtf8(isolate, name, v8::NewStringType::kInternalized).ToLocalChecked();
@@ -164,6 +196,7 @@ void Install(v8::Isolate *isolate) {
     SetFunction(isolate, context, runtime, "malloc", Malloc, nullptr, 1);
     SetFunction(isolate, context, runtime, "free", Free, nullptr, 1);
     SetFunction(isolate, context, runtime, "memoryView", MemoryView, nullptr, 2);
+    SetFunction(isolate, context, runtime, "writeBodyMatrices", WriteBodyMatrices, nullptr, 4);
     module->Set(context, Str(isolate, "__runtime"), runtime).Check();
     global->Set(context, name, module).Check();
 }

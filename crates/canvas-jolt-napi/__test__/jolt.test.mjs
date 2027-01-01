@@ -242,6 +242,51 @@ test('calls on a null object throw instead of crashing', () => {
 	assert.throws(() => v.AddVec3(Jolt.NULL), /argument 1 is null/);
 });
 
+test('writeBodyMatrices writes what the getters return', () => {
+	const w = world();
+	const settings = new Jolt.BodyCreationSettings(new Jolt.BoxShape(new Jolt.Vec3(0.5, 0.5, 0.5), 0.05, null), new Jolt.RVec3(0, 4, 0), new Jolt.Quat(0.5, 0.5, 0.5, 0.5), Jolt.EMotionType_Dynamic, LAYER_MOVING);
+	settings.mAngularVelocity = new Jolt.Vec3(1, 2, 3);
+	const bodies = [0, 1, 2].map((i) => {
+		settings.mPosition = new Jolt.RVec3(i * 3, 4 + i, -i);
+		const body = w.bodies.CreateBody(settings);
+		w.bodies.AddBody(body.GetID(), Jolt.EActivation_Activate);
+		return body;
+	});
+	const ids = new Uint32Array(bodies.map((body) => body.GetID().GetIndexAndSequenceNumber()));
+	const out = new Float32Array(48);
+	assert.equal(Jolt.writeBodyMatrices(w.system, ids, out), 3);
+	assert.equal(Jolt.writeBodyMatrices(w.system, ids, out), 0, 'nothing moved');
+	for (let i = 0; i < 20; i++) w.jolt.Step(1 / 60, 1);
+
+	const expected = (body, [sx, sy, sz]) => {
+		const p = body.GetPosition();
+		const at = [p.GetX(), p.GetY(), p.GetZ()];
+		const q = body.GetRotation();
+		const [x, y, z, r] = [q.GetX(), q.GetY(), q.GetZ(), q.GetW()];
+		return [(1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * r) * sx, 2 * (x * z - y * r) * sx, 0, 2 * (x * y - z * r) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * r) * sy, 0, 2 * (x * z + y * r) * sz, 2 * (y * z - x * r) * sz, (1 - 2 * (x * x + y * y)) * sz, 0, ...at, 1];
+	};
+	const check = (scale) => bodies.forEach((body, i) => expected(body, scale(i)).forEach((v, k) => assert.ok(Math.abs(v - out[i * 16 + k]) < 1e-5, `body ${i}, element ${k}: ${out[i * 16 + k]}, expected ${v}`)));
+	assert.equal(Jolt.writeBodyMatrices(w.system, ids, out), 3);
+	check(() => [1, 1, 1]);
+	Jolt.writeBodyMatrices(w.system, ids, out, new Float32Array([1, 2, 3]));
+	check((i) => [i + 1, i + 1, i + 1]);
+	Jolt.writeBodyMatrices(w.system, ids, out, new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 9]));
+	check((i) => [i * 3 + 1, i * 3 + 2, i * 3 + 3]);
+
+	w.bodies.RemoveBody(bodies[1].GetID());
+	w.bodies.DestroyBody(bodies[1].GetID());
+	out.fill(7);
+	assert.equal(Jolt.writeBodyMatrices(w.system, ids, out), 2, 'a destroyed body is skipped');
+	assert.ok(out.subarray(16, 32).every((v) => v === 7));
+
+	assert.throws(() => Jolt.writeBodyMatrices(w.system, ids, new Float32Array(47)), RangeError);
+	assert.throws(() => Jolt.writeBodyMatrices(w.system, ids, out, new Float32Array(2)), RangeError);
+	assert.throws(() => Jolt.writeBodyMatrices(w.system, [1, 2, 3], out), TypeError);
+	assert.throws(() => Jolt.writeBodyMatrices(Jolt.NULL, ids, out), /PhysicsSystem is null/);
+	Jolt.destroy(settings);
+	Jolt.destroy(w.jolt);
+});
+
 test('strings, malloc and memoryView', () => {
 	const s = new Jolt.JPHString('hello', 5);
 	assert.equal(s.c_str(), 'hello');

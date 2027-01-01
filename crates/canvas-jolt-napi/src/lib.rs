@@ -31,6 +31,14 @@ pub mod rt {
     pub fn canvas_jolt_decode_ptr(ptr: f64) -> *mut std::ffi::c_void;
     pub fn canvas_jolt_malloc(size: f64) -> f64;
     pub fn canvas_jolt_free(ptr: f64);
+    pub fn canvas_jolt_write_body_matrices(
+      system: f64,
+      ids: *const u32,
+      count: u32,
+      out: *mut f32,
+      scales: *const f32,
+      scale_size: u32,
+    ) -> u32;
     pub fn canvas_jolt_enum_count() -> u32;
     pub fn canvas_jolt_enum_values() -> *const i32;
   }
@@ -288,6 +296,36 @@ pub mod rt {
       v
     }
   }
+
+  /// The elements of a typed array of type `kind`, null and 0 for anything else.
+  unsafe fn elements<T>(env: napi_env, v: napi_value, kind: i32) -> (*mut T, usize) {
+    unsafe {
+      let mut is_array = false;
+      sys::napi_is_typedarray(env, v, &mut is_array);
+      let (mut found, mut length, mut data) = (0, 0, ptr::null_mut());
+      if is_array {
+        sys::napi_get_typedarray_info(env, v, &mut found, &mut length, &mut data, ptr::null_mut(), ptr::null_mut());
+      }
+      if is_array && found == kind { (data.cast(), length) } else { (ptr::null_mut(), 0) }
+    }
+  }
+
+  pub unsafe extern "C" fn write_body_matrices(env: napi_env, info: napi_callback_info) -> napi_value {
+    unsafe {
+      let a = args::<4>(env, info);
+      let system = num(env, a[0]);
+      let (ids, count) = elements::<u32>(env, a[1], sys::TypedarrayType::uint32_array);
+      let (out, size) = elements::<f32>(env, a[2], sys::TypedarrayType::float32_array);
+      let (scales, scale_count) = elements::<f32>(env, a[3], sys::TypedarrayType::float32_array);
+      if size / 16 < count || (!scales.is_null() && scale_count != count && scale_count / 3 < count) {
+        sys::napi_throw_range_error(env, ptr::null(), c"writeBodyMatrices: an array is too small for the bodies".as_ptr());
+        return undefined(env);
+      }
+      let scale_size = if scale_count == count { 1 } else { 3 };
+      let changed = canvas_jolt_write_body_matrices(system, ids, count as u32, out, scales, scale_size);
+      done(env, number(env, changed as f64))
+    }
+  }
 }
 
 unsafe fn function(env: napi_env, object: napi_value, name: &str, cb: rt::Callback) {
@@ -329,6 +367,7 @@ pub fn install_global(exports: Object, env: Env) -> Result<()> {
     function(raw_env, runtime, "malloc", rt::malloc);
     function(raw_env, runtime, "free", rt::free);
     function(raw_env, runtime, "memoryView", rt::memory_view);
+    function(raw_env, runtime, "writeBodyMatrices", rt::write_body_matrices);
     sys::napi_set_named_property(raw_env, exports_raw, c"__runtime".as_ptr(), runtime);
     let mut global = ptr::null_mut();
     sys::napi_get_global(raw_env, &mut global);

@@ -17,6 +17,14 @@ declare namespace Jolt {
   function _webidl_free(ptr: number): void;
   /** Views `byteLength` bytes of native memory at `ptr`, without copying; stands in for `HEAPF32.buffer` and friends. */
   function memoryView(ptr: number, byteLength: number): ArrayBuffer;
+  /**
+   * Writes where the bodies are to `out`, a column-major 4x4 matrix each: the layout of three.js's
+   * `InstancedMesh.instanceMatrix.array`. Returns how many of them changed.
+   *
+   * `ids` holds `body.GetID().GetIndexAndSequenceNumber()` of each body, and `scales` one or three
+   * numbers per body. The matrix of a body that was destroyed stays as it is.
+   */
+  function writeBodyMatrices(system: PhysicsSystem, ids: Uint32Array, out: Float32Array, scales?: Float32Array): number;
   type EBodyType = number;
   const EBodyType_RigidBody: EBodyType;
   const EBodyType_SoftBody: EBodyType;

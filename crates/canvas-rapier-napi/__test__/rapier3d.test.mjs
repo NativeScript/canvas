@@ -136,6 +136,42 @@ test('physics hooks can drop a contact pair', () => {
 	world.free();
 });
 
+test('writeBodyMatrices writes what the getters return', () => {
+	const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+	const bodies = [0, 1, 2].map((i) => world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(i * 3, 4 + i, -i).setRotation({ x: 0.5, y: 0.5, z: 0.5, w: 0.5 }).setAngvel({ x: 1, y: 2, z: 3 }).setAdditionalMass(1)));
+	const handles = new Float64Array(bodies.map((body) => body.handle));
+	const out = new Float32Array(48);
+	assert.equal(RAPIER.writeBodyMatrices(world, handles, out), 3);
+	assert.equal(RAPIER.writeBodyMatrices(world, handles, out), 0, 'nothing moved');
+	for (let i = 0; i < 20; i++) world.step();
+
+	const expected = (body, [sx, sy, sz]) => {
+		const { x, y, z, w } = body.rotation();
+		const t = body.translation();
+		return [(1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0, 2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0, 2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0, t.x, t.y, t.z, 1];
+	};
+	const check = (scale) => bodies.forEach((body, i) => expected(body, scale(i)).forEach((v, k) => assert.ok(Math.abs(v - out[i * 16 + k]) < 1e-5, `body ${i}, element ${k}: ${out[i * 16 + k]}, expected ${v}`)));
+	assert.equal(RAPIER.default.writeBodyMatrices(world, handles, out), 3);
+	check(() => [1, 1, 1]);
+	RAPIER.writeBodyMatrices(world, handles, out, new Float32Array([1, 2, 3]));
+	check((i) => [i + 1, i + 1, i + 1]);
+	RAPIER.writeBodyMatrices(world, handles, out, new Float32Array([1, 2, 3, 4, 5, 6, 7, 8, 9]));
+	check((i) => [i * 3 + 1, i * 3 + 2, i * 3 + 3]);
+	const tail = new Float32Array(20);
+	RAPIER.writeBodyMatrices(world, handles.subarray(2), tail);
+	assert.equal(tail[12], bodies[2].translation().x, 'a view into the handles');
+
+	world.removeRigidBody(bodies[1]);
+	out.fill(7);
+	assert.equal(RAPIER.writeBodyMatrices(world, handles, out), 2, 'a removed body is skipped');
+	assert.ok(out.subarray(16, 32).every((v) => v === 7));
+
+	assert.throws(() => RAPIER.writeBodyMatrices(world, handles, new Float32Array(47)), RangeError);
+	assert.throws(() => RAPIER.writeBodyMatrices(world, handles, out, new Float32Array(2)), RangeError);
+	assert.throws(() => RAPIER.writeBodyMatrices(world, [1, 2, 3], out), TypeError);
+	world.free();
+});
+
 test('setStepThreads: steps settle and hooks run at any thread count', () => {
 	try {
 		for (const threads of [1, 2, 0]) {

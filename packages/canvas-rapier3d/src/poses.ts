@@ -87,3 +87,24 @@ export function installPoseGetters(proto: any, dim: 2 | 3): void {
 		};
 	}
 }
+
+const noScales = new Float32Array(0);
+
+/**
+ * Writes where the bodies are to `out`, a column-major 4x4 matrix each: the layout of three.js's
+ * `InstancedMesh.instanceMatrix.array`. Returns how many of them changed.
+ *
+ * `handles` holds `body.handle` of each body, and `scales` one or three numbers per body. The matrix
+ * of a body that was removed stays as it is. In 2D so does z, which is free to use for layers.
+ */
+export function writeBodyMatrices(world: { bodies: { raw: unknown } }, handles: Float64Array, out: Float32Array, scales?: Float32Array): number {
+	if (!(handles instanceof Float64Array) || !(out instanceof Float32Array) || (scales && !(scales instanceof Float32Array))) {
+		throw new TypeError('writeBodyMatrices takes a Float64Array of body handles and Float32Arrays');
+	}
+	const count = handles.length;
+	if (out.length < count * 16 || (scales && scales.length !== count && scales.length < count * 3)) {
+		throw new RangeError('writeBodyMatrices: an array is too small for the bodies');
+	}
+	if (count === 0) return 0;
+	return (world.bodies.raw as any).writeMatrices(new Uint32Array(handles.buffer, handles.byteOffset, count * 2), out, scales ?? noScales);
+}

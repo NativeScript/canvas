@@ -314,6 +314,7 @@ bool canvas_rapier3d_RawMultibodyJointSet_contains(void * this_, double handle);
 void canvas_rapier3d_RawMultibodyJointSet_forEachJointHandle(void * this_, CanvasRapier3DFunction f);
 void canvas_rapier3d_RawMultibodyJointSet_forEachJointAttachedToRigidBody(void * this_, double body, CanvasRapier3DFunction f);
 uint32_t canvas_rapier3d_RawRigidBodySet_writePoses(void * this_, float * out, size_t out_len);
+uint32_t canvas_rapier3d_RawRigidBodySet_writeMatrices(void * this_, uint32_t * handles, size_t handles_len, float * out, size_t out_len, float * scales, size_t scales_len);
 void canvas_rapier3d_RawRigidBodySet_rbTranslation(void * this_, double handle, float * scratch_buffer, size_t scratch_buffer_len);
 void canvas_rapier3d_RawRigidBodySet_rbRotation(void * this_, double handle, float * scratch_buffer, size_t scratch_buffer_len);
 void canvas_rapier3d_RawRigidBodySet_rbSleep(void * this_, double handle);

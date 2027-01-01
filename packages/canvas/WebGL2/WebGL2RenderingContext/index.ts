@@ -76,7 +76,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		this.native.beginTransformFeedback(primitiveMode);
 	}
 
-	bindBufferBase(target: number, index: number, buffer: WebGLBuffer): void {
+	bindBufferBase(target: number, index: number, buffer: WebGLBuffer | null): void {
 		const commands = this._commands;
 		const id = buffer ? buffer._bufferId : 0;
 		if (commands && id !== undefined) {
@@ -86,7 +86,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		}
 	}
 
-	bindBufferRange(target: number, index: number, buffer: WebGLBuffer, offset: number, size: number): void {
+	bindBufferRange(target: number, index: number, buffer: WebGLBuffer | null, offset: number, size: number): void {
 		const commands = this._commands;
 		const id = buffer ? buffer._bufferId : 0;
 		if (commands && id !== undefined && isWord(offset) && isWord(size)) {
@@ -96,7 +96,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		}
 	}
 
-	bindSampler(unit: number, sampler: WebGLSampler): void {
+	bindSampler(unit: number, sampler: WebGLSampler | null): void {
 		const commands = this._commands;
 		const id = sampler ? sampler._samplerId : 0;
 		if (commands && id !== undefined) {
@@ -106,12 +106,12 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		}
 	}
 
-	bindTransformFeedback(target: number, transformFeedback: WebGLTransformFeedback): void {
+	bindTransformFeedback(target: number, transformFeedback: WebGLTransformFeedback | null): void {
 		const value = transformFeedback ? transformFeedback.native : null;
 		this.native.bindTransformFeedback(target, value);
 	}
 
-	bindVertexArray(vertexArray: WebGLVertexArrayObject): void {
+	bindVertexArray(vertexArray: WebGLVertexArrayObject | null): void {
 		const commands = this._commands;
 		const id = vertexArray ? vertexArray._vertexArrayId : 0;
 		if (commands && id !== undefined) {
@@ -211,7 +211,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		return id ? new WebGLVertexArrayObject(id) : null;
 	}
 
-	deleteQuery(query: WebGLQuery): void {
+	deleteQuery(query: WebGLQuery | null): void {
 		if (!query) {
 			return;
 		}
@@ -219,7 +219,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		this.native.deleteQuery(value);
 	}
 
-	deleteSampler(sampler: WebGLSampler): void {
+	deleteSampler(sampler: WebGLSampler | null): void {
 		if (!sampler) {
 			return;
 		}
@@ -227,7 +227,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		this.native.deleteSampler(value);
 	}
 
-	deleteSync(sync: WebGLSync): void {
+	deleteSync(sync: WebGLSync | null): void {
 		if (!sync) {
 			return;
 		}
@@ -235,7 +235,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		this.native.deleteSync(value);
 	}
 
-	deleteTransformFeedback(transformFeedback: WebGLTransformFeedback): void {
+	deleteTransformFeedback(transformFeedback: WebGLTransformFeedback | null): void {
 		if (!transformFeedback) {
 			return;
 		}
@@ -243,7 +243,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		this.native.deleteTransformFeedback(value);
 	}
 
-	deleteVertexArray(vertexArray: WebGLVertexArrayObject): void {
+	deleteVertexArray(vertexArray: WebGLVertexArrayObject | null): void {
 		if (!vertexArray) {
 			return;
 		}
@@ -432,7 +432,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		this.native.invalidateSubFramebuffer(target, attachments, x, y, width, height);
 	}
 
-	isQuery(query: WebGLQuery): boolean {
+	isQuery(query: WebGLQuery | null): boolean {
 		if (!query) {
 			return false;
 		}
@@ -440,7 +440,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		return this.native.isQuery(value);
 	}
 
-	isSampler(sampler: WebGLSampler): boolean {
+	isSampler(sampler: WebGLSampler | null): boolean {
 		if (!sampler) {
 			return false;
 		}
@@ -448,7 +448,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		return this.native.isSampler(value);
 	}
 
-	isSync(sync: WebGLSync): boolean {
+	isSync(sync: WebGLSync | null): boolean {
 		if (!sync) {
 			return false;
 		}
@@ -456,7 +456,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		return this.native.isSync(value);
 	}
 
-	isTransformFeedback(transformFeedback: WebGLTransformFeedback): boolean {
+	isTransformFeedback(transformFeedback: WebGLTransformFeedback | null): boolean {
 		if (!transformFeedback) {
 			return false;
 		}
@@ -464,7 +464,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		return this.native.isTransformFeedback(value);
 	}
 
-	isVertexArray(vertexArray: WebGLVertexArrayObject): boolean {
+	isVertexArray(vertexArray: WebGLVertexArrayObject | null): boolean {
 		if (!vertexArray) {
 			return false;
 		}
@@ -617,7 +617,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		this.native.transformFeedbackVaryings(value, varyings, bufferMode);
 	}
 
-	uniform1ui(location: WebGLUniformLocation, v0: number): void {
+	uniform1ui(location: WebGLUniformLocation | null, v0: number): void {
 		if (!location) {
 			return;
 		}
@@ -630,7 +630,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		}
 	}
 
-	uniform1uiv(location: WebGLUniformLocation, data: Uint32Array): void {
+	uniform1uiv(location: WebGLUniformLocation | null, data: Uint32Array): void {
 		if (!location) {
 			return;
 		}
@@ -643,7 +643,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		}
 	}
 
-	uniform2ui(location: WebGLUniformLocation, v0: number, v1: number): void {
+	uniform2ui(location: WebGLUniformLocation | null, v0: number, v1: number): void {
 		if (!location) {
 			return;
 		}
@@ -656,7 +656,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		}
 	}
 
-	uniform2uiv(location: WebGLUniformLocation, data: Uint32Array): void {
+	uniform2uiv(location: WebGLUniformLocation | null, data: Uint32Array): void {
 		if (!location) {
 			return;
 		}
@@ -673,7 +673,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 
 	/* Miscellaneous constants */
 
-	uniform3ui(location: WebGLUniformLocation, v0: number, v1: number, v2: number): void {
+	uniform3ui(location: WebGLUniformLocation | null, v0: number, v1: number, v2: number): void {
 		if (!location) {
 			return;
 		}
@@ -686,7 +686,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		}
 	}
 
-	uniform3uiv(location: WebGLUniformLocation, data: Uint32Array): void {
+	uniform3uiv(location: WebGLUniformLocation | null, data: Uint32Array): void {
 		if (!location) {
 			return;
 		}
@@ -699,7 +699,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		}
 	}
 
-	uniform4ui(location: WebGLUniformLocation, v0: number, v1: number, v2: number, v3: number): void {
+	uniform4ui(location: WebGLUniformLocation | null, v0: number, v1: number, v2: number, v3: number): void {
 		if (!location) {
 			return;
 		}
@@ -712,7 +712,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		}
 	}
 
-	uniform4uiv(location: WebGLUniformLocation, data: Uint32Array): void {
+	uniform4uiv(location: WebGLUniformLocation | null, data: Uint32Array): void {
 		if (!location) {
 			return;
 		}
@@ -730,7 +730,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		this.native.uniformBlockBinding(value, uniformBlockIndex, uniformBlockBinding);
 	}
 
-	uniformMatrix2x3fv(location: WebGLUniformLocation, transpose: boolean, data: Float32Array): void {
+	uniformMatrix2x3fv(location: WebGLUniformLocation | null, transpose: boolean, data: Float32Array): void {
 		if (!location) {
 			return;
 		}
@@ -743,7 +743,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		}
 	}
 
-	uniformMatrix2x4fv(location: WebGLUniformLocation, transpose: boolean, data: Float32Array): void {
+	uniformMatrix2x4fv(location: WebGLUniformLocation | null, transpose: boolean, data: Float32Array): void {
 		if (!location) {
 			return;
 		}
@@ -756,7 +756,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		}
 	}
 
-	uniformMatrix3x2fv(location: WebGLUniformLocation, transpose: boolean, data: Float32Array): void {
+	uniformMatrix3x2fv(location: WebGLUniformLocation | null, transpose: boolean, data: Float32Array): void {
 		if (!location) {
 			return;
 		}
@@ -769,7 +769,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		}
 	}
 
-	uniformMatrix3x4fv(location: WebGLUniformLocation, transpose: boolean, data: Float32Array): void {
+	uniformMatrix3x4fv(location: WebGLUniformLocation | null, transpose: boolean, data: Float32Array): void {
 		if (!location) {
 			return;
 		}
@@ -782,7 +782,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		}
 	}
 
-	uniformMatrix4x2fv(location: WebGLUniformLocation, transpose: boolean, data: Float32Array): void {
+	uniformMatrix4x2fv(location: WebGLUniformLocation | null, transpose: boolean, data: Float32Array): void {
 		if (!location) {
 			return;
 		}
@@ -795,7 +795,7 @@ export class WebGL2RenderingContext extends WebGL2RenderingContextBase {
 		}
 	}
 
-	uniformMatrix4x3fv(location: WebGLUniformLocation, transpose: boolean, data: Float32Array): void {
+	uniformMatrix4x3fv(location: WebGLUniformLocation | null, transpose: boolean, data: Float32Array): void {
 		if (!location) {
 			return;
 		}

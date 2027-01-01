@@ -8,7 +8,8 @@ import { GPUPipelineLayout } from './GPUPipelineLayout';
 import { parseBindGroupDescriptor, parseComputePipelineDescriptor, parseRenderPipelineDescriptor, parseVertexFormat } from './Utils';
 import { GPURenderPipeline } from './GPURenderPipeline';
 import { GPUCommandEncoder } from './GPUCommandEncoder';
-import { GPUDeviceLostInfo, GPUInternalError, GPUOutOfMemoryError, GPUValidationError } from './Errors';
+import { GPUInternalError, GPUOutOfMemoryError, GPUValidationError } from './Errors';
+import { GPUDeviceLostInfo } from './GPUDeviceLostInfo';
 import { GPUBindGroup } from './GPUBindGroup';
 import { GPUBindGroupLayout } from './GPUBindGroupLayout';
 import { GPUTextureView } from './GPUTextureView';
@@ -173,9 +174,7 @@ export class GPUDevice extends EventTarget {
 			ret._lost = new Promise((resolve, reject) => {
 				ret[native_].lost
 					.then((info) => {
-						const ret = new GPUDeviceLostInfo();
-						ret[native_] = info;
-						resolve(ret);
+						resolve(GPUDeviceLostInfo.fromNative(info));
 					})
 					.catch((error) => {
 						reject(error);

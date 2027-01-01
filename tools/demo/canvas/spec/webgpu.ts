@@ -7,6 +7,12 @@ import { ImageAsset } from '@nativescript/canvas';
 import { suite, test, ok, equal, notEqual, arrayEqual, rejects, makeCanvas, getPageCanvas, make2D, pixelAt } from './harness';
 
 declare const navigator: any;
+declare const java: any;
+
+/** Null where there is no such list. */
+function openFiles(): number | null {
+	return __ANDROID__ ? new java.io.File('/proc/self/fd').list().length : null;
+}
 
 let devicePromise: Promise<any> | null = null;
 
@@ -581,6 +587,43 @@ export function registerWebGPUSpec() {
 			}
 			const error = await device.popErrorScope();
 			ok(error, 'a validation error was expected from an unknown entry point');
+		});
+
+		test('onSubmittedWorkDone, mapAsync and async pipelines settle in a hot loop and leave no files open', async () => {
+			const { device } = await getDevice();
+			const module = device.createShaderModule({ code: '@compute @workgroup_size(1) fn main() {}' });
+			const buffer = device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+			const round = async () => {
+				const waits = Array.from({ length: 8 }, () => device.queue.onSubmittedWorkDone());
+				device.queue.submit([device.createCommandEncoder().finish()]);
+				await Promise.all([...waits, device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'main' } })]);
+				await buffer.mapAsync(GPUMapMode.READ);
+				buffer.unmap();
+			};
+			await round();
+			const before = openFiles();
+			for (let i = 0; i < 40; i++) {
+				await round();
+			}
+			const after = openFiles();
+			buffer.destroy();
+			if (before !== null) {
+				ok(after! - before < 20, `${after! - before} more files are open after 400 callbacks`);
+			}
+		});
+
+		test('destroy() resolves lost, and using the device after it is harmless', async () => {
+			const { adapter } = await getDevice();
+			const device = await adapter.requestDevice();
+			let reason: string | null = null;
+			device.lost.then((info: any) => (reason = info.reason));
+			device.destroy();
+			for (let i = 0; i < 50; i++) {
+				device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST });
+				device.queue.submit([device.createCommandEncoder().finish()]);
+				await new Promise((resolve) => setTimeout(resolve, 2));
+			}
+			equal(reason, 'destroyed', 'reason');
 		});
 
 		test('unmap aborts a pending mapAsync and the buffer maps again', async () => {

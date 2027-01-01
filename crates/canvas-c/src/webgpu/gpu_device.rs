@@ -228,22 +228,26 @@ impl ErrorSinkRaw {
         }
     }
 
+    /// Only the first report counts: every later call on the device fails as lost too, and the
+    /// handler frees `userdata`.
+    fn report_lost(&mut self, reason: wgt::DeviceLostReason, message: &str) {
+        let handler = std::mem::replace(
+            &mut self.device_lost_handler,
+            DeviceLostCallback {
+                callback: None,
+                userdata: std::ptr::null_mut(),
+            },
+        );
+        if let Some(callback) = handler.callback {
+            let message = CString::new(message.replace('\0', "<NUL>")).unwrap_or_default();
+            unsafe { callback(reason as i32, message.into_raw(), handler.userdata) };
+        }
+    }
+
     pub(crate) fn handle_error(&mut self, err: CanvasGPUError) {
         let (typ, filter) = match err {
             super::error::CanvasGPUError::Lost { .. } => {
-                if let Some(callback) = self.device_lost_handler.callback {
-                    let userdata = self.device_lost_handler.userdata;
-                    let err_str = err.to_string().replace('\0', "<NUL>");
-                    let msg = CString::new(err_str)
-                        .unwrap_or_else(|_| CString::new("device lost").unwrap());
-                    unsafe {
-                        callback(
-                            wgt::DeviceLostReason::Destroyed as i32,
-                            msg.into_raw(),
-                            userdata,
-                        );
-                    };
-                }
+                self.report_lost(wgt::DeviceLostReason::Unknown, &err.to_string());
                 return;
             }
             CanvasGPUError::OutOfMemory { .. } => (
@@ -339,6 +343,11 @@ impl CanvasGPUDevice {
     pub fn destroy(&self) {
         timeline_of(&self.error_sink).drain();
         self.device.destroy();
+        let mut sink = self.error_sink.lock();
+        // The default handler only logs, and a deliberate destroy is no error.
+        if !sink.device_lost_handler.userdata.is_null() {
+            sink.report_lost(wgt::DeviceLostReason::Destroyed, "Device was destroyed.");
+        }
     }
 
     pub fn create_bind_group(
@@ -1801,4 +1810,27 @@ Arc::into_raw(Arc::new(CanvasGPUSampler {
         sampler: sampler_id,
         label,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    unsafe extern "C" fn record_lost(reason: i32, message: *mut c_char, userdata: *mut c_void) {
+        drop(unsafe { CString::from_raw(message) });
+        unsafe { &mut *(userdata as *mut Vec<i32>) }.push(reason);
+    }
+
+    #[test]
+    fn a_lost_device_is_reported_once_as_unknown() {
+        let mut reasons: Vec<i32> = Vec::new();
+        let mut sink = ErrorSinkRaw::new(DeviceLostCallback {
+            callback: Some(record_lost),
+            userdata: &mut reasons as *mut Vec<i32> as *mut c_void,
+        });
+        sink.handle_error(CanvasGPUError::Lost);
+        sink.handle_error(CanvasGPUError::Lost);
+        drop(sink);
+        assert_eq!(reasons, [wgt::DeviceLostReason::Unknown as i32]);
+    }
 }

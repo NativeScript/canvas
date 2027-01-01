@@ -284,7 +284,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	bindBuffer(target: number, buffer: WebGLBuffer): void {
+	bindBuffer(target: number, buffer: WebGLBuffer | null): void {
 		const commands = this._commands;
 		const id = buffer ? buffer._bufferId : 0;
 		if (commands && id !== undefined) {
@@ -302,7 +302,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	bindFramebuffer(target: number, framebuffer: WebGLFramebuffer): void {
+	bindFramebuffer(target: number, framebuffer: WebGLFramebuffer | null): void {
 		const commands = this._commands;
 		const id = framebuffer ? framebuffer._framebufferId : 0;
 		if (commands && id !== undefined) {
@@ -323,7 +323,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	bindRenderbuffer(target: number, renderbuffer: WebGLRenderbuffer): void {
+	bindRenderbuffer(target: number, renderbuffer: WebGLRenderbuffer | null): void {
 		const commands = this._commands;
 		const id = renderbuffer ? renderbuffer._renderbufferId : 0;
 		if (commands && id !== undefined) {
@@ -335,7 +335,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	bindTexture(target: number, texture: WebGLTexture): void {
+	bindTexture(target: number, texture: WebGLTexture | null): void {
 		const commands = this._commands;
 		const id = texture ? texture._textureId : 0;
 		if (commands && id !== undefined) {
@@ -544,7 +544,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	deleteBuffer(buffer: WebGLBuffer): void {
+	deleteBuffer(buffer: WebGLBuffer | null): void {
 		if (!buffer) {
 			return;
 		}
@@ -563,7 +563,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	deleteFramebuffer(frameBuffer: WebGLFramebuffer): void {
+	deleteFramebuffer(frameBuffer: WebGLFramebuffer | null): void {
 		if (!frameBuffer) {
 			return;
 		}
@@ -583,7 +583,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	deleteProgram(program: WebGLProgram): void {
+	deleteProgram(program: WebGLProgram | null): void {
 		if (!program) {
 			return;
 		}
@@ -592,7 +592,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	deleteRenderbuffer(renderBuffer: WebGLRenderbuffer): void {
+	deleteRenderbuffer(renderBuffer: WebGLRenderbuffer | null): void {
 		if (!renderBuffer) {
 			return;
 		}
@@ -612,7 +612,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	deleteTexture(texture: WebGLTexture): void {
+	deleteTexture(texture: WebGLTexture | null): void {
 		if (!texture) {
 			return;
 		}
@@ -1052,7 +1052,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	getUniformLocation(program: WebGLProgram, name: string): WebGLUniformLocation {
+	getUniformLocation(program: WebGLProgram, name: string): WebGLUniformLocation | null {
 		const value = program.native;
 		const id = this.native.getUniformLocation(value, name);
 		if (id === null || id === undefined || id === -1) {
@@ -1097,7 +1097,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	isBuffer(buffer: WebGLBuffer): boolean {
+	isBuffer(buffer: WebGLBuffer | null): boolean {
 		if (!buffer) {
 			return false;
 		}
@@ -1116,13 +1116,13 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	isFramebuffer(framebuffer: WebGLFramebuffer): boolean {
+	isFramebuffer(framebuffer: WebGLFramebuffer | null): boolean {
 		const value = framebuffer ? framebuffer.native : 0;
 		return this.native.isFramebuffer(value);
 	}
 
 	@profile
-	isProgram(program: WebGLProgram): boolean {
+	isProgram(program: WebGLProgram | null): boolean {
 		if (!program) {
 			return false;
 		}
@@ -1131,7 +1131,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	isRenderbuffer(renderbuffer: WebGLRenderbuffer): boolean {
+	isRenderbuffer(renderbuffer: WebGLRenderbuffer | null): boolean {
 		if (!renderbuffer) {
 			return false;
 		}
@@ -1140,7 +1140,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	isShader(shader: WebGLShader): boolean {
+	isShader(shader: WebGLShader | null): boolean {
 		if (!shader) {
 			return false;
 		}
@@ -1149,7 +1149,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	isTexture(texture: WebGLTexture): boolean {
+	isTexture(texture: WebGLTexture | null): boolean {
 		if (!texture) {
 			return false;
 		}
@@ -1514,7 +1514,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform1f(location: WebGLUniformLocation, v0: number): void {
+	uniform1f(location: WebGLUniformLocation | null, v0: number): void {
 		if (!location) {
 			return;
 		}
@@ -1528,7 +1528,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform1iv(location: WebGLUniformLocation, value: number[] | Int32Array): void {
+	uniform1iv(location: WebGLUniformLocation | null, value: number[] | Int32Array): void {
 		if (!location) {
 			return;
 		}
@@ -1542,7 +1542,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform1fv(location: WebGLUniformLocation, value: number[] | Float32Array): void {
+	uniform1fv(location: WebGLUniformLocation | null, value: number[] | Float32Array): void {
 		if (!location) {
 			return;
 		}
@@ -1556,7 +1556,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform1i(location: WebGLUniformLocation, v0: number): void {
+	uniform1i(location: WebGLUniformLocation | null, v0: number): void {
 		if (!location) {
 			return;
 		}
@@ -1570,7 +1570,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform2f(location: WebGLUniformLocation, v0: number, v1: number): void {
+	uniform2f(location: WebGLUniformLocation | null, v0: number, v1: number): void {
 		if (!location) {
 			return;
 		}
@@ -1584,7 +1584,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform2iv(location: WebGLUniformLocation, value: number[] | Int32Array): void {
+	uniform2iv(location: WebGLUniformLocation | null, value: number[] | Int32Array): void {
 		if (!location) {
 			return;
 		}
@@ -1598,7 +1598,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform2fv(location: WebGLUniformLocation, value: number[] | Float32Array): void {
+	uniform2fv(location: WebGLUniformLocation | null, value: number[] | Float32Array): void {
 		if (!location) {
 			return;
 		}
@@ -1612,7 +1612,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform2i(location: WebGLUniformLocation, v0: number, v1: number): void {
+	uniform2i(location: WebGLUniformLocation | null, v0: number, v1: number): void {
 		if (!location) {
 			return;
 		}
@@ -1626,7 +1626,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform3f(location: WebGLUniformLocation, v0: number, v1: number, v2: number): void {
+	uniform3f(location: WebGLUniformLocation | null, v0: number, v1: number, v2: number): void {
 		if (!location) {
 			return;
 		}
@@ -1640,7 +1640,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform3iv(location: WebGLUniformLocation, value: number[] | Int32Array): void {
+	uniform3iv(location: WebGLUniformLocation | null, value: number[] | Int32Array): void {
 		if (!location) {
 			return;
 		}
@@ -1654,7 +1654,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform3fv(location: WebGLUniformLocation, value: number[] | Float32Array): void {
+	uniform3fv(location: WebGLUniformLocation | null, value: number[] | Float32Array): void {
 		if (!location) {
 			return;
 		}
@@ -1668,7 +1668,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform3i(location: WebGLUniformLocation, v0: number, v1: number, v2: number): void {
+	uniform3i(location: WebGLUniformLocation | null, v0: number, v1: number, v2: number): void {
 		if (!location) {
 			return;
 		}
@@ -1682,7 +1682,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform4f(location: WebGLUniformLocation, v0: number, v1: number, v2: number, v3: number): void {
+	uniform4f(location: WebGLUniformLocation | null, v0: number, v1: number, v2: number, v3: number): void {
 		if (!location) {
 			return;
 		}
@@ -1696,7 +1696,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform4iv(location: WebGLUniformLocation, value: number[] | Int32Array): void {
+	uniform4iv(location: WebGLUniformLocation | null, value: number[] | Int32Array): void {
 		if (!location) {
 			return;
 		}
@@ -1710,7 +1710,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform4fv(location: WebGLUniformLocation, value: number[] | Float32Array): void {
+	uniform4fv(location: WebGLUniformLocation | null, value: number[] | Float32Array): void {
 		if (!location) {
 			return;
 		}
@@ -1724,7 +1724,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniform4i(location: WebGLUniformLocation, v0: number, v1: number, v2: number, v3: number): void {
+	uniform4i(location: WebGLUniformLocation | null, v0: number, v1: number, v2: number, v3: number): void {
 		if (!location) {
 			return;
 		}
@@ -1738,7 +1738,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniformMatrix2fv(location: WebGLUniformLocation, transpose: boolean, value: number[] | Float32Array): void {
+	uniformMatrix2fv(location: WebGLUniformLocation | null, transpose: boolean, value: number[] | Float32Array): void {
 		if (!location) {
 			return;
 		}
@@ -1752,7 +1752,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniformMatrix3fv(location: WebGLUniformLocation, transpose: boolean, value: number[] | Float32Array): void {
+	uniformMatrix3fv(location: WebGLUniformLocation | null, transpose: boolean, value: number[] | Float32Array): void {
 		if (!location) {
 			return;
 		}
@@ -1766,7 +1766,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	uniformMatrix4fv(location: WebGLUniformLocation, transpose: boolean, value: number[] | Float32Array): void {
+	uniformMatrix4fv(location: WebGLUniformLocation | null, transpose: boolean, value: number[] | Float32Array): void {
 		if (!location) {
 			return;
 		}
@@ -1780,7 +1780,7 @@ export class WebGLRenderingContextBase extends WebGLRenderingCommon {
 	}
 
 	@profile
-	useProgram(program: WebGLProgram): void {
+	useProgram(program: WebGLProgram | null): void {
 		const commands = this._commands;
 		const id = program ? program._programId : 0;
 		if (commands && id !== undefined) {

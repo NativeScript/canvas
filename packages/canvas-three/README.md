@@ -106,7 +106,7 @@ const batched = new GPUScene(level); // any Object3D with meshes in it
 scene.add(level, batched);
 
 renderer.setAnimationLoop(() => {
-	moveThings(level); // the originals are moved, hidden and coloured as usual
+	moveThings(level); // move, hide and colour the originals as usual
 	batched.update(renderer, camera, [sun]);
 	renderer.render(scene, camera);
 });
@@ -114,7 +114,7 @@ renderer.setAnimationLoop(() => {
 
 If everything in `level` is batched, leave it out of the scene: `update` still follows it, and three.js no longer walks it.
 
-Meshes share a batch when their materials only differ in colour. Skinned, morphed, instanced, transparent and multi-material meshes are still drawn by three.js. The originals move to layer `BATCHED_LAYER`: enable it on a `Raycaster` to hit them.
+Meshes share a batch when their materials only differ in colour, roughness, metalness, emissive, normal scale and AO intensity, and in maps of the same size and format. Those maps are copied to a texture array, and changing a map later has no effect. Skinned, morphed, instanced, transparent and multi-material meshes are still drawn by three.js. The originals move to layer `BATCHED_LAYER`: enable it on a `Raycaster` to hit them.
 
 With `GPUBatch` there are no objects at all, only ids, which is faster still:
 
@@ -132,6 +132,8 @@ batch.update(renderer, camera, [sun]); // once per frame, before rendering
 
 - Add every geometry before the first `update`. They need the same attributes.
 - `batch.material` is a copy from the first `update` on: change that one.
+- Give it a list of materials to let each object pick one: `new GPUBatch([wood, steel], options)`, then `batch.addInstance(rock, matrix, color, 1)` or `batch.setMaterialAt(id, 1)`. The same differences are allowed as above. After changing `wood` or `steel`, call `batch.updateMaterials()`.
+- `batch.matrices` holds the matrices of all objects in the order of their ids, for code that writes many at once, such as a physics engine. Call `batch.matricesChanged()` afterwards.
 - List the lights that cast shadows in `update`. Point lights aren't culled for.
 
 `GPUOcclusion` also leaves out what is behind other objects. Give the same one to every batch, or to `GPUScene`:

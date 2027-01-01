@@ -1,6 +1,7 @@
 import { Box3, BufferAttribute, BufferGeometry, Color, Frustum, Group, IndirectStorageBufferAttribute, Matrix4, Mesh, NodeMaterial, Object3D, Sphere, StorageBufferAttribute, Vector3, Vector4 } from 'three/webgpu';
 import type { Camera, Light, LOD, Material } from 'three/webgpu';
 import * as TSL from 'three/tsl';
+import { BatchMaterials, MAX_LAYERS, isSameMaterial, layeredTextures, sharedProperties } from './materials';
 import { GPUOcclusion } from './occlusion';
 
 export { GPUOcclusion } from './occlusion';
@@ -50,8 +51,7 @@ const _matrix = new Matrix4();
 const _position = new Vector3();
 
 /**
- * Draws many objects of different geometries that share a material, and lets the GPU do the
- * work per object: a compute shader culls them for each camera, picks their level of detail and
+ * Draws many objects of different geometries and materials, and lets the GPU do the work per object: a compute shader culls them for each camera, picks their level of detail and
  * writes the draws. The CPU only uploads the matrices that changed.
  *
  * It is standard WebGPU, and needs the 'indirect-first-instance' feature.
@@ -84,16 +84,23 @@ export class GPUBatch extends Mesh {
 	private _reset: any = null;
 	private _cull: any = null;
 	private _dirty = { from: Infinity, to: -1 };
+	private _table: BatchMaterials | null;
 
-	constructor(material: Material, options: GPUBatchOptions) {
-		super(new BufferGeometry(), material);
+	/**
+	 * Given a list of materials, each object picks one. They can differ in colour, roughness,
+	 * metalness, emissive, normal scale and AO intensity, and in maps of the same size and format.
+	 */
+	constructor(material: Material | readonly Material[], options: GPUBatchOptions) {
+		const materials = Array.isArray(material) ? material : null;
+		super(new BufferGeometry(), materials ? materials[0] : material);
+		this._table = materials && new BatchMaterials(materials);
 		this.maxInstances = options.maxInstances;
 		this.maxViews = options.maxViews ?? 4;
 		this.occlusion = options.occlusion ?? null;
 		this.frustumCulled = false;
 		this.matrixAutoUpdate = false;
 		this._matrices = new StorageBufferAttribute(new Float32Array(this.maxInstances * 16), 16);
-		this._objects = new StorageBufferAttribute(new Uint32Array(this.maxInstances), 1);
+		this._objects = new StorageBufferAttribute(new Uint32Array(this.maxInstances * 2), 2);
 		this._colors = new StorageBufferAttribute(new Float32Array(this.maxInstances * 4).fill(1), 4);
 		this._planes = Array.from({ length: this.maxViews * 6 }, () => new Vector4());
 		this._origins = Array.from({ length: this.maxViews }, () => new Vector4());
@@ -138,8 +145,8 @@ export class GPUBatch extends Mesh {
 		return id;
 	}
 
-	/** Adds an object and returns its id. */
-	addInstance(geometryId: number, matrix?: Matrix4, color?: Color): number {
+	/** Adds an object and returns its id. `material` is its place in the list of materials. */
+	addInstance(geometryId: number, matrix?: Matrix4, color?: Color, material = 0): number {
 		const geometry = this._geometries[geometryId];
 		if (!geometry) {
 			throw new RangeError(`GPUBatch: no geometry ${geometryId}`);
@@ -149,8 +156,8 @@ export class GPUBatch extends Mesh {
 		}
 		const id = this._count++;
 		geometry.instances++;
-		(this._objects.array as Uint32Array)[id] = geometryId + 1;
-		this._objects.needsUpdate = true;
+		(this._objects.array as Uint32Array)[id * 2] = geometryId + 1;
+		this.setMaterialAt(id, material);
 		this._drawsDirty = true;
 		this.setMatrixAt(id, matrix ?? _matrix.identity());
 		if (color) {
@@ -162,11 +169,39 @@ export class GPUBatch extends Mesh {
 	/** An object that isn't visible keeps its id and matrix. */
 	setVisibleAt(id: number, visible: boolean) {
 		const objects = this._objects.array as Uint32Array;
-		const packed = (objects[id] & 0x7fffffff) | (visible ? 0 : 0x80000000);
-		if (packed >>> 0 !== objects[id]) {
-			objects[id] = packed;
+		const packed = (objects[id * 2] & 0x7fffffff) | (visible ? 0 : 0x80000000);
+		if (packed >>> 0 !== objects[id * 2]) {
+			objects[id * 2] = packed;
 			this._objects.needsUpdate = true;
 			this._drawsDirty = true;
+		}
+	}
+
+	setMaterialAt(id: number, material: number) {
+		if (!(material >= 0 && material < (this._table?.materials.length ?? 1))) {
+			throw new RangeError(`GPUBatch: no material ${material}`);
+		}
+		(this._objects.array as Uint32Array)[id * 2 + 1] = material;
+		this._objects.needsUpdate = true;
+	}
+
+	/** Call it after changing the values of the materials the batch was made with. */
+	updateMaterials() {
+		this._table?.update();
+	}
+
+	/**
+	 * The matrices of all objects, 16 numbers each in the order of their ids, for code that writes
+	 * many at once. Call `matricesChanged` after changing them.
+	 */
+	get matrices(): Float32Array {
+		return this._matrices.array as Float32Array;
+	}
+
+	matricesChanged(from = 0, count = this._count - from) {
+		if (count > 0) {
+			this._dirty.from = Math.min(this._dirty.from, from);
+			this._dirty.to = Math.max(this._dirty.to, from + count - 1);
 		}
 	}
 
@@ -181,8 +216,7 @@ export class GPUBatch extends Mesh {
 		for (let i = 0; i < 16; i++) {
 			array[at + i] = elements[offset + i];
 		}
-		if (id < this._dirty.from) this._dirty.from = id;
-		if (id > this._dirty.to) this._dirty.to = id;
+		this.matricesChanged(id, 1);
 	}
 
 	/** As `setMatrixAt`, without an upload for an object that hasn't moved. */
@@ -384,10 +418,11 @@ export class GPUBatch extends Mesh {
 		}
 		const everythingAt = this.maxViews * levels.length * INDIRECT_STRIDE;
 		for (let id = 0; id < this._count; id++) {
-			if (objects[id] & 0x80000000) {
+			const object = objects[id * 2];
+			if (object & 0x80000000) {
 				continue;
 			}
-			const at = everythingAt + this._geometries[objects[id] - 1].firstLevel * INDIRECT_STRIDE;
+			const at = everythingAt + this._geometries[object - 1].firstLevel * INDIRECT_STRIDE;
 			visible[args[at + 4] + args[at + 1]++] = id;
 		}
 		this._args!.needsUpdate = true;
@@ -399,7 +434,7 @@ export class GPUBatch extends Mesh {
 		const args = storage(this._args, 'uint', this._args!.count).toAtomic();
 		const visible = storage(this._visible, 'uint', this._visible!.count);
 		const matrices = storage(this._matrices, 'mat4', this.maxInstances).toReadOnly();
-		const objects = storage(this._objects, 'uint', this.maxInstances).toReadOnly();
+		const objects = storage(this._objects, 'uvec2', this.maxInstances).toReadOnly();
 		const planes = uniformArray(this._planes, 'vec4');
 		const origins = uniformArray(this._origins, 'vec4');
 
@@ -423,7 +458,7 @@ export class GPUBatch extends Mesh {
 		})().compute(levelCount * this.maxViews);
 
 		this._cull = Fn(() => {
-			const object = objects.element(instanceIndex).toVar();
+			const object = objects.element(instanceIndex).x.toVar();
 			If(instanceIndex.lessThan(this._objectCount).and(object.lessThan(uint(0x80000000))), () => {
 				const geometry = object.sub(1).mul(GEOMETRY_STRIDE).toVar();
 				const sphere = geometries.element(geometry).toVar();
@@ -479,6 +514,7 @@ export class GPUBatch extends Mesh {
 			}
 			return instance.mul(vec4(positionLocal, 1)).xyz;
 		})() as any;
+		this._table?.apply(renderer, material, storage(this._objects, 'uvec2', this.maxInstances).toReadOnly().element(object).y);
 		const tint = varying(color);
 		const base = material.colorNode ? vec4(material.colorNode as any) : materialColor;
 		material.colorNode = vec4(vec4(base).rgb.mul(tint.rgb), vec4(base).a) as any;
@@ -487,6 +523,7 @@ export class GPUBatch extends Mesh {
 
 	dispose() {
 		this.occlusion?._removeBatch(this);
+		this._table?.dispose();
 		this.geometry.dispose();
 		if (this._built) {
 			(this.material as Material).dispose();
@@ -510,16 +547,15 @@ export const BATCHED_LAYER = 31;
 
 interface BatchedObject {
 	object: Object3D;
-	material: any;
 	batch: GPUBatch;
 	id: number;
 	visible: boolean;
-	color: Color | null;
 }
 
 /**
  * Draws the meshes and LODs under `root` with as few `GPUBatch`es as their materials allow.
- * Move, hide and colour the originals as usual: `update` passes it on.
+ * Move and hide the originals and change the values of their materials as usual: `update` passes it
+ * on.
  *
  * Skinned, morphed, instanced, transparent and multi-material meshes are left alone, as are
  * those with their own `onBeforeRender`. If that leaves none, `root` doesn't have to be in the
@@ -535,15 +571,19 @@ export class GPUScene extends Group {
 	) {
 		super();
 		root.updateWorldMatrix(true, true);
-		const groups = new Map<string, { mesh: Mesh; objects: { object: Object3D; levels: { mesh: Mesh; distance: number }[] }[] }>();
+		const groups = new Map<string, BatchGroup>();
+		const full: BatchGroup[] = [];
+		const keys = new Map<Material, string>();
 		const visit = (object: Object3D) => {
-			const levels = batchableLevels(object);
+			const levels = batchableLevels(object, keys);
 			if (levels) {
-				const key = batchKey(levels[0].mesh);
+				const key = batchKey(levels[0].mesh, keys);
 				let group = groups.get(key);
-				if (!group) {
-					groups.set(key, (group = { mesh: levels[0].mesh, objects: [] }));
+				if (!group || !hasRoom(group, levels[0].mesh.material)) {
+					if (group) full.push(group);
+					groups.set(key, (group = { mesh: levels[0].mesh, materials: new Map(), textures: new Map(), objects: [] }));
 				}
+				addMaterial(group, levels[0].mesh.material);
 				group.objects.push({ object, levels });
 			}
 			if (!levels || !(object as LOD).isLOD) {
@@ -552,13 +592,11 @@ export class GPUScene extends Group {
 		};
 		visit(root);
 
-		for (const { mesh, objects } of groups.values()) {
+		for (const { mesh, materials, objects } of [...full, ...groups.values()]) {
 			if (objects.length < (options.minInstances ?? 2)) {
 				continue;
 			}
-			const material = (mesh.material as Material).clone();
-			(material as any).color?.set(0xffffff);
-			const batch = new GPUBatch(material, { maxInstances: objects.length, maxViews: options.maxViews, occlusion: options.occlusion });
+			const batch = new GPUBatch([...materials.keys()], { maxInstances: objects.length, maxViews: options.maxViews, occlusion: options.occlusion });
 			batch.castShadow = mesh.castShadow;
 			batch.receiveShadow = mesh.receiveShadow;
 			batch.renderOrder = mesh.renderOrder;
@@ -570,8 +608,7 @@ export class GPUScene extends Group {
 				if (geometry === undefined) {
 					ids.set(key, (geometry = batch.addGeometry(levels.map((level) => ({ geometry: level.mesh.geometry, distance: level.distance })))));
 				}
-				const own = levels[0].mesh.material as any;
-				this._objects.push({ object, material: own, batch, id: batch.addInstance(geometry, object.matrixWorld, own.color), visible: true, color: own.color?.clone() ?? null });
+				this._objects.push({ object, batch, id: batch.addInstance(geometry, object.matrixWorld, undefined, materials.get(levels[0].mesh.material as Material)), visible: true });
 				levels.forEach((level) => level.mesh.layers.set(BATCHED_LAYER));
 			}
 			this.batches.push(batch);
@@ -583,7 +620,7 @@ export class GPUScene extends Group {
 	update(renderer: any, camera: Camera, lights: Light[] = []) {
 		this.root.updateWorldMatrix(true, true);
 		for (const entry of this._objects) {
-			const { object, batch, id, material } = entry;
+			const { object, batch, id } = entry;
 			const visible = isShown(object);
 			if (visible !== entry.visible) {
 				entry.visible = visible;
@@ -591,12 +628,10 @@ export class GPUScene extends Group {
 			}
 			if (visible) {
 				batch.setMatrixIfChangedAt(id, object.matrixWorld);
-				if (entry.color && !entry.color.equals(material.color)) {
-					batch.setColorAt(id, entry.color.copy(material.color));
-				}
 			}
 		}
 		for (const batch of this.batches) {
+			batch.updateMaterials();
 			batch.update(renderer, camera, lights);
 		}
 	}
@@ -605,6 +640,31 @@ export class GPUScene extends Group {
 		for (const batch of this.batches) {
 			batch.dispose();
 		}
+	}
+}
+
+interface BatchGroup {
+	mesh: Mesh;
+	materials: Map<Material, number>;
+	/** The different textures of each map. */
+	textures: Map<string, Set<string>>;
+	objects: { object: Object3D; levels: { mesh: Mesh; distance: number }[] }[];
+}
+
+function hasRoom(group: BatchGroup, material: any): boolean {
+	return group.materials.has(material) || layeredTextures(material).every(([name, id]) => group.textures.get(name)!.has(id) || group.textures.get(name)!.size < MAX_LAYERS);
+}
+
+function addMaterial(group: BatchGroup, material: any) {
+	if (group.materials.has(material)) {
+		return;
+	}
+	group.materials.set(material, group.materials.size);
+	for (const [name, id] of layeredTextures(material)) {
+		if (!group.textures.has(name)) {
+			group.textures.set(name, new Set());
+		}
+		group.textures.get(name)!.add(id);
 	}
 }
 
@@ -621,27 +681,22 @@ function isBatchable(mesh: any): boolean {
 	return mesh.isMesh && !mesh.isSkinnedMesh && !mesh.isInstancedMesh && !mesh.isBatchedMesh && !mesh.isGPUBatch && !Array.isArray(mesh.material) && !mesh.material.transparent && !(mesh.material.transmission > 0) && Object.keys(mesh.geometry.morphAttributes).length === 0 && mesh.onBeforeRender === Object3D.prototype.onBeforeRender && mesh.matrixWorld.determinant() > 0;
 }
 
-function batchableLevels(object: any): { mesh: Mesh; distance: number }[] | null {
+function batchableLevels(object: any, keys: Map<Material, string>): { mesh: Mesh; distance: number }[] | null {
 	if (!object.isLOD) {
 		return isBatchable(object) ? [{ mesh: object, distance: 0 }] : null;
 	}
 	const levels = object.levels.map((level: any) => ({ mesh: level.object, distance: level.distance }));
 	const still = (mesh: any) => mesh.children.length === 0 && mesh.matrixWorld.equals(object.matrixWorld);
-	return levels.length > 0 && levels.length <= MAX_LEVELS && levels.every(({ mesh }: any) => isBatchable(mesh) && still(mesh) && batchKey(mesh) === batchKey(levels[0].mesh)) ? levels : null;
+	return levels.length > 0 && levels.length <= MAX_LEVELS && levels.every(({ mesh }: any) => isBatchable(mesh) && still(mesh) && isSameMaterial(mesh.material, levels[0].mesh.material) && batchKey(mesh, keys) === batchKey(levels[0].mesh, keys)) ? levels : null;
 }
 
-const UNIQUE = new Set(['uuid', 'id', 'name', 'version', 'userData', 'color', '_listeners']);
-
-/** The same for meshes that one batch can draw: only the material's colour may differ. */
-function batchKey(mesh: any): string {
+/** The same for meshes that one batch can draw. */
+function batchKey(mesh: any, keys: Map<Material, string>): string {
 	const { material, geometry } = mesh;
-	const key: unknown[] = [mesh.castShadow, mesh.receiveShadow, mesh.renderOrder, mesh.layers.mask, material.color ? '' : material.uuid];
-	for (const name of Object.keys(material)) {
-		const value = material[name];
-		if (!UNIQUE.has(name) && value !== undefined) {
-			key.push(name, value?.isTexture || value?.isNode ? value.uuid : value);
-		}
+	if (!keys.has(material)) {
+		keys.set(material, JSON.stringify(sharedProperties(material)));
 	}
+	const key: unknown[] = [mesh.castShadow, mesh.receiveShadow, mesh.renderOrder, mesh.layers.mask, keys.get(material)];
 	for (const name of Object.keys(geometry.attributes).sort()) {
 		key.push(name, geometry.attributes[name].itemSize);
 	}

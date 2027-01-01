@@ -1,6 +1,6 @@
 {
 	"name": "@nativescript/canvas-gltf",
-	"version": "3.1.0",
+	"version": "3.2.0",
 	"description": "glTF decoders for NativeScript: KTX2 and Basis Universal textures and meshopt buffers in native code, with no WebAssembly.",
 	"main": "index",
 	"typings": "index.d.ts",

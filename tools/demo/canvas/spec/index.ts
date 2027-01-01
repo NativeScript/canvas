@@ -46,6 +46,7 @@ import { registerTextFieldSpec } from './textfields';
 import { registerJoltSpec } from './jolt';
 import { registerRapier2DSpec } from './rapier2d';
 import { registerRapier3DSpec } from './rapier3d';
+import { registerThreeGPUBatchSpec } from './three-gpubatch';
 
 declare const __WINDOWS__: boolean, __LINUX__: boolean, __HARMONYOS__: boolean;
 
@@ -72,6 +73,7 @@ export async function runSpecTests(group: SpecGroup = 'all') {
 	registerHtmlInCanvasSpec();
 	registerSvgSpec();
 	registerRapier3DSpec();
+	registerThreeGPUBatchSpec();
 	registerRapier2DSpec();
 	registerJoltSpec();
 	registerDracoSpec();

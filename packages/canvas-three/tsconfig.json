@@ -2,7 +2,12 @@
 	"extends": "../../tsconfig.base.json",
 	"compilerOptions": {
 		"outDir": "../../dist/out-tsc",
-		"rootDir": "."
+		"rootDir": ".",
+		"paths": {
+			"@nativescript/canvas-polyfill": ["packages/canvas-polyfill/index.ts"],
+			"three/webgpu": ["node_modules/@types/three/build/three.webgpu.d.ts"],
+			"three/tsl": ["node_modules/@types/three/build/three.tsl.d.ts"]
+		}
 	},
 	"exclude": ["**/*.spec.ts", "angular"],
 	"include": ["**/*.ts", "references.d.ts"]

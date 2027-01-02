@@ -28,6 +28,8 @@
 #                          (tree rooted at packages/)
 #   harmonyos-<arch>       every package's .node                 packages/<package>/platforms/harmonyos/lib/<arch>/
 #                          (tree rooted at packages/)
+#   tizen                  canvas's, canvas-svg's and canvas-    packages/<package>/platforms/tizen/lib/
+#                          media's .node (tree rooted at packages/)
 #
 # tools/scripts/place-native-artifacts.sh copies a download of all of them into the tree.
 #
@@ -50,6 +52,9 @@
 #
 #   HarmonyOS: tools/scripts/build-harmonyos.sh with the public OpenHarmony SDK, both
 #            architectures on x64 runners. Built but not tested.
+#
+#   Tizen:   tools/scripts/build-tizen.sh with clang 20 and the sysroot and libc++ that
+#            tools/scripts/download-tizen-toolchain.sh makes. Built but not tested.
 #
 #   Windows: tools/scripts/build-napi.sh <triple> release-napi [<crate>] (`make windows`,
 #            `make windows-svg`, `make windows-audio`, `make windows-media`); the modules other
@@ -966,4 +971,57 @@ jobs:
         with:
           name: harmonyos-${{ matrix.arch }}
           path: packages/*/platforms/harmonyos/lib/${{ matrix.arch }}/
+          if-no-files-found: error
+
+  tizen:
+    name: Tizen
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/native-cache
+        id: cache
+        with:
+          name: tizen
+          path: packages/*/platforms/tizen/lib/
+          inputs: >-
+            Cargo.toml .cargo
+            crates :!crates/canvas-android :!crates/canvas-ios :!crates/canvas-svg-android :!crates/canvas-svg-ios
+            tools/scripts/build-tizen.sh tools/scripts/download-tizen-toolchain.sh
+      # The committed modules would hide a missing one.
+      - name: Remove the committed modules
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: rm -rf packages/*/platforms/tizen/lib
+      - name: Install Rust, clang and ninja
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal --target armv7-unknown-linux-gnueabi
+          rustup default 1.99.1
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-20 lld-20 llvm-20 libclang-20-dev ninja-build
+      - name: Make the sysroot and libc++
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          tools/scripts/download-tizen-toolchain.sh "$RUNNER_TEMP/tizen"
+          {
+            echo "TIZEN_CLANG=/usr/lib/llvm-20/bin"
+            echo "TIZEN_SYSROOT=$RUNNER_TEMP/tizen/sysroot"
+            echo "TIZEN_LIBCXX=$RUNNER_TEMP/tizen/libcxx"
+          } >> "$GITHUB_ENV"
+      # The action's key doesn't cover this target's scripts.
+      - uses: ./.github/actions/skia-cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          name: tizen-${{ hashFiles('tools/scripts/build-tizen.sh', 'tools/scripts/download-tizen-toolchain.sh') }}
+      - name: Build the Node-API modules
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: ./tools/scripts/build-tizen.sh
+      - uses: ./.github/actions/skia-cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          name: tizen
+          save: 'true'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tizen
+          path: packages/*/platforms/tizen/lib/
           if-no-files-found: error

@@ -4,24 +4,35 @@ use canvas_c::webgpu::enums::{
 };
 use canvas_c::webgpu::gpu_texture::{CanvasCreateTextureViewDescriptor, CanvasGPUTexture};
 use canvas_c::webgpu::structs::CanvasImageSubresourceRange;
-use napi::bindgen_prelude::Unknown;
+use napi::bindgen_prelude::{ObjectFinalize, Unknown};
+use napi::{Env, Result};
 use napi_derive::napi;
 
-use crate::gpu::handle::Handle;
+use crate::gpu::handle::{GpuMemory, Handle};
 use crate::gpu::parse::{
   aspect, c_str, int32, is_object, label, string, take_string, texture_format, texture_format_name,
   uint32, view_dimension,
 };
 use crate::gpu::texture_view::g_p_u_texture_view;
 
-#[napi(js_name = "GPUTexture")]
+#[napi(js_name = "GPUTexture", custom_finalize)]
 pub struct g_p_u_texture {
   pub(crate) texture: Handle<CanvasGPUTexture>,
+  pub(crate) memory: GpuMemory,
+}
+
+impl ObjectFinalize for g_p_u_texture {
+  fn finalize(self, env: Env) -> Result<()> {
+    self.memory.report(&env, 0)
+  }
 }
 
 impl g_p_u_texture {
   pub(crate) unsafe fn from_raw(texture: *const CanvasGPUTexture) -> Option<Self> {
-    unsafe { Handle::from_raw(texture) }.map(|texture| Self { texture })
+    unsafe { Handle::from_raw(texture) }.map(|texture| Self {
+      texture,
+      memory: Default::default(),
+    })
   }
 
   /// A view of the texture (`descriptor` as `createView` reads it, or the default view).
@@ -146,8 +157,9 @@ impl g_p_u_texture {
   }
 
   #[napi]
-  pub fn destroy(&self) {
-    canvas_c::webgpu::gpu_texture::canvas_native_webgpu_texture_destroy(self.texture.ptr())
+  pub fn destroy(&self, env: Env) -> Result<()> {
+    canvas_c::webgpu::gpu_texture::canvas_native_webgpu_texture_destroy(self.texture.ptr());
+    self.memory.report(&env, 0)
   }
 
   /// Drops this wrapper's reference now (packages/canvas does for swapchain textures once the

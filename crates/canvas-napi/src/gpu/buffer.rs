@@ -1,4 +1,5 @@
 use crate::gpu::callback::PendingPromise;
+use crate::gpu::handle::GpuMemory;
 use crate::gpu::parse::{as_number, take_string};
 use crate::module::JsRaw;
 use canvas_c::webgpu::error::CanvasGPUErrorType;
@@ -28,6 +29,7 @@ pub struct g_p_u_buffer {
   /// mapped memory, so `unmap()` / `destroy()` detach them before that memory goes away.
   mapped_ranges: RefCell<Vec<sys::napi_ref>>,
   pub(crate) checked: crate::fast::Checked,
+  pub(crate) memory: GpuMemory,
 }
 
 impl ObjectFinalize for g_p_u_buffer {
@@ -38,7 +40,7 @@ impl ObjectFinalize for g_p_u_buffer {
     for reference in self.mapped_ranges.take() {
       unsafe { sys::napi_delete_reference(env.raw(), reference) };
     }
-    Ok(())
+    self.memory.report(&env, 0)
   }
 }
 
@@ -91,6 +93,7 @@ impl g_p_u_buffer {
   ) -> Self {
     Self {
       checked: Default::default(),
+      memory: Default::default(),
       buffer,
       state: Arc::new(Mutex::new(if mapped_at_creation {
         GPUMapState::mapped
@@ -222,10 +225,11 @@ impl g_p_u_buffer {
   }
 
   #[napi]
-  pub fn destroy(&self, env: Env) {
+  pub fn destroy(&self, env: Env) -> Result<()> {
     self.detach_mapped_ranges(&env);
     canvas_c::webgpu::gpu_buffer::canvas_native_webgpu_buffer_destroy(Arc::as_ptr(&self.buffer));
     *self.lock_state() = GPUMapState::unmapped;
+    self.memory.report(&env, 0)
   }
 
   #[napi(getter)]

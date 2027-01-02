@@ -153,6 +153,29 @@ Arc::into_raw(Arc::new(CanvasGPUTextureView {
     }))
 }
 
+impl CanvasGPUTexture {
+    /// About how much GPU memory the texture takes, in bytes.
+    pub fn memory_size(&self) -> u64 {
+        let size = wgt::TextureDescriptor {
+            label: (),
+            size: wgt::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: self.depth_or_array_layers,
+            },
+            mip_level_count: self.mipLevelCount,
+            sample_count: self.sampleCount,
+            dimension: self.dimension.into(),
+            format: self.format.into(),
+            usage: wgt::TextureUsages::empty(),
+            view_formats: (),
+            texture_binding_view_dimension: None,
+        }
+        .theoretical_memory_footprint();
+        size.saturating_mul(self.sampleCount as u64)
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn canvas_native_webgpu_texture_get_depth_or_array_layers(
     texture: *const CanvasGPUTexture,

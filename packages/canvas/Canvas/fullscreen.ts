@@ -2,11 +2,13 @@ import { Application, Frame, Page } from '@nativescript/core';
 
 declare const __LINUX__: boolean;
 declare const __HARMONYOS__: boolean;
+declare const __TIZEN__: boolean;
 declare const NSCFullscreen: any;
 declare const gtk_window_fullscreen: any, gtk_window_unfullscreen: any;
 
 const linux = typeof __LINUX__ !== 'undefined' && __LINUX__;
 const harmonyos = typeof __HARMONYOS__ !== 'undefined' && __HARMONYOS__;
+const tizen = typeof __TIZEN__ !== 'undefined' && __TIZEN__;
 
 let current: { element: any; restore: () => void } | null = null;
 
@@ -20,7 +22,7 @@ export function fullscreenEnabled(): boolean {
 		const idiom = UIDevice.currentDevice.userInterfaceIdiom;
 		return idiom === UIUserInterfaceIdiom.Phone || idiom === UIUserInterfaceIdiom.Pad;
 	}
-	return !!__ANDROID__ || linux || harmonyos;
+	return !!__ANDROID__ || linux || harmonyos || tizen;
 }
 
 function fire(type: 'fullscreenchange' | 'fullscreenerror', element: any) {
@@ -77,7 +79,7 @@ function enter(page: Page | undefined) {
 	}
 	if (__ANDROID__) {
 		Application.android.on('activityBackPressed', onBack);
-	} else if (harmonyos) {
+	} else if (harmonyos || tizen) {
 		Application.on('backPressed', onBack);
 	}
 	showBars(false);
@@ -85,7 +87,7 @@ function enter(page: Page | undefined) {
 		showBars(true);
 		if (__ANDROID__) {
 			Application.android.off('activityBackPressed', onBack);
-		} else if (harmonyos) {
+		} else if (harmonyos || tizen) {
 			Application.off('backPressed', onBack);
 		}
 		if (page) {

@@ -9,6 +9,9 @@ gl = ["skia-safe/gl", "canvas-core/gl"]
 vulkan = ["skia-safe/vulkan", "canvas-core/vulkan"]
 # Windows: Skia on Direct3D 12, presented through composition swapchains.
 d3d = ["skia-safe/d3d", "canvas-core/d3d", "dep:windows"]
+# Draws into a multisampled surface. Skia can then smooth path edges on the GPU, which is faster on
+# tiled GPUs.
+multisample = ["gl"]
 default = ["gl"]
 
 [dependencies]

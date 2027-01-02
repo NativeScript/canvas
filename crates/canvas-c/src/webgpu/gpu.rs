@@ -162,6 +162,34 @@ const LINUX_BACKENDS: wgt::Backends = wgt::Backends::VULKAN;
 #[cfg(all(target_os = "linux", feature = "webgpu-gles"))]
 const LINUX_BACKENDS: wgt::Backends = wgt::Backends::VULKAN.union(wgt::Backends::GL);
 
+/// The app's Wayland connection.
+#[cfg(target_os = "linux")]
+#[derive(Debug)]
+struct WaylandDisplay(std::ptr::NonNull<c_void>);
+
+#[cfg(target_os = "linux")]
+unsafe impl Send for WaylandDisplay {}
+#[cfg(target_os = "linux")]
+unsafe impl Sync for WaylandDisplay {}
+
+#[cfg(target_os = "linux")]
+impl raw_window_handle::HasDisplayHandle for WaylandDisplay {
+    fn display_handle(&self) -> Result<raw_window_handle::DisplayHandle<'_>, raw_window_handle::HandleError> {
+        let handle = raw_window_handle::WaylandDisplayHandle::new(self.0);
+        Ok(unsafe { raw_window_handle::DisplayHandle::borrow_raw(handle.into()) })
+    }
+}
+
+#[cfg(target_os = "linux")]
+static WAYLAND_DISPLAY: std::sync::atomic::AtomicPtr<c_void> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+/// WebGPU on OpenGL ES can only share frames with the host when both use the same EGL display. Call
+/// this with the app's `wl_display` before the instance is created.
+#[cfg(target_os = "linux")]
+pub fn set_wayland_display(display: *mut c_void) {
+    WAYLAND_DISPLAY.store(display, std::sync::atomic::Ordering::Release);
+}
+
 #[no_mangle]
 pub extern "C" fn canvas_native_webgpu_instance_create() -> *const CanvasWebGPUInstance {
     #[cfg(target_os = "windows")]
@@ -187,6 +215,10 @@ pub extern "C" fn canvas_native_webgpu_instance_create() -> *const CanvasWebGPUI
             flags: Default::default(),
             memory_budget_thresholds: Default::default(),
             backend_options: Default::default(),
+            #[cfg(target_os = "linux")]
+            display: std::ptr::NonNull::new(WAYLAND_DISPLAY.load(std::sync::atomic::Ordering::Acquire))
+                .map(|display| Box::new(WaylandDisplay(display)) as Box<dyn wgt::WgpuHasDisplayHandle>),
+            #[cfg(not(target_os = "linux"))]
             display: None,
         },
         None,

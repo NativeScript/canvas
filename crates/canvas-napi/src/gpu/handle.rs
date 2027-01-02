@@ -1,5 +1,24 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
+
+use napi::{Env, Result};
+
+/// The GPU memory the JavaScript engine counts for a wrapper. Otherwise it only sees a small object,
+/// and may keep unused textures until memory runs out.
+#[derive(Debug, Default)]
+pub(crate) struct GpuMemory(Cell<i64>);
+
+impl GpuMemory {
+  /// Call with 0 once the memory is freed.
+  pub(crate) fn report(&self, env: &Env, bytes: u64) -> Result<()> {
+    let bytes = bytes.min(i64::MAX as u64) as i64;
+    let change = bytes - self.0.replace(bytes);
+    if change != 0 {
+      env.adjust_external_memory(change)?;
+    }
+    Ok(())
+  }
+}
 
 /// A canvas-c object an early `destroy()` / `__releaseHandle()` can let go of before the wrapper
 /// is collected (the V8 bindings' `ArcHandle::reset`): encoders, passes, command buffers and

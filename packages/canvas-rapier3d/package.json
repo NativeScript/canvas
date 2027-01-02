@@ -1,6 +1,6 @@
 {
 	"name": "@nativescript/canvas-rapier3d",
-	"version": "3.2.0",
+	"version": "3.3.0",
 	"description": "Rapier 3D physics for NativeScript: the @dimforge/rapier3d API on a native engine, with no WebAssembly.",
 	"main": "index",
 	"typings": "index.d.ts",

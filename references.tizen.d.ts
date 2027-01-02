@@ -19,4 +19,5 @@ declare module '@nativescript/core/utils/nui.tizen' {
 		readonly view: any;
 		call(operation: Op, ...args: (number | string | boolean)[]): number;
 	}
+	export function createView(): NUINode;
 }

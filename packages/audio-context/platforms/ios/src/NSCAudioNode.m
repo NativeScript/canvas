@@ -26,6 +26,20 @@ void NSCEnsureAllocated(AVAudioNode *node) {
     if (![au allocateRenderResourcesAndReturnError:&err]) NSCLogError(@"NSCAudioNode: could not allocate %@: %@", NSStringFromClass([au class]), err);
 }
 
+static BOOL OnlyMixers(NSArray<AVAudioConnectionPoint *> *points) {
+    for (AVAudioConnectionPoint *point in points) {
+        if (![point.node isKindOfClass:[AVAudioMixerNode class]]) return NO;
+    }
+    return YES;
+}
+
+void NSCDetach(NSCAudioContext *context, AVAudioNode *node) {
+    AVAudioEngine *engine = context.engine;
+    if (!engine || !node || ![context isNode:node attachedToEngine:engine]) return;
+    @try { [engine disconnectNodeOutput:node]; } @catch (NSException *e) {}
+    [context detachNode:node fromEngine:engine];
+}
+
 BOOL NSCConnectAdding(NSCAudioContext *context, AVAudioNode *src, AVAudioNodeBus fromBus, AVAudioNode *dst, AVAudioNodeBus toBus, AVAudioFormat *format) {
     AVAudioEngine *engine = context.engine;
     if (!engine || !src || !dst) return NO;
@@ -39,26 +53,25 @@ BOOL NSCConnectAdding(NSCAudioContext *context, AVAudioNode *src, AVAudioNodeBus
             }
         } @catch (NSException *e) {}
         [points addObject:[[AVAudioConnectionPoint alloc] initWithNode:dst bus:toBus]];
+        __block NSException *error = nil;
+        void (^connect)(void) = ^{
+            @try {
+                [engine connect:src toConnectionPoints:points fromBus:fromBus format:format];
+                ok = YES;
+            } @catch (NSException *e) {
+                error = e;
+            }
+        };
         if (engine.isRunning) {
             NSCEnsureAllocated(src);
             NSCEnsureAllocated(dst);
         }
-        @try {
-            [engine connect:src toConnectionPoints:points fromBus:fromBus format:format];
-            ok = YES;
-        } @catch (NSException *e) {
-            // A running engine only fans out to mixer nodes, and an allocated unit keeps its
-            // bus formats; a stopped engine takes either.
-            if (engine.isRunning) {
-                [context whileStopped:^{
-                    @try {
-                        [engine connect:src toConnectionPoints:points fromBus:fromBus format:format];
-                        ok = YES;
-                    } @catch (NSException *e2) {}
-                }];
-            }
-            if (!ok) NSCLogError(@"NSCAudioNode: connect %@ -> %@ (%@ -> %@, %u ch to bus %u) threw: %@", NSStringFromClass([src class]), NSStringFromClass([dst class]), [src isKindOfClass:[AVAudioUnit class]] ? NSStringFromClass([((AVAudioUnit *)src).AUAudioUnit class]) : @"-", [dst isKindOfClass:[AVAudioUnit class]] ? NSStringFromClass([((AVAudioUnit *)dst).AUAudioUnit class]) : @"-", format.channelCount, toBus, e);
-        }
+        // A running engine only fans out to mixer nodes. It throws halfway through for others, and what they
+        // feed stays silent even after a restart.
+        if (!engine.isRunning || points.count == 1 || OnlyMixers(points)) connect();
+        // An allocated unit keeps its bus formats; those of a stopped engine take others.
+        if (!ok && engine.isRunning) [context whileStopped:connect];
+        if (!ok) NSCLogError(@"NSCAudioNode: connect %@ -> %@ (%@ -> %@, %u ch to bus %u) threw: %@", NSStringFromClass([src class]), NSStringFromClass([dst class]), [src isKindOfClass:[AVAudioUnit class]] ? NSStringFromClass([((AVAudioUnit *)src).AUAudioUnit class]) : @"-", [dst isKindOfClass:[AVAudioUnit class]] ? NSStringFromClass([((AVAudioUnit *)dst).AUAudioUnit class]) : @"-", format.channelCount, toBus, error);
     });
     return ok;
 }
@@ -81,12 +94,17 @@ void NSCDisconnectRemoving(NSCAudioContext *context, AVAudioNode *src, NSNumber 
             AVAudioFormat *format = nil;
             @try { format = [src outputFormatForBus:bus]; } @catch (NSException *e) {}
             WillConnect(context);
-            @try {
-                [engine disconnectNodeOutput:src bus:bus];
-                if (keep.count > 0) [engine connect:src toConnectionPoints:keep fromBus:bus format:format];
-            } @catch (NSException *e) {
-                NSCLogError(@"NSCAudioNode: disconnect threw: %@", e);
-            }
+            void (^disconnect)(void) = ^{
+                @try {
+                    [engine disconnectNodeOutput:src bus:bus];
+                    if (keep.count > 0) [engine connect:src toConnectionPoints:keep fromBus:bus format:format];
+                } @catch (NSException *e) {
+                    NSCLogError(@"NSCAudioNode: disconnect threw: %@", e);
+                }
+            };
+            // As when connecting, a running engine can't change a fan-out to others than mixers.
+            if (engine.isRunning && points.count > 1 && !OnlyMixers(points)) [context whileStopped:disconnect];
+            else disconnect();
         }
     });
 }
@@ -141,6 +159,57 @@ static BOOL BreakAt(NSCAudioNode *node) {
 @implementation NSCAudioNode {
     NSCChannelMixerNode *_stage;
     NSMutableData *_logical;
+    // What this node feeds: destination, output and input.
+    NSMutableArray<NSArray *> *_feeds;
+}
+
+- (NSArray<NSArray *> *)feeds {
+    @synchronized(self) { return [_feeds copy] ?: @[]; }
+}
+
+- (void)forgetFeeds {
+    NSArray *feeds;
+    @synchronized(self) { feeds = _feeds; _feeds = nil; }
+    feeds = nil;
+}
+
+// Without a destination or output, all of them.
+- (NSArray<NSArray *> *)takeFeedsTo:(NSCAudioNode *)destination output:(NSNumber *)output input:(NSNumber *)input {
+    NSMutableArray *taken = [NSMutableArray array];
+    @synchronized(self) {
+        for (NSArray *feed in [_feeds copy]) {
+            if (destination && feed[0] != destination) continue;
+            if (output && ![feed[1] isEqual:output]) continue;
+            if (input && ![feed[2] isEqual:input]) continue;
+            [taken addObject:feed];
+            [_feeds removeObject:feed];
+        }
+    }
+    return taken;
+}
+
+- (double)ownTail { return 0.0; }
+
+- (double)tailTime {
+    NSMutableSet<NSCAudioNode *> *seen = [NSMutableSet setWithObject:self];
+    NSMutableArray<NSCAudioNode *> *next = [NSMutableArray arrayWithObject:self];
+    double tail = 0.0;
+    while (next.count > 0) {
+        NSCAudioNode *node = next.lastObject;
+        [next removeLastObject];
+        tail += [node ownTail];
+        for (NSArray *feed in [node feeds]) {
+            if ([seen containsObject:feed[0]]) continue;
+            [seen addObject:feed[0]];
+            [next addObject:feed[0]];
+        }
+    }
+    return tail;
+}
+
+// The next node's render reads this one's channel count.
+- (void)dealloc {
+    for (NSArray *feed in _feeds) [feed[0] handleDisconnectFrom:self output:nil input:nil];
 }
 
 - (const _Atomic UInt32 *)logicalChannelCellForOutput:(NSInteger)output {
@@ -157,8 +226,6 @@ static BOOL BreakAt(NSCAudioNode *node) {
 }
 
 - (NSCChannelMixerNode *)channelPort { return nil; }
-
-- (void)detachHelpers {}
 
 - (AVAudioNode *)outputAVNode {
     return _stage ? _stage.avNode : self.avNode;
@@ -480,23 +547,6 @@ static BOOL BreakAt(NSCAudioNode *node) {
     NSCSyncOnMain(prepareBlock);
   }
   if (ctx) {
-    NSValue *key = [NSValue valueWithPointer:(__bridge const void *)(source)];
-    if ([self isKindOfClass:[NSCGainNode class]]) {
-      NSMutableDictionary<NSNumber *, NSCAudioNode *> *map =
-          ctx.voiceGainByOutput[key];
-      if (!map)
-        map = [NSMutableDictionary dictionary];
-      map[@(output ? output.intValue : 0)] = self;
-      ctx.voiceGainByOutput[key] = map;
-    } else if ([self isKindOfClass:[NSCBiquadNode class]]) {
-      NSMutableDictionary<NSNumber *, NSCAudioNode *> *map =
-          ctx.voiceFilterByOutput[key];
-      if (!map)
-        map = [NSMutableDictionary dictionary];
-      map[@(output ? output.intValue : 0)] = self;
-      ctx.voiceFilterByOutput[key] = map;
-    }
-
     @try {
       [source handleConnectedTo:self output:output input:(input ?: @(toBus))];
     } @catch (NSException *e) {
@@ -517,23 +567,6 @@ static BOOL BreakAt(NSCAudioNode *node) {
 
     NSCAudioContext *ctx = self.context ?: source.context;
     if (ctx) {
-        NSValue *key = [NSValue valueWithPointer:(__bridge const void *)(source)];
-        NSMutableDictionary<NSNumber *, NSCAudioNode *> *gmap = ctx.voiceGainByOutput[key];
-        if (gmap) {
-            if (output) { [gmap removeObjectForKey:@(output.intValue)]; } else { [gmap removeAllObjects]; }
-            ctx.voiceGainByOutput[key] = gmap;
-        }
-        NSMutableDictionary<NSNumber *, NSCAudioNode *> *fmap = ctx.voiceFilterByOutput[key];
-        if (fmap) {
-            if (output) { [fmap removeObjectForKey:@(output.intValue)]; } else { [fmap removeAllObjects]; }
-            ctx.voiceFilterByOutput[key] = fmap;
-        }
-        NSMutableDictionary<NSNumber *, NSCAudioNode *> *pmap = ctx.voicePannerByOutput[key];
-        if (pmap) {
-            if (output) { [pmap removeObjectForKey:@(output.intValue)]; } else { [pmap removeAllObjects]; }
-            ctx.voicePannerByOutput[key] = pmap;
-        }
-        
         @try {
             [source handleDisconnectedFrom:self output:output input:input];
         } @catch (NSException *e) {}
@@ -581,6 +614,11 @@ static BOOL BreakAt(NSCAudioNode *node) {
 
 - (void)connectTo:(NSCAudioNode *)destination output:(NSNumber *)output input:(NSNumber *)input {
     if (!destination || ![self allowsConnectionTo:destination]) return;
+    NSArray *feed = @[ destination, output ?: @0, input ?: @0 ];
+    @synchronized(self) {
+        if (!_feeds) _feeds = [NSMutableArray array];
+        if (![_feeds containsObject:feed]) [_feeds addObject:feed];
+    }
     [destination handleConnectFrom:self output:output input:input];
 }
 
@@ -602,6 +640,7 @@ static BOOL BreakAt(NSCAudioNode *node) {
 }
 
 - (void)disconnect {
+    for (NSArray *feed in [self takeFeedsTo:nil output:nil input:nil]) [feed[0] handleDisconnectFrom:self output:nil input:nil];
     [self eachOutputNode:nil block:^(AVAudioNode *node, NSNumber *bus) {
         NSCDisconnectRemoving(self.context, node, bus, nil, nil);
     }];
@@ -610,6 +649,7 @@ static BOOL BreakAt(NSCAudioNode *node) {
 
 - (void)disconnectOutput:(NSNumber *)output {
     if (!output) return;
+    for (NSArray *feed in [self takeFeedsTo:nil output:output input:nil]) [feed[0] handleDisconnectFrom:self output:output input:nil];
     [self eachOutputNode:output block:^(AVAudioNode *node, NSNumber *bus) {
         NSCDisconnectRemoving(self.context, node, bus, nil, nil);
     }];
@@ -626,6 +666,7 @@ static BOOL BreakAt(NSCAudioNode *node) {
 
 - (void)disconnectTo:(NSCAudioNode *)destination output:(NSNumber *)output input:(NSNumber *)input {
     if (!destination) return;
+    NS_VALID_UNTIL_END_OF_SCOPE NSArray *taken = [self takeFeedsTo:destination output:output input:input];
     [destination handleDisconnectFrom:self output:output input:input];
     HealCycles(self.context);
 }

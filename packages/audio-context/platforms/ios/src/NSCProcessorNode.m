@@ -258,15 +258,8 @@ static AudioComponentDescription ProcDescription(void) {
     if (_drain) [self keepPulled];
 }
 
-- (void)detachHelpers {
-    NSCAudioContext *ctx = self.context;
-    AVAudioEngine *engine = ctx.engine;
-    if (!engine) return;
-    for (AVAudioNode *node in @[ _unit ?: (id)[NSNull null], _drain.avNode ?: (id)[NSNull null] ]) {
-        if ((id)node == [NSNull null] || ![ctx isNode:node attachedToEngine:engine]) continue;
-        @try { [engine disconnectNodeOutput:node]; } @catch (NSException *e) {}
-        @try { [ctx detachNode:node fromEngine:engine]; } @catch (NSException *e) {}
-    }
+- (void)dealloc {
+    NSCDetach(self.context, _unit);
 }
 
 @end

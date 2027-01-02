@@ -92,7 +92,7 @@
             dispatch_async(dispatch_get_main_queue(), ^{
                 NSCConstantSourceNode *s = weakSelf;
                 if (!s) return;
-                if (s.context) [s.context decrementActiveCount];
+                if (s.context) [s.context sourceEnded:s];
                 if (s.onended) s.onended();
             });
         }
@@ -138,7 +138,7 @@
     atomic_store_explicit(&_schedule[1], (int_least64_t)-1, memory_order_release);
     atomic_store_explicit(&_schedule[0], startSample, memory_order_release);
     atomic_store_explicit(_playingFlag, 1, memory_order_release);
-    [ctx incrementActiveCount];
+    [ctx sourceStarted:self];
     if (!ctx.engine.isRunning) {
         [NSCAudioContext startEngineWithRetry:ctx.engine attempts:3 label:@"constantSource" asyncCompletion:nil];
     }
@@ -150,7 +150,7 @@
     atomic_store_explicit(&_schedule[0], (int_least64_t)-1, memory_order_release);
     atomic_store_explicit(&_schedule[1], (int_least64_t)-1, memory_order_release);
     NSCAudioContext *ctx = self.context;
-    if (ctx) [ctx decrementActiveCount];
+    if (ctx) [ctx sourceEnded:self];
 }
 
 - (void)stopAt:(NSNumber *)when {

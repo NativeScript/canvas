@@ -584,6 +584,12 @@ NSCAudioNode *NSCMakeParamInput(NSCAudioContext *context, NSCAudioParam *param) 
     return self;
 }
 
+- (void)dealloc {
+    NSCDetach(self.context, _unit);
+    NSCDetach(self.context, _writer);
+    NSCDetach(self.context, _silence);
+}
+
 - (BOOL)breakCycle {
     if (_writer) return YES;
     NSCParamEffectUnit *au = (NSCParamEffectUnit *)_unit.AUAudioUnit;

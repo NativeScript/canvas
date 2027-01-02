@@ -4,6 +4,8 @@
  */
 import { ImageAsset } from '../ImageAsset';
 
+export { onFontLoaded } from './loaded-fonts';
+
 const assets = new WeakMap<object, ImageAsset>();
 declare const interop: any, g_object_unref: (object: any) => void;
 
@@ -56,9 +58,6 @@ export function imageAssetFor(image: any): ImageAsset | null {
 	assets.set(image, asset);
 	return asset;
 }
-
-/** Fonts: font-manager adds them to fontconfig, which Skia's font manager reads. */
-export function onFontLoaded(registered: (path: string, family: string) => void): void {}
 
 export function createContainerView(): any {
 	return null;

@@ -1,6 +1,8 @@
 /** Images from @nativescript/core are paths of image files (`ImageSource.tizen`), which NUI decodes when it shows them. */
 import { ImageAsset } from '../ImageAsset';
 
+export { onFontLoaded } from './loaded-fonts';
+
 const assets = new WeakMap<object, ImageAsset>();
 
 export function nativeImageOf(_asset: any): any {
@@ -34,8 +36,6 @@ export function imageAssetFor(image: any): ImageAsset | null {
 	assets.set(image, asset);
 	return asset;
 }
-
-export function onFontLoaded(_registered: (path: string, family: string, useAlias?: boolean) => void): void {}
 
 export function createContainerView(): any {
 	return null;

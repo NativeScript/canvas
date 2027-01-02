@@ -10,6 +10,7 @@
 #                  Debian 10's packages
 #   TIZEN_LIBCXX   libc++ for the TV: its headers in include/, and lib/libstdc++.a, the name Skia's
 #                  build links, with libc++ and libc++abi
+# tools/scripts/download-tizen-toolchain.sh makes the last two.
 # LIBCLANG_PATH can name another libclang for bindgen, which may not know the newest one.
 #
 # Usage: tools/scripts/build-tizen.sh [--debug] [crate...]   (crates: canvas-napi canvas-svg-napi canvas-media-napi, default: all)
@@ -44,15 +45,18 @@ done
 
 ENV=${TARGET//-/_}
 CARGO_ENV=CARGO_TARGET_$(echo "$ENV" | tr '[:lower:]' '[:upper:]')
-export CARGO_TARGET_DIR="$OUT/build" FORCE_SKIA_BUILD=1 SDKTARGETSYSROOT="$TIZEN_SYSROOT"
+export CARGO_TARGET_DIR="$OUT/build" SDKTARGETSYSROOT="$TIZEN_SYSROOT"
+# There is no released Skia for this target, but CI keeps the one it built.
+[ -n "${FORCE_SKIA_BINARIES_DOWNLOAD:-}" ] || export FORCE_SKIA_BUILD=1
 export CLANGCC="$OUT/bin/clang" CLANGCXX="$OUT/bin/clang++"
 export "CC_$ENV=$CLANGCC" "CXX_$ENV=$CLANGCXX" "AR_$ENV=$TIZEN_CLANG/llvm-ar" "${CARGO_ENV}_LINKER=$CLANGCC"
 export PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_SYSROOT_DIR="$TIZEN_SYSROOT" PKG_CONFIG_LIBDIR="$TIZEN_SYSROOT/usr/lib/arm-linux-gnueabi/pkgconfig"
 export LIBCLANG_PATH="${LIBCLANG_PATH:-$TIZEN_CLANG/../lib}"
 BINDGEN="BINDGEN_EXTRA_CLANG_ARGS_$ENV"
 export "$BINDGEN=${!BINDGEN:-$CPU $LIBCXX}"
-# Keeps the paths of the machine that built them out of the modules.
-export "${CARGO_ENV}_RUSTFLAGS=-L $TIZEN_LIBCXX/lib --remap-path-prefix=$(rustc --print sysroot)=rust --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$ROOT=canvas"
+# Rust doesn't use the processor's floating point unit for this target by default. The rest keeps the
+# paths of the machine that built them out of the modules.
+export "${CARGO_ENV}_RUSTFLAGS=-C target-feature=-soft-float,+neon -L $TIZEN_LIBCXX/lib --remap-path-prefix=$(rustc --print sysroot)=rust --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$ROOT=canvas"
 
 OUT_PROFILE=$PROFILE
 [ "$PROFILE" = dev ] && OUT_PROFILE=debug

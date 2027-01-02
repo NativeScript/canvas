@@ -69,6 +69,16 @@ for arch in x64 arm64; do
     done
 done
 
+# tizen is rooted at packages/
+for module in canvas/canvasnative canvas-svg/canvassvg canvas-media/canvasmedia; do
+    dir="${module%%/*}/platforms/tizen/lib"
+    name=${module##*/}.node
+    need "tizen/$dir/$name"
+    rm -rf "$dir"
+    mkdir -p "$dir"
+    install -m 755 "$ARTIFACTS/tizen/$dir/$name" "$dir/$name"
+done
+
 # <pkg>-xbox-x64: the module (+ ANGLE DLLs for canvas); platforms/xbox keeps its notices.
 for module in $MODULES; do
     pkg=${module%%/*}

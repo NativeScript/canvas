@@ -32,6 +32,7 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
 @implementation NSCVideoHelper {
     BOOL _canPlayFired;
     BOOL _canPlayThroughFired;
+    NSUInteger _frameCheckGeneration;
 }
 
 - (instancetype)init {
@@ -43,6 +44,9 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
         _readyState = NSCPlayerReadyStateHaveNothing;
         _state = NSCPlayerStateIdle;
         _controller.player = _player;
+        _pendingSeek = -1;
+        _playbackRate = 1;
+        [_player addObserver:self forKeyPath:@"timeControlStatus" options:NSKeyValueObservingOptionNew context:nil];
 			
         __weak typeof(self) weakSelf = self;
         _suspendListenerId = [[NSNotificationCenter defaultCenter]
@@ -82,27 +86,35 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
     _readyState = NSCPlayerReadyStateHaveNothing;
     self.loadedDataFired = NO;
     self.firstFrameReady = NO;
-    
+    self.pendingSeek = -1;
+    self.didEnd = NO;
+    // Invalidates a load still in flight.
+    self.asset = nil;
+
     if (!src) return;
 
     _canPlayFired = NO;
     _canPlayThroughFired = NO;
     NSURL *url = [src hasPrefix:@"/"] ? [NSURL fileURLWithPath:src] : [NSURL URLWithString:src];
-    if (!url) return;
+    if (!url) {
+        [self _failWithMessage:@"The source is not a valid URL"];
+        return;
+    }
 
     if (_playEndNotificationId) {
         [[NSNotificationCenter defaultCenter] removeObserver:_playEndNotificationId];
         _playEndNotificationId = nil;
     }
 
-    self.asset = [AVURLAsset URLAssetWithURL:url options:nil];
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:url options:nil];
+    self.asset = asset;
     NSArray *keys = @[@"duration", @"tracks", @"commonMetadata"];
 
     __weak typeof(self) weakSelf = self;
     [self.asset loadValuesAsynchronouslyForKeys:keys completionHandler:^{
         dispatch_async(dispatch_get_main_queue(), ^{
             __strong typeof(weakSelf) strongSelf = weakSelf;
-            if (!strongSelf) return;
+            if (!strongSelf || strongSelf.asset != asset) return;
 
             AVAssetTrack *videoTrack = [NSCTracksWithMediaType(strongSelf.asset, AVMediaTypeVideo) firstObject];
             strongSelf->_videoSize = videoTrack ? videoTrack.naturalSize : CGSizeZero;
@@ -124,18 +136,12 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
                 }
             }];
 
-            if (strongSelf.currentItem) {
-                @try {
-                    [strongSelf.currentItem removeObserver:strongSelf forKeyPath:@"status"];
-                } @catch (NSException *exception) {}
-                @try {
-                    [strongSelf.currentItem removeObserver:strongSelf forKeyPath:@"loadedTimeRanges"];
-                } @catch (NSException *exception) {}
-            }
+            [strongSelf _stopObservingItem];
 
             AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:strongSelf.asset];
 
             strongSelf->_currentItem = item;
+            item.preferredPeakBitRate = strongSelf->_maxBitrate;
 
             NSDictionary *outputSettings = @{
                 (NSString *)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
@@ -153,6 +159,7 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
 
             [item addObserver:strongSelf forKeyPath:@"status" options:NSKeyValueObservingOptionNew context:nil];
             [item addObserver:strongSelf forKeyPath:@"loadedTimeRanges" options:NSKeyValueObservingOptionNew | NSKeyValueObservingOptionInitial context:nil];
+            [item addObserver:strongSelf forKeyPath:@"presentationSize" options:NSKeyValueObservingOptionNew context:nil];
 
             __weak typeof(strongSelf) weakPlayEndSelf = strongSelf;
             strongSelf->_playEndNotificationId = [[NSNotificationCenter defaultCenter]
@@ -167,13 +174,23 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
                     if ([innerSelf.listener respondsToSelector:@selector(onStateChange:)]) {
                         [innerSelf.listener onStateChange:innerSelf->_state];
                     }
+                } else {
+                    [innerSelf _stopAtEnd];
                 }
+            }];
+            strongSelf.failedToEndNotificationId = [[NSNotificationCenter defaultCenter]
+                                                 addObserverForName:AVPlayerItemFailedToPlayToEndTimeNotification
+                                                 object:item queue:nil usingBlock:^(NSNotification *note) {
+                NSError *error = note.userInfo[AVPlayerItemFailedToPlayToEndTimeErrorKey];
+                [weakPlayEndSelf _failWithMessage:error.localizedDescription];
             }];
 
             [strongSelf.player replaceCurrentItemWithPlayerItem:item];
             strongSelf.readyState = NSCPlayerReadyStateHaveMetadata;
             [strongSelf performSelectorOnMainThread:@selector(_scheduleFirstFrameCheck) withObject:nil waitUntilDone:NO];
-            if (strongSelf.autoplay) {
+            if (strongSelf.state == NSCPlayerStatePlaying) {
+                [strongSelf _startPlayer];
+            } else if (strongSelf.autoplay) {
                 [strongSelf play];
             }
         });
@@ -189,9 +206,30 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
                         change:(NSDictionary<NSKeyValueChangeKey,id> *)change
                        context:(void *)context {
 
+    if ([keyPath isEqualToString:@"timeControlStatus"]) {
+        __weak typeof(self) weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf _timeControlStatusChanged];
+        });
+        return;
+    }
+
+    if ([keyPath isEqualToString:@"presentationSize"]) {
+        [self _updateVideoSize];
+        return;
+    }
+
     if ([keyPath isEqualToString:@"status"]) {
-        if (self.player.currentItem.status == AVPlayerItemStatusReadyToPlay) {
-            self->_videoSize = [NSCTracksWithMediaType(self.asset, AVMediaTypeVideo) firstObject].naturalSize;
+        if (object != self.player.currentItem) return;
+        if (self.player.currentItem.status == AVPlayerItemStatusFailed) {
+            [self _failWithMessage:self.player.currentItem.error.localizedDescription];
+        } else if (self.player.currentItem.status == AVPlayerItemStatusReadyToPlay) {
+            [self _updateVideoSize];
+            if (self.pendingSeek >= 0) {
+                double seconds = self.pendingSeek;
+                self.pendingSeek = -1;
+                self.currentTime = seconds;
+            }
             [self.player.currentItem addOutput:self.assetOutput];
             self.readyState = NSCPlayerReadyStateHaveCurrentData;
             // The output is only attached now, so check again.
@@ -200,12 +238,96 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
     }
 }
 
-- (void)_scheduleFirstFrameCheck {
-   [self _checkForFirstFrameWithAttempts:10 delayMs:50];
+/// HLS assets list no tracks.
+- (void)_updateVideoSize {
+    CGSize size = [NSCTracksWithMediaType(self.asset, AVMediaTypeVideo) firstObject].naturalSize;
+    if (CGSizeEqualToSize(size, CGSizeZero)) {
+        size = self.currentItem.presentationSize;
+    }
+    _videoSize = size;
 }
 
-- (void)_checkForFirstFrameWithAttempts:(int)attemptsRemaining delayMs:(int)delayMs {
-    if (self.loadedDataFired || attemptsRemaining <= 0) return;
+- (void)_stopObservingItem {
+    if (_failedToEndNotificationId) {
+        [[NSNotificationCenter defaultCenter] removeObserver:_failedToEndNotificationId];
+        _failedToEndNotificationId = nil;
+    }
+    for (NSString *keyPath in @[@"status", @"loadedTimeRanges", @"presentationSize"]) {
+        @try {
+            [_currentItem removeObserver:self forKeyPath:keyPath];
+        } @catch (NSException *exception) {}
+    }
+}
+
+- (void)_timeControlStatusChanged {
+    if (self.state != NSCPlayerStatePlaying) return;
+    if (self.player.timeControlStatus == AVPlayerTimeControlStatusWaitingToPlayAtSpecifiedRate) {
+        if ([self.listener respondsToSelector:@selector(onWaiting)]) {
+            [self.listener onWaiting];
+        }
+    } else if (self.player.timeControlStatus == AVPlayerTimeControlStatusPlaying && !self.waitingForFirstFrame) {
+        [self.listener onStateChange:self.state];
+    }
+}
+
+- (void)_removeTimeObserver {
+    if (self.playbackTimeObserver) {
+        [self.player removeTimeObserver:self.playbackTimeObserver];
+        self.playbackTimeObserver = nil;
+    }
+}
+
+- (void)_stopAtEnd {
+    [self _removeTimeObserver];
+    self.state = NSCPlayerStatePaused;
+    self.didEnd = YES;
+    if ([self.listener respondsToSelector:@selector(onEnded)]) {
+        [self.listener onEnded];
+    }
+}
+
+- (void)_failWithMessage:(NSString *)message {
+    __weak typeof(self) weakSelf = self;
+    NSString *src = self.currentSrc;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf || strongSelf.currentSrc != src) return;
+        [strongSelf _removeTimeObserver];
+        [strongSelf.player pause];
+        strongSelf.state = NSCPlayerStatePaused;
+        strongSelf.frameWaitGeneration++;
+        strongSelf.waitingForFirstFrame = NO;
+        if ([strongSelf.listener respondsToSelector:@selector(onError:)]) {
+            [strongSelf.listener onError:message ?: @"The media could not be played"];
+        }
+    });
+}
+
+- (void)_startPlayer {
+    [self.player play];
+    if (_playbackRate != 1) {
+        self.player.rate = _playbackRate;
+    }
+}
+
+- (void)setPlaybackRate:(float)playbackRate {
+    _playbackRate = playbackRate > 0 ? playbackRate : 1;
+    if (self.state == NSCPlayerStatePlaying) {
+        self.player.rate = _playbackRate;
+    }
+}
+
+- (void)setMaxBitrate:(double)maxBitrate {
+    _maxBitrate = MAX(0, maxBitrate);
+    self.currentItem.preferredPeakBitRate = _maxBitrate;
+}
+
+- (void)_scheduleFirstFrameCheck {
+   [self _checkForFirstFrameWithAttempts:200 delayMs:50 generation:++_frameCheckGeneration];
+}
+
+- (void)_checkForFirstFrameWithAttempts:(int)attemptsRemaining delayMs:(int)delayMs generation:(NSUInteger)generation {
+    if (generation != _frameCheckGeneration || self.loadedDataFired || attemptsRemaining <= 0) return;
 
     if ([self _hasDecodedFrame]) {
         [self _fireLoadedData];
@@ -214,7 +336,7 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
 
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(delayMs * NSEC_PER_MSEC)), dispatch_get_main_queue(), ^{
-        [weakSelf _checkForFirstFrameWithAttempts:attemptsRemaining - 1 delayMs:delayMs];
+        [weakSelf _checkForFirstFrameWithAttempts:attemptsRemaining - 1 delayMs:delayMs generation:generation];
     });
 }
 
@@ -299,8 +421,12 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
 }
 
 - (void)setCurrentTime:(double)currentTime {
-    CMTime time = CMTimeMakeWithSeconds(currentTime, self.player.currentTime.timescale);
-    [self.player seekToTime:time];
+    self.didEnd = NO;
+    if (self.player.currentItem != _currentItem || _currentItem.status != AVPlayerItemStatusReadyToPlay || self.asset != _currentItem.asset) {
+        self.pendingSeek = currentTime;
+        return;
+    }
+    [self.player seekToTime:CMTimeMakeWithSeconds(currentTime, NSEC_PER_MSEC)];
 }
 
 - (BOOL)controls {
@@ -342,9 +468,12 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
         }
         return;
     }
+    if (self.didEnd) {
+        self.currentTime = 0;
+    }
     [self addTimeObserver];
-    [self.player play];
     self.state = NSCPlayerStatePlaying;
+    [self _startPlayer];
     [self _startWaitingForFrame];
 }
 
@@ -359,7 +488,8 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
 }
 
 - (void)addTimeObserver {
-    CMTime interval = CMTimeMake(1, 1);
+    [self _removeTimeObserver];
+    CMTime interval = CMTimeMake(1, 4);
     __weak typeof(self) weakSelf = self;
     self.playbackTimeObserver = [self.player addPeriodicTimeObserverForInterval:interval queue:nil usingBlock:^(CMTime time) {
         if (weakSelf.state == NSCPlayerStatePlaying) {
@@ -394,14 +524,10 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
         [self.player removeTimeObserver:self.playbackFramesObserver];
         self.playbackFramesObserver = nil;
     }
-    if (_currentItem) {
-        @try {
-            [_currentItem removeObserver:self forKeyPath:@"status"];
-        } @catch (NSException *exception) {}
-        @try {
-            [_currentItem removeObserver:self forKeyPath:@"loadedTimeRanges"];
-        } @catch (NSException *exception) {}
-    }
+    [self _stopObservingItem];
+    @try {
+        [_player removeObserver:self forKeyPath:@"timeControlStatus"];
+    } @catch (NSException *exception) {}
 
     if (_playEndNotificationId) {
         [[NSNotificationCenter defaultCenter] removeObserver:_playEndNotificationId];
@@ -439,14 +565,7 @@ static NSArray<AVAssetTrack *> *NSCTracksWithMediaType(AVAsset *asset, AVMediaTy
                 strongSelf->_playEndNotificationId = nil;
             }
 
-            if (strongSelf.currentItem) {
-                @try {
-                    [strongSelf.currentItem removeObserver:strongSelf forKeyPath:@"status"];
-                } @catch (NSException *exception) {}
-                @try {
-                    [strongSelf.currentItem removeObserver:strongSelf forKeyPath:@"loadedTimeRanges"];
-                } @catch (NSException *exception) {}
-            }
+            [strongSelf _stopObservingItem];
 
             if (strongSelf.assetOutput) {
                 [strongSelf.assetOutput setDelegate:nil queue:NULL];

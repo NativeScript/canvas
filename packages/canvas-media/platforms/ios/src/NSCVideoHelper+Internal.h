@@ -27,4 +27,7 @@
 @property (nonatomic, assign) BOOL waitingForFirstFrame;
 /// Bumped per first-frame wait so a stale wait stops.
 @property (nonatomic, assign) NSUInteger frameWaitGeneration;
+@property (nonatomic, assign) double pendingSeek;
+@property (nonatomic, assign) BOOL didEnd;
+@property (nonatomic, strong) id failedToEndNotificationId;
 @end

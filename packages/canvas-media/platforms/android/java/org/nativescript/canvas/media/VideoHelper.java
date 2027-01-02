@@ -169,6 +169,12 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 		void onCanPlayThrough();
 
 		void onError(String message);
+
+		void onPaused();
+
+		void onWaiting();
+
+		void onEnded();
 	}
 
 	private Callback _callback;
@@ -221,7 +227,7 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 						}
 					});
 				}
-			}, 0, 1000);
+			}, 0, 250);
 
 
 		} else {
@@ -307,7 +313,8 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 		builder.setMediaSourceFactory(_msf);
 
 		DefaultLoadControl.Builder loadControl = new DefaultLoadControl.Builder();
-		loadControl.setBufferDurationsMs(BUFFER_MS, DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, BUFFER_MS, BUFFER_MS);
+		// Loading resumes below the minimum, so BUFFER_MS is too low for it.
+		loadControl.setBufferDurationsMs(DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, DefaultLoadControl.DEFAULT_MAX_BUFFER_MS, BUFFER_MS, BUFFER_MS);
 		builder.setLoadControl(loadControl.build());
 		_player = builder.build();
 
@@ -1253,6 +1260,15 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 		this._playerView.setPlayer(this._player);
 	}
 
+	public void showInContainer() {
+		if (_playerView.getParent() != null || _surfaceOwner != SurfaceOwner.NONE) {
+			return;
+		}
+		_container.removeView(_textureView);
+		_container.addView(_playerView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+		setPlayer();
+	}
+
 	public LinearLayout getContainer() {
 		return this._container;
 	}
@@ -1295,6 +1311,9 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 	}
 
 	public void play() {
+		if (this._player.getPlaybackState() == Player.STATE_ENDED) {
+			this._player.seekTo(0);
+		}
 		this._player.setPlayWhenReady(true);
 	}
 
@@ -1308,6 +1327,17 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 
 	public void setMuted(boolean value) {
 		this._player.setVolume(value ? 0f : 1f);
+	}
+
+	/** Bits per second; 0 is no cap. */
+	public void setMaxBitrate(double value) {
+		int bitrate = value > 0 ? (int) Math.min(value, Integer.MAX_VALUE) : Integer.MAX_VALUE;
+		this._player.setTrackSelectionParameters(
+			this._player.getTrackSelectionParameters().buildUpon().setMaxVideoBitrate(bitrate).build());
+	}
+
+	public void setPlaybackRate(float value) {
+		this._player.setPlaybackSpeed(value > 0 ? value : 1f);
 	}
 
 	public long getDuration() {
@@ -1518,6 +1548,13 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 
 	@Override
 	public void  onPlaybackStateChanged(@Player.State int playbackState) {
+		if (this._callback != null) {
+			if (playbackState == Player.STATE_BUFFERING && this._player.getPlayWhenReady()) {
+				this._callback.onWaiting();
+			} else if (playbackState == Player.STATE_ENDED) {
+				this._callback.onEnded();
+			}
+		}
 		if (playbackState == Player.STATE_READY) {
 			this._readyState = 2; // HAVE_CURRENT_DATA
 			if (!this._canPlayFired) {
@@ -1546,7 +1583,11 @@ public class VideoHelper implements Player.Listener, SurfaceTexture.OnFrameAvail
 	
 	@Override
 	public void  onPlayWhenReadyChanged(
-		boolean playWhenReady, @Player.PlayWhenReadyChangeReason int reason) {}
+		boolean playWhenReady, @Player.PlayWhenReadyChangeReason int reason) {
+		if (!playWhenReady && this._callback != null) {
+			this._callback.onPaused();
+		}
+	}
 	
 	@Override
 	public void  onPlaybackSuppressionReasonChanged(

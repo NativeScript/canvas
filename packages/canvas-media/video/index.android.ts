@@ -116,6 +116,36 @@ export class Video extends VideoBase {
 						owner._playResolve = null;
 						owner._playReject = null;
 						owner._playPromise = null;
+						owner.error = { message: message ?? 'Playback error' };
+						owner._notifyListener(Video.errorEvent);
+					}
+				},
+
+				onPaused() {
+					const owner = ref.get();
+					if (owner) {
+						owner._playing = false;
+						if (owner._playReject) {
+							const error: any = new Error('The play() request was interrupted by a call to pause().');
+							error.name = 'AbortError';
+							owner._playReject(error);
+							owner._playResolve = null;
+							owner._playReject = null;
+							owner._playPromise = null;
+						}
+						owner._notifyListener(Video.pauseEvent);
+					}
+				},
+
+				onWaiting() {
+					ref.get()?._notifyListener(Video.waitingEvent);
+				},
+
+				onEnded() {
+					const owner = ref.get();
+					if (owner) {
+						owner._playing = false;
+						owner._notifyListener(Video.endedEvent);
 					}
 				},
 			}),
@@ -337,7 +367,17 @@ export class Video extends VideoBase {
 		if (typeof value === 'string' && value.startsWith('~/')) {
 			value = path.join(knownFolders.currentApp().path, value.replace('~', ''));
 		}
+		this.error = null;
+		this._playing = false;
 		this._instance.setSrc(value);
+	}
+
+	protected _applyMaxBitrate() {
+		this._instance.setMaxBitrate(this._maxBitrate);
+	}
+
+	protected _applyPlaybackRate() {
+		this._instance.setPlaybackRate(this._playbackRate);
 	}
 
 	load() {
@@ -405,6 +445,9 @@ export class Video extends VideoBase {
 
 	onLoaded() {
 		super.onLoaded();
+		if (this.parent && !this._isCustom) {
+			this._instance.showInContainer();
+		}
 		if (this._sourceView.length > 0) {
 			this.src = this._sourceView[0].src;
 		}

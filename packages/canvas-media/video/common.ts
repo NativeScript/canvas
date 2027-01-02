@@ -26,6 +26,9 @@ export abstract class VideoBase extends MediaBase {
 	public static durationchangeEvent = 'durationchange';
 	public static loadedmetadataEvent = 'loadedmetadata';
 	public static loadeddataEvent = 'loadeddata';
+	public static waitingEvent = 'waiting';
+	public static endedEvent = 'ended';
+	public static errorEvent = 'error';
 	public static readonly HAVE_NOTHING = 0;
 	public static readonly HAVE_METADATA = 1;
 	public static readonly HAVE_CURRENT_DATA = 2;
@@ -34,6 +37,35 @@ export abstract class VideoBase extends MediaBase {
 	public abstract readonly readyState;
 	public abstract readonly videoWidth: number;
 	public abstract readonly videoHeight: number;
+	protected _maxBitrate = 0;
+	protected _playbackRate = 1;
+
+	error: { message: string } | null = null;
+
+	/** Bits per second; 0 is no cap. iOS and Android only. */
+	get maxBitrate(): number {
+		return this._maxBitrate;
+	}
+
+	set maxBitrate(value: number) {
+		this._maxBitrate = Math.max(0, Number(value) || 0);
+		this._applyMaxBitrate();
+	}
+
+	/** iOS and Android only. */
+	get playbackRate(): number {
+		return this._playbackRate;
+	}
+
+	set playbackRate(value: number) {
+		const rate = Number(value);
+		this._playbackRate = rate > 0 ? rate : 1;
+		this._applyPlaybackRate();
+	}
+
+	protected _applyMaxBitrate() {}
+	protected _applyPlaybackRate() {}
+
 	get _realSize(): { width: number; height: number } {
 		return {
 			width: this.getSize(this.style.width, this.getMeasuredWidth(), 'width'),

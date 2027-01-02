@@ -42,6 +42,29 @@ class NSCVideoHelperListenerImpl extends NSObject implements NSCVideoHelperListe
 				owner._playReject = null;
 				owner._playPromise = null;
 			}
+			if (state === 2) {
+				owner._notifyListener(Video.pauseEvent);
+			}
+		}
+	}
+
+	public onWaiting() {
+		this._owner.deref()?._notifyListener(Video.waitingEvent);
+	}
+
+	public onEnded() {
+		this._owner.deref()?._notifyListener(Video.endedEvent);
+	}
+
+	public onError(message: string) {
+		const owner = this._owner.deref();
+		if (owner) {
+			owner.error = { message };
+			owner._playReject?.(new Error(message));
+			owner._playResolve = null;
+			owner._playReject = null;
+			owner._playPromise = null;
+			owner._notifyListener(Video.errorEvent);
 		}
 	}
 
@@ -384,7 +407,16 @@ export class Video extends VideoBase {
 		if (typeof src === 'string' && src.startsWith('~/')) {
 			src = path.join(knownFolders.currentApp().path, src.replace('~', ''));
 		}
+		this.error = null;
 		this.helper.src = src;
+	}
+
+	protected _applyMaxBitrate() {
+		this.helper.maxBitrate = this._maxBitrate;
+	}
+
+	protected _applyPlaybackRate() {
+		this.helper.playbackRate = this._playbackRate;
 	}
 
 	load() {

@@ -41,6 +41,10 @@ declare class NSCVideoHelper extends NSObject {
 
 	readonly isInForeground: boolean;
 
+	maxBitrate: number;
+
+	playbackRate: number;
+
 	listener: NSCVideoHelperListener;
 
 	loop: boolean;
@@ -65,6 +69,12 @@ declare class NSCVideoHelper extends NSObject {
 }
 
 interface NSCVideoHelperListener extends NSObjectProtocol {
+	onEnded?(): void;
+
+	onError?(message: string): void;
+
+	onWaiting?(): void;
+
 	onStateChange(state: NSCPlayerState): void;
 
 	onTimeUpdate(seconds: number): void;

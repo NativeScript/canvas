@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds the Node-API modules for Samsung TVs into each package's platforms/tizen/lib/:
-# canvasnative.node (@nativescript/canvas) and canvassvg.node (@nativescript/canvas-svg).
+# canvasnative.node (@nativescript/canvas), canvassvg.node (@nativescript/canvas-svg) and
+# canvasmedia.node (@nativescript/canvas-media).
 #
 # TVs run 32-bit ARM code with floats passed in integer registers, which no released toolchain
 # builds Skia for. On Linux, with ninja on PATH (or SKIA_NINJA_COMMAND set), it needs:
@@ -11,7 +12,7 @@
 #                  build links, with libc++ and libc++abi
 # LIBCLANG_PATH can name another libclang for bindgen, which may not know the newest one.
 #
-# Usage: tools/scripts/build-tizen.sh [--debug] [crate...]   (crates: canvas-napi canvas-svg-napi, default: all)
+# Usage: tools/scripts/build-tizen.sh [--debug] [crate...]   (crates: canvas-napi canvas-svg-napi canvas-media-napi, default: all)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
@@ -22,7 +23,7 @@ if [ "${1:-}" = "--debug" ]; then
     shift
 fi
 CRATES=("$@")
-[ ${#CRATES[@]} -eq 0 ] && CRATES=(canvas-napi canvas-svg-napi)
+[ ${#CRATES[@]} -eq 0 ] && CRATES=(canvas-napi canvas-svg-napi canvas-media-napi)
 
 [ -x "${TIZEN_CLANG:-}/clang++" ] || { echo "set TIZEN_CLANG to the bin folder of LLVM" >&2; exit 1; }
 [ -d "${TIZEN_SYSROOT:-}/usr/include/fontconfig" ] || { echo "set TIZEN_SYSROOT to an armel sysroot with fontconfig" >&2; exit 1; }
@@ -59,6 +60,7 @@ OUT_PROFILE=$PROFILE
 for CRATE in "${CRATES[@]}"; do
     case "$CRATE" in
         canvas-napi) PACKAGE=packages/canvas; NAME=canvasnative ;;
+        canvas-media-napi) PACKAGE=packages/canvas-media; NAME=canvasmedia ;;
         canvas-svg-napi) PACKAGE=packages/canvas-svg; NAME=canvassvg ;;
         *) echo "unsupported crate: $CRATE" >&2; exit 1 ;;
     esac

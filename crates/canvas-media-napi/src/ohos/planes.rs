@@ -2,8 +2,8 @@
 
 use std::ffi::c_void;
 
-use super::gl::*;
-use super::render::{program, smooth};
+use crate::egl::gl::*;
+use crate::egl::slots::{program, smooth, VERTEX};
 
 const YCBCR_420_SP: i32 = 24;
 const YCRCB_420_SP: i32 = 25;
@@ -57,7 +57,7 @@ pub struct Planes {
 impl Planes {
   pub unsafe fn new() -> Option<Self> {
     unsafe {
-      let program = program(FRAGMENT)?;
+      let program = program(VERTEX, FRAGMENT)?;
       glUseProgram(program);
       glUniform1i(glGetUniformLocation(program, c"chroma".as_ptr()), 1);
       let mut textures = [0; 2];

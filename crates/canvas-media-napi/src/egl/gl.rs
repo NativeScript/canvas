@@ -2,11 +2,22 @@ use std::ffi::{c_char, c_void};
 
 pub type Ptr = *mut c_void;
 
+/// The display the app's views are drawn on.
+pub fn display() -> Ptr {
+  #[cfg(target_env = "ohos")]
+  return unsafe { eglGetDisplay(std::ptr::null_mut()) };
+  #[cfg(not(target_env = "ohos"))]
+  return crate::tizen::system::display();
+}
+
 pub const EGL_NONE: i32 = 0x3038;
 pub const EGL_OPENGL_ES3_BIT: i32 = 0x40;
 pub const EGL_RENDERABLE_TYPE: i32 = 0x3040;
 pub const EGL_SURFACE_TYPE: i32 = 0x3033;
+#[cfg(target_env = "ohos")]
 pub const EGL_WINDOW_AND_PBUFFER: i32 = 5;
+#[cfg(not(target_env = "ohos"))]
+pub const EGL_PBUFFER_BIT: i32 = 1;
 pub const EGL_RED_SIZE: i32 = 0x3024;
 pub const EGL_GREEN_SIZE: i32 = 0x3023;
 pub const EGL_BLUE_SIZE: i32 = 0x3022;
@@ -15,7 +26,6 @@ pub const EGL_CONTEXT_CLIENT_VERSION: i32 = 0x3098;
 pub const EGL_WIDTH: i32 = 0x3057;
 pub const EGL_HEIGHT: i32 = 0x3056;
 pub const EGL_GL_TEXTURE_2D: u32 = 0x30B1;
-pub const EGL_FOREVER: u64 = u64::MAX;
 
 pub const FRAMEBUFFER: u32 = 0x8D40;
 pub const COLOR_ATTACHMENT0: u32 = 0x8CE0;
@@ -48,8 +58,39 @@ pub const GREEN: u32 = 0x1904;
 pub const RG: u32 = 0x8227;
 pub const COLOR_BUFFER_BIT: u32 = 0x4000;
 
-#[link(name = "EGL")]
-extern "C" {
+/// Linked on HarmonyOS. The sysroot for TVs has no GL, so there they are looked up when first called.
+macro_rules! functions {
+  ($library:literal, $file:literal, { $(pub fn $name:ident($($argument:ident: $type:ty),* $(,)?) $(-> $result:ty)?;)* }) => {
+    #[cfg(target_env = "ohos")]
+    #[link(name = $library)]
+    extern "C" {
+      $(pub fn $name($($argument: $type),*) $(-> $result)?;)*
+    }
+
+    $(
+      #[cfg(not(target_env = "ohos"))]
+      #[allow(non_snake_case, clippy::too_many_arguments)]
+      pub unsafe fn $name($($argument: $type),*) $(-> $result)? {
+        static ADDRESS: std::sync::LazyLock<usize> =
+          std::sync::LazyLock::new(|| $crate::egl::gl::address($file, concat!(stringify!($name), "\0")));
+        let function: unsafe extern "C" fn($($type),*) $(-> $result)? = unsafe { std::mem::transmute(*ADDRESS) };
+        unsafe { function($($argument),*) }
+      }
+    )*
+  };
+}
+#[cfg(not(target_env = "ohos"))]
+pub(crate) use functions;
+
+#[cfg(not(target_env = "ohos"))]
+pub fn address(file: &str, name: &str) -> usize {
+  unsafe {
+    let library = std::mem::ManuallyDrop::new(libloading::Library::new(file).unwrap_or_else(|e| panic!("{e}")));
+    library.get::<usize>(name.as_bytes()).map_or_else(|e| panic!("{e}"), |address| *address)
+  }
+}
+
+functions!("EGL", "libEGL.so.1", {
   pub fn eglGetDisplay(native: Ptr) -> Ptr;
   pub fn eglInitialize(display: Ptr, major: *mut i32, minor: *mut i32) -> u32;
   pub fn eglChooseConfig(display: Ptr, attributes: *const i32, configs: *mut Ptr, size: i32, count: *mut i32) -> u32;
@@ -61,10 +102,9 @@ extern "C" {
   pub fn eglMakeCurrent(display: Ptr, draw: Ptr, read: Ptr, context: Ptr) -> u32;
   pub fn eglSwapBuffers(display: Ptr, surface: Ptr) -> u32;
   pub fn eglGetProcAddress(name: *const c_char) -> Ptr;
-}
+});
 
-#[link(name = "GLESv3")]
-extern "C" {
+functions!("GLESv3", "libGLESv2.so.2", {
   pub fn glGenTextures(count: i32, out: *mut u32);
   pub fn glDeleteTextures(count: i32, textures: *const u32);
   pub fn glBindTexture(target: u32, texture: u32);
@@ -119,4 +159,4 @@ extern "C" {
   pub fn glReadPixels(x: i32, y: i32, width: i32, height: i32, format: u32, kind: u32, out: Ptr);
   pub fn glFlush();
   pub fn glFinish();
-}
+});

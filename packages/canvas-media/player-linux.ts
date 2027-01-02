@@ -3,10 +3,11 @@ import { MediaBase, currentTimeProperty, durationProperty } from './common';
 
 declare const __non_webpack_require__: (specifier: string) => any;
 declare const __HARMONYOS__: boolean;
+declare const __TIZEN__: boolean;
 
 /** The player in canvasmedia.node (crates/canvas-media-napi). */
 export interface NativeMediaPlayer {
-	readonly widget: number;
+	readonly widget?: number;
 	readonly videoWidth: number;
 	readonly videoHeight: number;
 	readonly frameId: number;
@@ -34,6 +35,8 @@ export interface NativeVideoFrame {
 	readonly width: number;
 	readonly height: number;
 	readonly gpu: boolean;
+	/** For `__drawVideoFrame`, which takes over the frame; 0 if it isn't on the GPU. */
+	detach?(): number;
 	close(): void;
 }
 
@@ -55,8 +58,10 @@ const HAVE_ENOUGH_DATA = 4;
 
 const HARMONYOS = typeof __HARMONYOS__ !== 'undefined' && __HARMONYOS__;
 
-/** What HarmonyOS documents for its AVPlayer, and what GStreamer's usual plugin sets play. */
-const PLAYABLE = HARMONYOS ? /^(video\/(mp4|x-m4v|x-matroska|mp2t)|audio\/(mpeg|mp3|mp4|x-m4a|aac|aacp|wav|wave|x-wav|vnd\.wave|flac|x-flac|ogg|amr|x-ape))$/ : /^(video\/(mp4|x-m4v|quicktime|3gpp|3gpp2|mp2t|webm|x-ms-wmv|x-ms-asf)|audio\/(mpeg|mp3|mp4|x-m4a|aac|aacp|3gpp|3gpp2|wav|wave|x-wav|vnd\.wave|flac|x-flac|ogg|opus|webm|x-ms-wma|amr))$/;
+const TIZEN = typeof __TIZEN__ !== 'undefined' && __TIZEN__;
+
+/** What HarmonyOS documents for its AVPlayer, what Samsung documents for its TVs, and what GStreamer's usual plugin sets play. */
+const PLAYABLE = HARMONYOS ? /^(video\/(mp4|x-m4v|x-matroska|mp2t)|audio\/(mpeg|mp3|mp4|x-m4a|aac|aacp|wav|wave|x-wav|vnd\.wave|flac|x-flac|ogg|amr|x-ape))$/ : TIZEN ? /^(video\/(mp4|x-m4v|quicktime|webm|x-matroska|mp2t|3gpp|x-msvideo)|audio\/(mpeg|mp3|mp4|x-m4a|aac|aacp|wav|wave|x-wav|vnd\.wave|flac|x-flac|ogg|opus|webm)|application\/(vnd\.apple\.mpegurl|x-mpegurl))$/ : /^(video\/(mp4|x-m4v|quicktime|3gpp|3gpp2|mp2t|webm|x-ms-wmv|x-ms-asf)|audio\/(mpeg|mp3|mp4|x-m4a|aac|aacp|3gpp|3gpp2|wav|wave|x-wav|vnd\.wave|flac|x-flac|ogg|opus|webm|x-ms-wma|amr))$/;
 
 export function canPlayType(type: string): '' | 'maybe' {
 	const mime = String(type ?? '')
@@ -150,6 +155,12 @@ export class LinuxMediaPlayer {
 				this._notify('timeupdate');
 				this._notify('pause');
 				this._notify('ended');
+				break;
+			// The system paused it, such as for another video on a device that decodes one at a time.
+			case 'interrupted':
+				this._setPlaying(false);
+				this._rejectPlay(Object.assign(new Error('The play() request was interrupted by the system.'), { name: 'AbortError' }));
+				this._notify('pause');
 				break;
 			case 'error': {
 				if (this.readyState === HAVE_NOTHING && owner._onLoadError?.()) {

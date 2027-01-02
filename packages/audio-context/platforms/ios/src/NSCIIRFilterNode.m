@@ -24,6 +24,8 @@ typedef struct {
     NSMutableData *_state;
 }
 
+- (double)ownTail { return 0.2; }
+
 - (instancetype)initWithContext:(NSCAudioContext *)context
                                         feedforward:(NSArray<NSNumber *> *)feedforward
                                              feedback:(NSArray<NSNumber *> *)feedback {

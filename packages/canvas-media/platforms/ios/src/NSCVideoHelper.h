@@ -20,6 +20,10 @@
 - (void)onLoadedData;
 - (void)onCanPlay;
 - (void)onCanPlayThrough;
+@optional
+- (void)onWaiting;
+- (void)onEnded;
+- (void)onError:(NSString *)message;
 @end
 
 @interface NSCVideoHelper : NSObject
@@ -43,6 +47,9 @@
 @property (nonatomic, copy) NSString *src;
 @property (nonatomic, readonly) double duration;
 @property (nonatomic) double currentTime;
+/// Bits per second; 0 is no cap.
+@property (nonatomic) double maxBitrate;
+@property (nonatomic) float playbackRate;
 
 - (void)play;
 - (void)pause;

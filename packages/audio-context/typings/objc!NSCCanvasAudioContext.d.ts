@@ -125,12 +125,6 @@ declare class NSCAudioContext extends NSObject {
 
 	readonly outputLatency: number;
 
-	voiceFilterByOutput: NSMutableDictionary<NSValue, NSMutableDictionary<number, NSCAudioNode>>;
-
-	voiceGainByOutput: NSMutableDictionary<NSValue, NSMutableDictionary<number, NSCAudioNode>>;
-
-	voicePannerByOutput: NSMutableDictionary<NSValue, NSMutableDictionary<number, NSCAudioNode>>;
-
 	constructor(o: { sampleRate: number });
 
 	constructor(o: { sampleRate: number; latencyHint: number });

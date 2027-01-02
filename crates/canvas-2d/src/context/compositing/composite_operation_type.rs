@@ -147,7 +147,7 @@ impl CompositeOperationType {
             CompositeOperationType::DestinationIn => BlendMode::DstIn,
             CompositeOperationType::DestinationOut => BlendMode::DstOut,
             CompositeOperationType::DestinationAtop => BlendMode::DstATop,
-            CompositeOperationType::Lighter => BlendMode::Lighten,
+            CompositeOperationType::Lighter => BlendMode::Plus,
             CompositeOperationType::Copy => BlendMode::Src,
             CompositeOperationType::Xor => BlendMode::Xor,
             CompositeOperationType::Multiply => BlendMode::Multiply,

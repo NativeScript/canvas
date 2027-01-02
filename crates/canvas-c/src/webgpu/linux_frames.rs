@@ -1,6 +1,8 @@
 //! Linux: a WebGPU canvas shown by GTK. `getCurrentTexture()` hands out Vulkan images whose
 //! memory is exportable (`VK_KHR_external_memory_fd`); at present the host imports that memory
 //! into GDK's GL context (`GL_EXT_memory_object_fd`) and shows it, so frames stay on the GPU.
+//!
+//! Without Vulkan, WebGPU draws with OpenGL ES and the host gets the frame's GL texture.
 
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -20,6 +22,11 @@ pub struct LinuxGpuFrame {
     pub height: u32,
     /// The bytes are B, G, R, A.
     pub bgra: bool,
+    /// The canvas is configured as opaque, so the frame's alpha doesn't count.
+    pub opaque: bool,
+    /// The GL texture, top row first, or 0 with Vulkan. WebGPU's GL context is current while the
+    /// sink runs.
+    pub gl_texture: u32,
     /// Set until the receiver stops showing the frame.
     pub busy: Arc<AtomicBool>,
     /// Images gone since the last frame.
@@ -30,6 +37,7 @@ pub type LinuxFrameSink = Arc<dyn Fn(LinuxGpuFrame) + Send + Sync>;
 
 struct Image {
     id: u64,
+    device: Arc<wgpu_core::device::Device>,
     texture: Arc<wgpu_core::resource::Texture>,
     width: u32,
     height: u32,
@@ -38,17 +46,30 @@ struct Image {
     allocation_size: u64,
     /// Taken by the first present.
     fd: Option<i32>,
+    gl_texture: u32,
+    /// Handed to the page, and not presented yet.
+    drawing: bool,
     busy: Arc<AtomicBool>,
+}
+
+impl Image {
+    fn is_free(&self) -> bool {
+        // The page may drop a frame without presenting it
+        let dropped = Arc::strong_count(&self.texture) == 1;
+        (!self.drawing || dropped) && !self.busy.load(Ordering::Acquire)
+    }
 }
 
 pub struct LinuxPresenter {
     sink: LinuxFrameSink,
     images: parking_lot::Mutex<Vec<Image>>,
-    current: parking_lot::Mutex<Option<u64>>,
+    /// The last frame's GPU work.
+    submitted: parking_lot::Mutex<Option<wgpu_core::SubmissionIndex>>,
     forget: parking_lot::Mutex<Vec<u64>>,
 }
 
-const MAX_IMAGES: usize = 3;
+/// Up to two on screen, two waiting to be shown, and one to draw into.
+const MAX_IMAGES: usize = 5;
 static NEXT_IMAGE: AtomicU64 = AtomicU64::new(1);
 
 impl LinuxPresenter {
@@ -56,7 +77,7 @@ impl LinuxPresenter {
         Arc::new(Self {
             sink,
             images: Default::default(),
-            current: Default::default(),
+            submitted: Default::default(),
             forget: Default::default(),
         })
     }
@@ -66,14 +87,15 @@ impl LinuxPresenter {
         let t = data.texture_data;
         let usage = t.usage | wgt::TextureUsages::COPY_SRC;
         let fits = |image: &Image| {
-            (image.width, image.height, image.format, image.usage)
-                == (t.size.width, t.size.height, t.format, usage)
+            Arc::ptr_eq(&image.device, &data.device.device)
+                && (image.width, image.height, image.format, image.usage)
+                    == (t.size.width, t.size.height, t.format, usage)
         };
         let mut images = self.images.lock();
         {
             let mut forget = self.forget.lock();
             images.retain(|image| {
-                let keep = fits(image) || image.busy.load(Ordering::Acquire);
+                let keep = fits(image) || !image.is_free();
                 if !keep {
                     forget.push(image.id);
                 }
@@ -82,36 +104,44 @@ impl LinuxPresenter {
         }
         let image = match images
             .iter()
-            .position(|image| fits(image) && !image.busy.load(Ordering::Acquire))
+            .position(|image| fits(image) && image.is_free())
         {
-            Some(index) => &images[index],
+            Some(index) => &mut images[index],
             None if images.iter().filter(|image| fits(image)).count() < MAX_IMAGES => {
                 let image = unsafe { create_image(data, usage) }?;
                 images.push(image);
-                images.last()?
+                images.last_mut()?
             }
             // The receiver holds them all: draw into the oldest anyway rather than stall.
-            None => images.iter().find(|image| fits(image))?,
+            None => images.iter_mut().find(|image| fits(image))?,
         };
-        *self.current.lock() = Some(image.id);
+        image.drawing = true;
         Some(Arc::clone(&image.texture))
     }
 
-    /// After the page's last submit for the frame: waits for the GPU, then hands the image over.
-    pub(crate) fn present(&self, data: &SurfaceData) {
-        let Some(current) = self.current.lock().take() else {
-            return;
-        };
-        // GTK samples it in another context (and API): it must be complete.
-        let _ = data.device.device.poll(wgt::PollType::Wait {
-            submission_index: None,
-            timeout: None,
-        });
+    /// After the page's last submit for the frame, `submitted`: hands the image over.
+    pub(crate) fn present(
+        &self,
+        data: &SurfaceData,
+        texture: &Arc<wgpu_core::resource::Texture>,
+        submitted: Option<wgpu_core::SubmissionIndex>,
+    ) {
+        let on_gl = data.device.device.backend() == wgt::Backend::Gl;
+        let previous = std::mem::replace(&mut *self.submitted.lock(), submitted);
+        // GTK samples the image in another context (and API), so it must be complete. In GL the host
+        // adds a fence, and waiting for the frame before keeps the page from getting too far ahead.
+        if !on_gl || previous.is_some() {
+            let _ = data.device.device.poll(wgt::PollType::Wait {
+                submission_index: previous.filter(|_| on_gl),
+                timeout: None,
+            });
+        }
         let frame = {
             let mut images = self.images.lock();
-            let Some(image) = images.iter_mut().find(|image| image.id == current) else {
+            let Some(image) = images.iter_mut().find(|image| Arc::ptr_eq(&image.texture, texture)) else {
                 return;
             };
+            image.drawing = false;
             image.busy.store(true, Ordering::Release);
             LinuxGpuFrame {
                 image: image.id,
@@ -123,10 +153,21 @@ impl LinuxPresenter {
                     image.format,
                     wgt::TextureFormat::Bgra8Unorm | wgt::TextureFormat::Bgra8UnormSrgb
                 ),
+                opaque: data.requested_alpha == wgt::CompositeAlphaMode::Opaque,
+                gl_texture: image.gl_texture,
                 busy: Arc::clone(&image.busy),
                 forget: std::mem::take(&mut *self.forget.lock()),
             }
         };
+        #[cfg(feature = "webgpu-gles")]
+        if on_gl {
+            let hal = unsafe { Arc::clone(&data.device.device).as_hal::<wgpu_hal::api::Gles>() };
+            if let Some(hal) = hal {
+                let _current = hal.context().lock();
+                (self.sink)(frame);
+            }
+            return;
+        }
         (self.sink)(frame);
     }
 }
@@ -167,8 +208,47 @@ fn usages(usage: wgt::TextureUsages) -> (vk::ImageUsageFlags, wgt::TextureUses) 
     (vk_usage, uses)
 }
 
+#[cfg(feature = "webgpu-gles")]
+fn create_gl_image(data: &SurfaceData, usage: wgt::TextureUsages) -> Option<Image> {
+    let t = data.texture_data;
+    let texture = data.device.device.create_texture(&wgpu_core::resource::TextureDescriptor {
+        label: Some(Cow::Borrowed("LinuxCanvasFrame")),
+        size: t.size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgt::TextureDimension::D2,
+        format: t.format,
+        usage,
+        view_formats: data.previous_configuration.view_formats.clone(),
+        texture_binding_view_dimension: None,
+    });
+    let hal = unsafe { Arc::clone(&texture).as_hal::<wgpu_hal::api::Gles>() }?;
+    let wgpu_hal::gles::TextureInner::Texture { raw, .. } = hal.inner else {
+        return None;
+    };
+    drop(hal);
+    Some(Image {
+        id: NEXT_IMAGE.fetch_add(1, Ordering::Relaxed),
+        device: Arc::clone(&data.device.device),
+        texture,
+        width: t.size.width,
+        height: t.size.height,
+        format: t.format,
+        usage,
+        allocation_size: 0,
+        fd: None,
+        gl_texture: raw.0.get(),
+        drawing: false,
+        busy: Arc::default(),
+    })
+}
+
 /// A dedicated, exportable allocation behind a 2D image, wrapped as a wgpu texture.
 unsafe fn create_image(data: &SurfaceData, usage: wgt::TextureUsages) -> Option<Image> {
+    #[cfg(feature = "webgpu-gles")]
+    if data.device.device.backend() == wgt::Backend::Gl {
+        return create_gl_image(data, usage);
+    }
     let t = data.texture_data;
     let (texture, fd, allocation_size) = unsafe {
         create_exportable_texture(
@@ -183,6 +263,7 @@ unsafe fn create_image(data: &SurfaceData, usage: wgt::TextureUsages) -> Option<
     }?;
     Some(Image {
         id: NEXT_IMAGE.fetch_add(1, Ordering::Relaxed),
+        device: Arc::clone(&data.device.device),
         texture,
         width: t.size.width,
         height: t.size.height,
@@ -190,6 +271,8 @@ unsafe fn create_image(data: &SurfaceData, usage: wgt::TextureUsages) -> Option<
         usage,
         allocation_size,
         fd: Some(fd),
+        gl_texture: 0,
+        drawing: false,
         busy: Arc::new(AtomicBool::new(false)),
     })
 }

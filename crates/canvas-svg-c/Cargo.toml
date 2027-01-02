@@ -5,6 +5,7 @@ edition = "2021"
 
 [features]
 default = []
+embed-freetype = ["skia-safe/embed-freetype"]
 gl = ["dep:canvas-core", "canvas-core/gl", "dep:gl-bindings", "dep:raw-window-handle", "skia-safe/gl"]
 vulkan = ["dep:canvas-core", "canvas-core/vulkan", "skia-safe/ganesh", "skia-safe/vulkan"]
 metal = [

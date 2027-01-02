@@ -562,7 +562,7 @@ impl g_p_u_device {
   #[napi(
     ts_args_type = "descriptor: { label?: string, size: number, usage: number, mappedAtCreation?: boolean }"
   )]
-  pub fn create_buffer(&self, descriptor: Unknown) -> Option<g_p_u_buffer> {
+  pub fn create_buffer(&self, env: Env, descriptor: Unknown) -> Result<Option<g_p_u_buffer>> {
     let (label, size, usage, mapped_at_creation) = if is_object(&descriptor) {
       (
         label(&descriptor),
@@ -581,8 +581,12 @@ impl g_p_u_device {
       usage,
       mapped_at_creation,
     );
-    (!buffer.is_null())
-      .then(|| g_p_u_buffer::new(unsafe { Arc::from_raw(buffer) }, mapped_at_creation))
+    if buffer.is_null() {
+      return Ok(None);
+    }
+    let buffer = g_p_u_buffer::new(unsafe { Arc::from_raw(buffer) }, mapped_at_creation);
+    buffer.memory.report(&env, size)?;
+    Ok(Some(buffer))
   }
 
   #[napi(ts_args_type = "descriptor?: { label?: string }")]
@@ -844,7 +848,7 @@ impl g_p_u_device {
   /// mipLevelCount?, sampleCount?, viewFormats? })`: the size flattened as packages/canvas
   /// passes it (a `size` extent is read too).
   #[napi(ts_args_type = "descriptor: object")]
-  pub fn create_texture(&self, descriptor: Unknown) -> Result<Option<g_p_u_texture>> {
+  pub fn create_texture(&self, env: Env, descriptor: Unknown) -> Result<Option<g_p_u_texture>> {
     if !is_object(&descriptor) {
       return Ok(None);
     }
@@ -880,7 +884,12 @@ impl g_p_u_device {
     };
     let texture =
       canvas_c::webgpu::gpu_device::canvas_native_webgpu_device_create_texture(self.ptr(), &desc);
-    Ok(unsafe { g_p_u_texture::from_raw(texture) })
+    let size = unsafe { texture.as_ref() }.map_or(0, |texture| texture.memory_size());
+    let texture = unsafe { g_p_u_texture::from_raw(texture) };
+    if let Some(texture) = &texture {
+      texture.memory.report(&env, size)?;
+    }
+    Ok(texture)
   }
 
   /// `importExternalTexture({ nativeTexture, width, height, label? })`: packages/canvas resolves

@@ -247,7 +247,7 @@ fn with_offscreen(
     alpha: bool,
     color_space: Option<skia_safe::ColorSpace>,
 ) -> (skia_safe::Surface, Option<skia_safe::Surface>) {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", feature = "multisample"))]
     {
         let color_type = color_type_for(alpha);
         let alpha_type = if alpha { AlphaType::Premul } else { AlphaType::Opaque };
@@ -275,19 +275,20 @@ fn with_offscreen(
             return (offscreen, Some(window));
         }
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", feature = "multisample")))]
     let _ = (ctx, alpha, color_space);
     (window, None)
 }
 
-/// A pbuffer keeps its contents across swaps; a window does not.
+/// A pbuffer keeps its contents across swaps; a window does not. With `multisample`
+/// nothing is drawn into the pbuffer, and hosts show `frame_texture` instead.
 fn draws_to_window(gl: &canvas_core::gpu::gl::GLContext) -> bool {
     #[cfg(target_os = "android")]
     return !gl.is_pbuffer();
     #[cfg(not(target_os = "android"))]
     {
         let _ = gl;
-        false
+        cfg!(feature = "multisample")
     }
 }
 
@@ -619,6 +620,20 @@ impl Context {
         .map(|info| info.fboid as i32)
     }
 
+    /// The finished frame and its GL texture, top row first, for hosts that show the texture
+    /// themselves. Keep the image while the frame is on screen: Skia then draws the next frame into
+    /// another texture. None if the frame is in the default framebuffer.
+    pub fn frame_texture(&mut self) -> Option<(skia_safe::Image, u32)> {
+        if !cfg!(feature = "multisample") || self.window_surface.is_none() {
+            return None;
+        }
+        let image = self.surface.image_snapshot();
+        let (texture, _) = gpu::images::get_backend_texture_from_image(&image, true)?;
+        let id = texture.gl_texture_info()?.id;
+        self.direct_context.as_mut()?.submit(None);
+        Some((image, id))
+    }
+
     /// For a canvas made before its view had a surface. Starts blank; the caller restores it.
     pub fn use_offscreen_for_window(&mut self) {
         if self.window_surface.is_some() {
@@ -646,6 +661,10 @@ impl Context {
 
     pub fn present_to_window(&mut self) {
         if self.window_surface.is_none() {
+            return;
+        }
+        if cfg!(feature = "multisample") {
+            self.trim_gpu_cache();
             return;
         }
         self.bind_surface();

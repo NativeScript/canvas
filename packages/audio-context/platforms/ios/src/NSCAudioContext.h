@@ -48,9 +48,9 @@ static inline double NSCContextFrame(double sampleTime, const double *timeline) 
 @property (nonatomic, readonly) double outputLatency;
 @property (nonatomic, readonly) AVAudioFormat *format;
 
-@property (nonatomic, strong) NSMutableDictionary<NSValue *, NSMutableDictionary<NSNumber *, NSCAudioNode *> *> *voiceGainByOutput;
-@property (nonatomic, strong) NSMutableDictionary<NSValue *, NSMutableDictionary<NSNumber *, NSCAudioNode *> *> *voiceFilterByOutput;
-@property (nonatomic, strong) NSMutableDictionary<NSValue *, NSMutableDictionary<NSNumber *, NSCAudioNode *> *> *voicePannerByOutput;
+/// A source that plays is kept, with all it feeds, until it has ended and its tail has faded.
+- (void)sourceStarted:(NSCAudioNode *)source;
+- (void)sourceEnded:(NSCAudioNode *)source;
 
 - (instancetype)initWithSampleRate:(double)sampleRate;
 - (instancetype)initWithSampleRate:(double)sampleRate latencyHint:(double)latencyHint NS_DESIGNATED_INITIALIZER;

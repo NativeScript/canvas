@@ -1239,7 +1239,7 @@ export class MediaElementAudioSourceNode extends AudioNode {
 
 		this._mediaElement = mediaElement;
 		this[native_] = native;
-		markMediaElementUsed(mediaElement);
+		markMediaElementUsed(mediaElement, this);
 	}
 
 	private static _createNative(context: AudioContext, mediaElement: MediaElementLike): NSCAudioNode | null {

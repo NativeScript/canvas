@@ -7,7 +7,6 @@ import { File, getFileAccess, knownFolders, path } from '@nativescript/core';
 import { suite, test, ok, equal, notEqual, closeTo, oneOf, arrayEqual, throws, makeCanvas, make2D, pixelAt, pixelEqual } from './harness';
 
 export function registerContext2DSpec() {
-	// ------------------------------------------------------------- context
 	suite('2d.context', () => {
 		test('getContext("2d") returns a context', () => {
 			const { ctx } = make2D();
@@ -98,7 +97,6 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// -------------------------------------------------------- default state
 	suite('2d.state.defaults', () => {
 		const defaults: Array<[string, any]> = [
 			['fillStyle', '#000000'],
@@ -138,7 +136,6 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// ------------------------------------------------------ save and restore
 	suite('2d.state.stack', () => {
 		test('save/restore round trips every state property', () => {
 			const { ctx } = make2D();
@@ -243,7 +240,6 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// ------------------------------------------------- colour serialization
 	suite('2d.colours', () => {
 		const cases: Array<[string, string]> = [
 			['red', '#ff0000'],
@@ -293,7 +289,6 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// -------------------------------------------- out-of-range state values
 	suite('2d.state.range', () => {
 		const ignored: Array<[string, number, number[]]> = [
 			['lineWidth', 3, [0, -1, NaN, Infinity, -Infinity]],
@@ -360,7 +355,6 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// ------------------------------------------------------------ line dash
 	suite('2d.linedash', () => {
 		test('setLineDash round trips an even list', () => {
 			const { ctx } = make2D();
@@ -413,7 +407,6 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// ----------------------------------------------------------- transforms
 	suite('2d.transform', () => {
 		test('the initial transform is the identity', () => {
 			const { ctx } = make2D();
@@ -520,7 +513,26 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// ---------------------------------------------------------- rectangles
+	suite('2d.composite', () => {
+		const over = (operation: string) => {
+			const { ctx } = make2D();
+			ctx.fillStyle = 'rgb(100, 50, 200)';
+			ctx.fillRect(0, 0, 20, 20);
+			ctx.globalCompositeOperation = operation;
+			ctx.fillStyle = 'rgb(60, 80, 100)';
+			ctx.fillRect(0, 0, 20, 20);
+			return ctx;
+		};
+
+		test('lighter adds the colours', () => {
+			pixelEqual(over('lighter'), 10, 10, [160, 130, 255, 255], 1);
+		});
+
+		test('lighten keeps the larger of each channel', () => {
+			pixelEqual(over('lighten'), 10, 10, [100, 80, 200, 255], 1);
+		});
+	});
+
 	suite('2d.rects', () => {
 		test('fillRect paints the requested colour', () => {
 			const { ctx } = make2D(50, 50);
@@ -603,7 +615,6 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// --------------------------------------------------------------- paths
 	suite('2d.path', () => {
 		test('isPointInPath follows a rect', () => {
 			const { ctx } = make2D();
@@ -895,7 +906,6 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// ----------------------------------------------------------- ImageData
 	suite('2d.imagedata', () => {
 		test('createImageData(w, h) is transparent black', () => {
 			const { ctx } = make2D();
@@ -1033,7 +1043,6 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// ---------------------------------------------------------- gradients
 	suite('2d.gradient', () => {
 		test('createLinearGradient returns a CanvasGradient', () => {
 			const { ctx } = make2D();
@@ -1090,7 +1099,6 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// ---------------------------------------------------------- patterns
 	suite('2d.pattern', () => {
 		function sourceCanvas() {
 			const { canvas, ctx } = make2D(10, 10);
@@ -1170,7 +1178,6 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// -------------------------------------------------------------- text
 	suite('2d.text', () => {
 		test('the font round trips a full shorthand', () => {
 			const { ctx } = make2D();
@@ -1354,7 +1361,6 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// ------------------------------------------------------------ shadows
 	suite('2d.shadow', () => {
 		test('a shadow paints outside the rect', () => {
 			const { ctx } = make2D(60, 60);
@@ -1377,7 +1383,6 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// ------------------------------------------------------------- filter
 	suite('2d.filter', () => {
 		test('filter round trips a known function', () => {
 			const { ctx } = make2D();
@@ -1417,7 +1422,6 @@ export function registerContext2DSpec() {
 		});
 	});
 
-	// -------------------------------------------------------- drawImage
 	suite('2d.drawimage', () => {
 		function source() {
 			const { canvas, ctx } = make2D(20, 20);

@@ -2328,7 +2328,8 @@ fn present_now(context: &CanvasGPUCanvasContext, texture: &CanvasGPUTexture) {
         }
     };
 
-    if let Some((device, dst_texture, texture_extent)) = copy_info {
+    #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+    let submitted = copy_info.and_then(|(device, dst_texture, texture_extent)| {
         let copy = |texture| wgt::TexelCopyTextureInfo {
             texture,
             mip_level: 0,
@@ -2350,13 +2351,14 @@ fn present_now(context: &CanvasGPUCanvasContext, texture: &CanvasGPUTexture) {
                 data.presented_submission = index;
             }
         }
-    }
+        index
+    });
 
     #[cfg(target_os = "linux")]
     if texture.surface_id.is_none() {
         let presenter = context.linux.lock().clone();
         if let (Some(presenter), Some(data)) = (presenter, context.data.lock().as_ref()) {
-            presenter.present(data);
+            presenter.present(data, &texture.texture, submitted);
         }
     }
 

@@ -116,7 +116,8 @@ pub fn receive_gpu_object<'env>(
     }
     CanvasGPUSharedKind::Buffer => wrap!(g_p_u_buffer::new(arc!(), false)),
     CanvasGPUSharedKind::Texture => wrap!(g_p_u_texture {
-      texture: Handle::new(arc!())
+      texture: Handle::new(arc!()),
+      memory: Default::default()
     }),
     CanvasGPUSharedKind::Sampler => wrap!(g_p_u_sampler { sampler: arc!() }),
     CanvasGPUSharedKind::BindGroupLayout => wrap!(g_p_u_bind_group_layout { layout: arc!() }),

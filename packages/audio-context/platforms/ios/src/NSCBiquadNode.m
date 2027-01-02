@@ -10,6 +10,8 @@ static NSInteger FilterType(NSString *type) {
     NSString *_currentType;
 }
 
+- (double)ownTail { return 0.2; }
+
 - (instancetype)initWithContext:(NSCAudioContext *)context {
     return [self initWithContext:context type:@"lowpass" frequency:350.0 Q:1.0 gain:0.0 detune:0.0];
 }

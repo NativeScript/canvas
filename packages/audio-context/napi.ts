@@ -674,7 +674,7 @@ export class MediaElementAudioSourceNode extends AudioNode {
 	constructor(context: AudioContext, mediaElement: MediaElementLike) {
 		super(context, MediaElementAudioSourceNode._createNative(context, mediaElement));
 		this._mediaElement = mediaElement;
-		markMediaElementUsed(mediaElement);
+		markMediaElementUsed(mediaElement, this);
 	}
 
 	/** canvas-polyfill's <audio> / <video> wrap the canvas-media element. */

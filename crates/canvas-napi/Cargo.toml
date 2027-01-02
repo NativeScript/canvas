@@ -9,8 +9,12 @@ description = "Node-API binding for the canvas plugins: provides the same global
 crate-type = ["cdylib"]
 
 [features]
-default = ["napi8"]
+default = ["napi8", "gtk"]
 napi8 = ["napi/napi8"]
+# Linux: the GTK 4 canvas view.
+gtk = ["dep:gtk"]
+# Samsung TVs (32-bit ARM Linux): a NUI view in its place. Build with `--no-default-features`.
+tizen = ["canvas-core/embed-freetype", "canvas-2d/multisample", "canvas-c/webgpu-gles"]
 # Hosts whose Node-API lacks type tags (NativeScript Windows on JavaScriptCore).
 napi7 = ["napi/napi7"]
 # Xbox (UWP, system XAML): build with SKIA_GN_ARGS=skia_enable_winuwp=true so Skia drops its
@@ -45,7 +49,7 @@ canvas-ohos.workspace = true
 
 # Linux shows frames in a GTK 4 (>= 4.6) widget, shared with GDK's GL context as EGLImages.
 [target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
-gtk = { package = "gtk4", version = "0.11", features = ["v4_6"] }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_6"], optional = true }
 libloading = "0.8"
 
 [build-dependencies]

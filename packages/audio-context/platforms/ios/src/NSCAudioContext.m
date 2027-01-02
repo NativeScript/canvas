@@ -191,6 +191,7 @@ static void NSCDetachNode(AVAudioNode *node, AVAudioEngine *engine) {
     NSMutableSet<NSCAudioBufferSourceNode *> *_pendingNodes;
     dispatch_queue_t _pendingQueue;
     atomic_int _activeCount;
+    NSCountedSet<NSCAudioNode *> *_playing;
     NSMapTable<NSValue *, NSCAudioNode *> *_nodeWrappers;
     NSCAudioParam *_listenerPositionXParam;
     NSCAudioParam *_listenerPositionYParam;
@@ -230,6 +231,7 @@ static void NSCDetachNode(AVAudioNode *node, AVAudioEngine *engine) {
         _pendingNodes = [NSMutableSet set];
         _pendingQueue = dispatch_queue_create("nscaudio.pending", DISPATCH_QUEUE_SERIAL);
         atomic_init(&_activeCount, 0);
+        _playing = [NSCountedSet set];
 
         _nodeWrappers = [NSMapTable strongToWeakObjectsMapTable];
 
@@ -539,6 +541,7 @@ static void NSCDetachNode(AVAudioNode *node, AVAudioEngine *engine) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @try { [output stop]; } @catch (NSException *e) {}
         @try { [engine stop]; } @catch (NSException *e) {}
+        dispatch_async(dispatch_get_main_queue(), ^{ [self releaseGraph]; });
         if (completion) {
             CFRunLoopPerformBlock(rl, kCFRunLoopCommonModes, ^{
                 completion();
@@ -563,6 +566,43 @@ static void NSCDetachNode(AVAudioNode *node, AVAudioEngine *engine) {
     if (prev == 1) {
         @try { [[NSCAudioSessionManager sharedManager] contextDidChangeActiveState:self]; } @catch (NSException *e) {}
     }
+}
+
+- (void)sourceStarted:(NSCAudioNode *)source {
+    [self incrementActiveCount];
+    @synchronized(_playing) { [_playing addObject:source]; }
+}
+
+- (void)sourceEnded:(NSCAudioNode *)source {
+    [self decrementActiveCount];
+    // Offline, all is kept until the rendering is done.
+    if (self.isOffline) return;
+    __weak NSCAudioContext *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(([source tailTime] + 0.1) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf forgetSource:source];
+    });
+}
+
+- (void)forgetSource:(NSCAudioNode *)source {
+    BOOL plays;
+    @synchronized(_playing) {
+        [_playing removeObject:source];
+        plays = [_playing containsObject:source];
+    }
+    // It refers to the JavaScript object, which refers to the source.
+    if (!plays && [source isKindOfClass:[NSCAudioScheduledSourceNode class]]) ((NSCAudioScheduledSourceNode *)source).onended = nil;
+}
+
+- (void)releaseGraph {
+    NSArray<NSCAudioNode *> *sources;
+    @synchronized(_playing) { sources = _playing.allObjects; [_playing removeAllObjects]; }
+    for (NSCAudioNode *node in [self allNodeWrappers]) [node forgetFeeds];
+    // Behind the events that wait to be sent.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        for (NSCAudioNode *source in sources) {
+            if ([source isKindOfClass:[NSCAudioScheduledSourceNode class]]) ((NSCAudioScheduledSourceNode *)source).onended = nil;
+        }
+    });
 }
 
 - (BOOL)hasActiveAudio {
@@ -1188,6 +1228,7 @@ static void NSCDetachNode(AVAudioNode *node, AVAudioEngine *engine) {
     @try { [_output stop]; } @catch (NSException *e) {}
     @try { [_engine stop]; } @catch (NSException *e) {}
     @try { [[NSCAudioSessionManager sharedManager] unregisterContext:self]; } @catch (NSException *e) {}
+    [self releaseGraph];
 }
 
 #pragma mark - Render timeline
@@ -1481,6 +1522,7 @@ static const CFTimeInterval NSCOfflineWorkletStallSeconds = 5.0;
     _chunk = nil;
     void (^completion)(NSCAudioBuffer * _Nullable) = _completion;
     _completion = nil;
+    [self releaseGraph];
     if (completion) completion(buffer);
 }
 

@@ -1540,3 +1540,42 @@ impl CanvasRenderingContext2D {
     drawn
   }
 }
+
+#[cfg(target_os = "linux")]
+#[napi]
+impl CanvasRenderingContext2D {
+  /// `drawImage(video, ...)` with a frame the video shares on the GPU (canvas-media's
+  /// `gpuFrame().detach()`), in video pixels. The frame is used up. `false`: not drawn.
+  #[napi(js_name = "__drawVideoFrame")]
+  pub fn draw_video_frame(
+    &self,
+    frame: f64,
+    sx: f64,
+    sy: f64,
+    sw: f64,
+    sh: f64,
+    dx: f64,
+    dy: f64,
+    dw: f64,
+    dh: f64,
+  ) -> bool {
+    let drawn = unsafe {
+      canvas_c::linux_video_frame::canvas_native_context_draw_video_frame(
+        self.context,
+        frame as usize as *mut c_void,
+        sx as f32,
+        sy as f32,
+        sw as f32,
+        sh as f32,
+        dx as f32,
+        dy as f32,
+        dw as f32,
+        dh as f32,
+      )
+    };
+    if drawn {
+      self.dirty();
+    }
+    drawn
+  }
+}

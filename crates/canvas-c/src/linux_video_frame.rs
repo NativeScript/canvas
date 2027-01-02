@@ -5,6 +5,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 
+use canvas_2d::context::recording::ExternalRelease;
+use canvas_2d::context::Context;
+
+use crate::c2d::CanvasRenderingContext2D;
 use crate::webgl::WebGLState;
 
 /// Same layout as `LinuxVideoFrame` in canvas-media's module.
@@ -497,6 +501,141 @@ pub unsafe extern "C" fn canvas_native_webgl_tex_image_video_frame(
         log_path("WebGL", frame.kind, done);
         done
     })
+}
+
+/// Same layout as `OwnedFrame` in canvas-media's module.
+#[repr(C)]
+pub struct CanvasOwnedVideoFrame {
+    pub size: u32,
+    pub width: u32,
+    pub height: u32,
+    pub reserved: u32,
+    pub egl_display: *mut c_void,
+    pub egl_image: *mut c_void,
+    /// Called once, on any thread, with an EGLSync to wait for before reusing the texture, or null.
+    pub release: unsafe extern "C" fn(*mut CanvasOwnedVideoFrame, *mut c_void),
+}
+
+/// Goes back to the video undrawn when a later frame hides it.
+struct OwnedFrame(*mut CanvasOwnedVideoFrame);
+
+unsafe impl Send for OwnedFrame {}
+
+impl Drop for OwnedFrame {
+    fn drop(&mut self) {
+        unsafe { ((*self.0).release)(self.0, std::ptr::null_mut()) };
+    }
+}
+
+impl OwnedFrame {
+    /// With the reader's context current, once its reads are queued.
+    fn done(self, egl: &Egl) {
+        let frame = std::mem::ManuallyDrop::new(self).0;
+        unsafe {
+            let sync =
+                (egl.create_sync)((*frame).egl_display, EGL_SYNC_FENCE_KHR, std::ptr::null());
+            if sync.is_null() {
+                gl_bindings::Finish();
+            } else {
+                gl_bindings::Flush();
+            }
+            ((*frame).release)(frame, sync);
+        }
+    }
+
+    fn image(self, context: &mut Context) -> Option<(skia_safe::Image, ExternalRelease)> {
+        let egl = egl()?;
+        let gpu = context.gpu_context()?;
+        let frame = unsafe { &*self.0 };
+        let mut texture = 0;
+        unsafe {
+            let mut bound = 0;
+            gl_bindings::GetIntegerv(gl_bindings::TEXTURE_BINDING_2D, &mut bound);
+            gl_bindings::GenTextures(1, &mut texture);
+            gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, texture);
+            (egl.target_texture)(gl_bindings::TEXTURE_2D, frame.egl_image);
+            gl_bindings::BindTexture(gl_bindings::TEXTURE_2D, bound as u32);
+        }
+        // Skia caches GL state, and a texture was just bound under it.
+        gpu.reset(None);
+        let info = skia_safe::gpu::gl::TextureInfo {
+            target: gl_bindings::TEXTURE_2D,
+            id: texture,
+            format: gl_bindings::RGBA8,
+            protected: skia_safe::gpu::Protected::No,
+        };
+        let size = (frame.width as i32, frame.height as i32);
+        let backend = unsafe {
+            skia_safe::gpu::backend_textures::make_gl(size, skia_safe::gpu::Mipmapped::No, info, "")
+        };
+        let image = skia_safe::Image::from_texture(
+            gpu,
+            &backend,
+            skia_safe::gpu::SurfaceOrigin::TopLeft,
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Opaque,
+            None,
+        );
+        let Some(image) = image else {
+            unsafe { gl_bindings::DeleteTextures(1, &texture) };
+            return None;
+        };
+        let release: ExternalRelease = Box::new(move |context: &mut Context| {
+            if let Some(gpu) = context.gpu_context() {
+                gpu.flush_and_submit();
+            }
+            self.done(egl);
+            unsafe { gl_bindings::DeleteTextures(1, &texture) };
+        });
+        Some((image, release))
+    }
+}
+
+/// 2D `drawImage` of a canvas-media frame, in video pixels. Always releases the frame. `false`:
+/// draw its pixels instead.
+#[no_mangle]
+pub unsafe extern "C" fn canvas_native_context_draw_video_frame(
+    context: *mut CanvasRenderingContext2D,
+    frame: *mut c_void,
+    sx: f32,
+    sy: f32,
+    sw: f32,
+    sh: f32,
+    dx: f32,
+    dy: f32,
+    dw: f32,
+    dh: f32,
+) -> bool {
+    let frame = frame as *mut CanvasOwnedVideoFrame;
+    if frame.is_null()
+        || unsafe { (*frame).size } as usize != std::mem::size_of::<CanvasOwnedVideoFrame>()
+    {
+        return false;
+    }
+    let owned = OwnedFrame(frame);
+    let frame = unsafe { &*frame };
+    let readable = frame.width > 0
+        && frame.height > 0
+        && !frame.egl_image.is_null()
+        && frame.egl_display == canvas_core::gpu::gl::egl_display()
+        && egl().is_some();
+    let mut context = unsafe { context.as_mut() }.filter(|_| readable);
+    let gl = context.as_mut().is_some_and(|context| context.is_gl());
+    let done = match context {
+        Some(context) if gl => {
+            context.get_context_mut().draw_external_image(
+                frame.width as i32,
+                frame.height as i32,
+                skia_safe::Rect::from_xywh(sx, sy, sw, sh),
+                skia_safe::Rect::from_xywh(dx, dy, dw, dh),
+                Box::new(move |context: &mut Context| owned.image(context)),
+            );
+            true
+        }
+        _ => false,
+    };
+    log_path("2D", KIND_GL, done);
+    done
 }
 
 /// `CANVAS_LOG=info`: which path video frames take, once per change.

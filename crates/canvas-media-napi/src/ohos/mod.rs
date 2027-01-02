@@ -1,6 +1,4 @@
 mod avplayer;
-mod frame;
-mod gl;
 mod planes;
 mod render;
 
@@ -19,7 +17,7 @@ use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode, 
 use napi::{Env, Error, Result};
 use napi_derive::napi;
 
-pub use frame::NSCVideoFrame;
+use crate::egl::NSCVideoFrame;
 use render::Renderer;
 
 type EventCallback<'a> = Function<'a, FnArgs<(String, Option<String>)>, UnknownReturnValue>;
@@ -280,7 +278,7 @@ impl NSCMediaPlayer {
 
   #[napi(ts_return_type = "NSCVideoFrame | null")]
   pub fn gpu_frame(&self, gpu: Option<bool>) -> Option<NSCVideoFrame> {
-    NSCVideoFrame::latest(self.id, self.renderer()?, gpu.unwrap_or(true))
+    NSCVideoFrame::latest(self.id, self.renderer()?.clone(), gpu.unwrap_or(true))
   }
 
   #[napi(getter)]

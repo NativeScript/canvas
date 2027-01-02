@@ -1,4 +1,4 @@
-import { AudioBuffer, OfflineAudioContext } from '@nativescript/audio-context';
+import { AudioBuffer, AudioContext, OfflineAudioContext } from '@nativescript/audio-context';
 import { suite, test, equal, closeTo, ok } from './harness';
 
 // Graph routing in an OfflineAudioContext, frame-exact, against what Chrome does.
@@ -32,6 +32,72 @@ export function registerAudioGraphSpec() {
 			const samples = (await context.startRendering()).getChannelData(0);
 			equal(samples[0], 0.75, 'both paths from the first frame');
 			equal(samples[Q * 2 - 1], 0.75, 'to the last');
+		});
+
+		test('a source of a running context fans out to filters, and one can be taken off', async () => {
+			const context: any = new AudioContext();
+			await context.resume();
+			const ear = context.createAnalyser();
+			const samples = new Float32Array(ear.fftSize);
+			const level = async () => {
+				await new Promise((heard) => setTimeout(heard, 400));
+				ear.getFloatTimeDomainData(samples);
+				return samples[samples.length - 1];
+			};
+			const quiet = gain(context, 0);
+			ear.connect(quiet);
+			quiet.connect(context.destination);
+			const source = constant(context, 0.25);
+			const filters = [1, 2, 3].map(() => {
+				const filter = context.createBiquadFilter();
+				filter.frequency.value = 15000;
+				filter.connect(ear);
+				source.connect(filter);
+				return filter;
+			});
+			const all = await level();
+			source.disconnect(filters[0]);
+			const two = await level();
+			await context.close();
+			closeTo(all, 0.75, 0.01, 'all three');
+			closeTo(two, 0.5, 0.01, 'two left');
+		});
+
+		test('what a playing source feeds is kept while nothing refers to it', async () => {
+			const context: any = new AudioContext();
+			await context.resume();
+			const ear = context.createAnalyser();
+			const quiet = gain(context, 0);
+			ear.connect(quiet);
+			quiet.connect(context.destination);
+			(() => {
+				const source = constant(context, 0.5);
+				const first = gain(context, 0.5);
+				const second = context.createStereoPanner();
+				source.connect(first);
+				first.connect(second);
+				second.connect(ear);
+			})();
+			const samples = new Float32Array(ear.fftSize);
+			const level = async () => {
+				await new Promise((heard) => setTimeout(heard, 400));
+				ear.getFloatTimeDomainData(samples);
+				return samples[samples.length - 1];
+			};
+			const before = await level();
+			for (let i = 0; i < 4; i++) {
+				(global as any).gc?.();
+				// Without that, this is enough garbage for a collection of everything.
+				const garbage: any[] = [];
+				for (let n = 0; n < 400000; n++) garbage.push({ n, text: `${n}` });
+				await level();
+			}
+			// What is new goes through the same analyser.
+			constant(context, 0.25).connect(ear);
+			const after = await level();
+			await context.close();
+			ok(before > 0.1, `it plays (${before})`);
+			closeTo(after, before + 0.25, 0.01, 'and still does after a collection');
 		});
 
 		test('chained gains multiply', async () => {

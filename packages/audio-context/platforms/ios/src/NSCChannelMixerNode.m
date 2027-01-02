@@ -467,11 +467,8 @@ static AVAudioFormat *MixFormat(double rate, NSInteger channels) {
 }
 
 - (void)dealloc {
-    NSCAudioContext *ctx = self.context;
-    AVAudioEngine *engine = ctx.engine;
-    if (!engine || !_unit || ![ctx isNode:_unit attachedToEngine:engine]) return;
-    @try { [engine disconnectNodeOutput:_unit]; } @catch (NSException *e) {}
-    @try { [ctx detachNode:_unit fromEngine:engine]; } @catch (NSException *e) {}
+    NSCDetach(self.context, _unit);
+    NSCDetach(self.context, _silence);
 }
 
 @end

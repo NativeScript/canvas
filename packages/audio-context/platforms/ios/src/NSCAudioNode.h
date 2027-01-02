@@ -59,8 +59,12 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable const _Atomic UInt32 *)logicalChannelCellForOutput:(NSInteger)output;
 /// Sets this node's own output channel count (sources).
 - (void)setLogicalChannels:(NSInteger)channels;
-/// Removes nodes this one added to the engine for itself; called when the context closes or it is collected.
-- (void)detachHelpers;
+/// Seconds this node and what it feeds play on after their input ended.
+- (double)tailTime;
+/// The part of that which is this node's own.
+- (double)ownTail;
+/// Lets go of the nodes this one feeds, which it keeps alive.
+- (void)forgetFeeds;
 
 /// Applies param automation at the context's current time. Offline rendering calls it per quantum.
 - (void)applyAutomation;
@@ -90,6 +94,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// Allocates a unit's render resources if the engine has not.
 void NSCEnsureAllocated(AVAudioNode *node);
+/// Disconnects `node` and takes it out of the engine.
+void NSCDetach(NSCAudioContext *_Nullable context, AVAudioNode *_Nullable node);
 /// Whether audio flows from `from` to `to` in the engine graph.
 BOOL NSCHasPath(AVAudioEngine *engine, AVAudioNode *from, AVAudioNode *to);
 /// Adds a connection from `src`'s bus to `dst`'s bus, keeping `src`'s other connections.

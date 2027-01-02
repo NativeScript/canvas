@@ -652,7 +652,8 @@ export interface MediaElementLike extends MediaElementTapProvider {
 	[k: string]: any;
 }
 
-const usedMediaElements: WeakSet<MediaElementLike> = new WeakSet();
+// The element keeps its source node, which is what plays it, as nothing else may refer to that.
+const usedMediaElements = new WeakMap<MediaElementLike, object>();
 
 export function resolveNativePlayer(mediaElement: MediaElementLike): any {
 	const m = mediaElement as any;
@@ -674,9 +675,9 @@ export function assertMediaElementUsable(context: BaseAudioContext, mediaElement
 	}
 }
 
-export function markMediaElementUsed(mediaElement: MediaElementLike): void {
+export function markMediaElementUsed(mediaElement: MediaElementLike, source: object): void {
 	try {
-		usedMediaElements.add(mediaElement);
+		usedMediaElements.set(mediaElement, source);
 	} catch (e) {}
 }
 

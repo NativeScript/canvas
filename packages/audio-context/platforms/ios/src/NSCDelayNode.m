@@ -5,6 +5,8 @@ static const double NSCMaxDelaySeconds = 180.0;
 
 @implementation NSCDelayNode
 
+- (double)ownTail { return self.maxDelayTime; }
+
 - (instancetype)initWithContext:(NSCAudioContext *)context
                       delayTime:(double)delayTime
                    maxDelayTime:(double)maxDelayTime {

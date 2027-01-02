@@ -150,6 +150,8 @@ static UInt32 Convolve(FFTSetup setup, ConvKernel *k, const float *const *in, UI
     NSCConvolverState *_state;
 }
 
+- (double)ownTail { return self.buffer.duration; }
+
 - (instancetype)initWithContext:(NSCAudioContext *)context {
     if (!(self = [super initWithContext:context outputChannels:2])) return nil;
     _normalize = YES;

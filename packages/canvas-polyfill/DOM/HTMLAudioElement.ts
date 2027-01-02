@@ -5,7 +5,7 @@ let Audio: any;
 export class HTMLAudioElement extends HTMLElement {
 	_audio;
 
-	constructor() {
+	constructor(src?: string) {
 		super('audio');
 		if (!Audio) {
 			try {
@@ -20,6 +20,9 @@ export class HTMLAudioElement extends HTMLElement {
 
 			if (!this.nativeElement.__domElement) {
 				this.nativeElement.__domElement = new DOMParser().parseFromString('<audio></audio>', 'text/html').documentElement as never;
+			}
+			if (src !== undefined) {
+				this.src = src;
 			}
 		}
 	}
